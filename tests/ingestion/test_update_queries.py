@@ -58,6 +58,17 @@ def query_text(queries) -> str:
 def test_edge_update_query_has_no_merge(provider):
     save = get_entity_edge_save_bulk_query(provider)
     update = get_entity_edge_update_bulk_query(provider)
+    if provider == GraphProvider.HYDRADB:
+        # HydraDB cannot MERGE a relationship and then SET it, and a batch
+        # CREATE collapses parallel RELATES_TO edges. The save is a directed
+        # CREATE; the update is a MATCH ... SET and must not create.
+        assert 'CREATE' in save
+        assert 'MERGE' not in save
+        assert 'CREATE' not in update
+        assert 'MERGE' not in update
+        assert 'MATCH' in update
+        assert 'SET' in update
+        return
     assert 'MERGE' in save
     assert 'MERGE' not in update
     # The update query is the save query with one word changed.
@@ -68,6 +79,15 @@ def test_edge_update_query_has_no_merge(provider):
 def test_node_update_query_has_no_merge(provider):
     save = get_entity_node_save_bulk_query(provider, NODES)
     update = get_entity_node_update_bulk_query(provider, NODES)
+    if provider == GraphProvider.HYDRADB:
+        # The save is the edgeless UNWIND MERGE SET batch. The update is a
+        # single-node MATCH SET, because UNWIND MATCH SET is rejected and an
+        # update must not create a missing vertex.
+        assert 'MERGE' in query_text(save)
+        assert 'UNWIND' in query_text(save)
+        assert 'MERGE' not in query_text(update)
+        assert 'MATCH' in query_text(update)
+        return
     assert type(update) is type(save)
     assert 'MERGE' in query_text(save)
     assert 'MERGE' not in query_text(update)

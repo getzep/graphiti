@@ -15,6 +15,13 @@ limitations under the License.
 """
 
 from graphiti_core.driver.driver import GraphProvider
+from graphiti_core.driver.hydradb.cypher import (
+    ENTITY_EDGE_FIELDS,
+    ENTITY_EDGE_READ_FIELDS,
+    SIMPLE_EDGE_FIELDS,
+    relationship_create_query,
+    relationship_set_query,
+)
 
 EPISODIC_EDGE_SAVE = """
     MATCH (episode:Episodic {uuid: $episode_uuid})
@@ -27,7 +34,22 @@ EPISODIC_EDGE_SAVE = """
 """
 
 
+def get_episodic_edge_save_query(provider: GraphProvider) -> str:
+    if provider == GraphProvider.HYDRADB:
+        # Single-statement CREATE. The UNWIND CREATE batch deduplicates on
+        # (source, target, type) and would collapse distinct MENTIONS edges.
+        return relationship_create_query(
+            'MENTIONS',
+            SIMPLE_EDGE_FIELDS,
+            source_label='Episodic',
+            target_label='Entity',
+        )
+    return EPISODIC_EDGE_SAVE
+
+
 def get_episodic_edge_save_bulk_query(provider: GraphProvider) -> str:
+    if provider == GraphProvider.HYDRADB:
+        return get_episodic_edge_save_query(provider)
     return """
         UNWIND $episodic_edges AS edge
         MATCH (episode:Episodic {uuid: edge.source_node_uuid})
@@ -51,6 +73,16 @@ EPISODIC_EDGE_RETURN = """
 
 def get_entity_edge_save_query(provider: GraphProvider, has_aoss: bool = False) -> str:
     match provider:
+        case GraphProvider.HYDRADB:
+            # Properties sit in the CREATE pattern. MERGE cannot be followed by
+            # SET, and a second CREATE of the same endpoints duplicates the edge.
+            # HydraDBEntityEdgeOperations updates an existing uuid with SET.
+            return relationship_create_query(
+                'RELATES_TO',
+                ENTITY_EDGE_FIELDS,
+                source_label='Entity',
+                target_label='Entity',
+            )
         case GraphProvider.FALKORDB:
             return """
                 MATCH (source:Entity {uuid: $edge_data.source_uuid})
@@ -102,6 +134,8 @@ def get_entity_edge_save_query(provider: GraphProvider, has_aoss: bool = False) 
 
 def get_entity_edge_save_bulk_query(provider: GraphProvider, has_aoss: bool = False) -> str:
     match provider:
+        case GraphProvider.HYDRADB:
+            return get_entity_edge_save_query(provider, has_aoss)
         case GraphProvider.FALKORDB:
             return """
                 UNWIND $entity_edges AS edge
@@ -161,6 +195,12 @@ def get_entity_edge_update_bulk_query(provider: GraphProvider, has_aoss: bool = 
     uses it to update a stored edge, so that an edge that a different writer deleted
     is not created again.
     """
+    if provider == GraphProvider.HYDRADB:
+        # An update must not CREATE. Optional dates that are absent are REMOVE'd
+        # by the operation; this statement SETs the stored scalar fields.
+        set_fields = [field for field in ENTITY_EDGE_FIELDS if field != 'uuid']
+        return relationship_set_query('RELATES_TO', set_fields)
+
     query = get_entity_edge_save_bulk_query(provider, has_aoss)
     if query.count('MERGE (source)-[') != 1:
         raise ValueError(f'no update query for the entity edge save query of {provider}')
@@ -172,6 +212,20 @@ def get_entity_edge_return_query(provider: GraphProvider) -> str:
     # Direction semantics: NEO4J/FALKORDB/NEPTUNE read source/target from the relationship itself
     # via Cypher's built-in `startNode(e)`/`endNode(e)`, so the returned direction matches the
     # stored relationship regardless of whether the surrounding MATCH is directed or undirected.
+    if provider == GraphProvider.HYDRADB:
+        # startNode() and endNode() are not in the RETURN subset, and an
+        # undirected pattern is rejected. The MATCH must bind `source` and `target`
+        # on a directed relationship. attributes are a JSON string, not properties().
+        columns = ',\n        '.join(
+            f'e.{field} AS {field}' for field in ENTITY_EDGE_READ_FIELDS if field != 'uuid'
+        )
+        return f"""
+        e.uuid AS uuid,
+        source.uuid AS source_node_uuid,
+        target.uuid AS target_node_uuid,
+        {columns}
+    """
+
     if provider == GraphProvider.NEPTUNE:
         return """
         e.uuid AS uuid,
@@ -208,6 +262,13 @@ def get_entity_edge_return_query(provider: GraphProvider) -> str:
 
 def get_community_edge_save_query(provider: GraphProvider) -> str:
     match provider:
+        case GraphProvider.HYDRADB:
+            # The member may be an entity or a community, so the target has no label.
+            return relationship_create_query(
+                'HAS_MEMBER',
+                SIMPLE_EDGE_FIELDS,
+                source_label='Community',
+            )
         case GraphProvider.FALKORDB:
             return """
                 MATCH (community:Community {uuid: $community_uuid})
@@ -282,3 +343,25 @@ NEXT_EPISODE_EDGE_RETURN = """
     m.uuid AS target_node_uuid,
     e.created_at AS created_at
 """
+
+
+def get_has_episode_edge_save_query(provider: GraphProvider) -> str:
+    if provider == GraphProvider.HYDRADB:
+        return relationship_create_query(
+            'HAS_EPISODE',
+            SIMPLE_EDGE_FIELDS,
+            source_label='Saga',
+            target_label='Episodic',
+        )
+    return HAS_EPISODE_EDGE_SAVE
+
+
+def get_next_episode_edge_save_query(provider: GraphProvider) -> str:
+    if provider == GraphProvider.HYDRADB:
+        return relationship_create_query(
+            'NEXT_EPISODE',
+            SIMPLE_EDGE_FIELDS,
+            source_label='Episodic',
+            target_label='Episodic',
+        )
+    return NEXT_EPISODE_EDGE_SAVE
