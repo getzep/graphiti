@@ -2045,6 +2045,76 @@
       "created_at": "2026-11-20T00:51:48Z",
       "repoId": 840056306,
       "pullRequestNo": 2183
+    },
+    {
+      "name": "shaojunying",
+      "email": "shaojunying1@gmail.com",
+      "accountType": "personal",
+      "id": 30252316,
+      "comment_id": 7134429072,
+      "created_at": "2026-11-24T14:28:19Z",
+      "repoId": 840056306,
+      "pullRequestNo": 2211
+    },
+    {
+      "name": "rithindattag",
+      "email": "rithindatta.g@gmail.com",
+      "accountType": "personal",
+      "id": 67307949,
+      "comment_id": 7151975397,
+      "created_at": "2026-11-25T03:30:15Z",
+      "repoId": 840056306,
+      "pullRequestNo": 2215
+    },
+    {
+      "name": "zlg-codes",
+      "email": "light131455@gmail.com",
+      "accountType": "personal",
+      "id": 101003336,
+      "comment_id": 7156731835,
+      "created_at": "2026-11-25T08:11:55Z",
+      "repoId": 840056306,
+      "pullRequestNo": 2220
+    },
+    {
+      "name": "jaimehgb",
+      "email": "jaime@inteliatech.ai",
+      "accountType": "personal",
+      "id": 17258946,
+      "comment_id": 7173187157,
+      "created_at": "2026-11-25T20:05:53Z",
+      "repoId": 840056306,
+      "pullRequestNo": 1644
+    },
+    {
+      "name": "LiamWu-furture",
+      "email": "wujiahao1664@qq.com",
+      "accountType": "personal",
+      "id": 54523515,
+      "comment_id": 7190965814,
+      "created_at": "2026-11-26T11:37:34Z",
+      "repoId": 840056306,
+      "pullRequestNo": 2233
+    },
+    {
+      "name": "goranai",
+      "email": "gordanis662@gmail.com",
+      "accountType": "personal",
+      "id": 28477490,
+      "comment_id": 7205485072,
+      "created_at": "2026-11-26T23:22:22Z",
+      "repoId": 840056306,
+      "pullRequestNo": 2238
+    },
+    {
+      "name": "ducduong97hn",
+      "email": "duongduczxzz1997@gmail.com",
+      "accountType": "personal",
+      "id": 329570164,
+      "comment_id": 7220080152,
+      "created_at": "2026-11-27T13:53:56Z",
+      "repoId": 840056306,
+      "pullRequestNo": 2072
     }
   ]
 }
