@@ -84,15 +84,17 @@ def normalize_future_temporal_bounds(
     if reference_time_utc is None or not _is_future_assertion(fact):
         return valid_at_utc, invalid_at_utc
 
-    extracted_valid_is_future = valid_at_utc is not None and valid_at_utc > reference_time_utc
-
     if valid_at_utc is None or valid_at_utc > reference_time_utc:
         valid_at_utc = reference_time_utc
 
+    # `_is_future_assertion` above already rejects name/noun uses of "will", so
+    # once we are here the fact is a genuine future assertion and a soft
+    # deadline is part of the fact, not an invalidation time. The extracted
+    # valid_at may be missing or equal the reference time; it must not gate
+    # dropping the deadline.
     if (
         invalid_at_utc is not None
         and invalid_at_utc > reference_time_utc
-        and extracted_valid_is_future
         and _DEADLINE_RE.search(fact)
         and not _ONGOING_STATE_END_RE.search(fact)
     ):

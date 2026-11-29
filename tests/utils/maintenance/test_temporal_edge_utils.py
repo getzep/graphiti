@@ -145,6 +145,23 @@ def test_completed_event_date_is_unchanged():
             _dt(2026, 11, 25),
             None,
         ),
+        # A soft deadline must be dropped even when valid_at was not extracted
+        # as a future date: both a missing valid_at and one equal to the
+        # reference time are genuine future assertions.
+        (
+            'Mira will submit the report by December 1, 2026',
+            None,
+            _dt(2026, 12, 1),
+            _dt(2026, 11, 25),
+            None,
+        ),
+        (
+            'Mira will submit the report by December 1, 2026',
+            _dt(2026, 11, 25),
+            _dt(2026, 12, 1),
+            _dt(2026, 11, 25),
+            None,
+        ),
     ],
 )
 def test_temporal_bounds_match_only_real_future_assertions(
