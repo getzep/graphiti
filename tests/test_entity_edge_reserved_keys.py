@@ -17,9 +17,14 @@ limitations under the License.
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock
 
+import pytest
+
 from graphiti_core.driver.driver import GraphProvider
 from graphiti_core.driver.falkordb.operations.entity_edge_ops import FalkorEntityEdgeOperations
+from graphiti_core.driver.neo4j.operations.entity_edge_ops import Neo4jEntityEdgeOperations
+from graphiti_core.driver.neptune.operations.entity_edge_ops import NeptuneEntityEdgeOperations
 from graphiti_core.driver.record_parsers import entity_edge_from_record, entity_node_from_record
+from graphiti_core.driver.relate.operations.entity_edge_ops import RelateEntityEdgeOperations
 from graphiti_core.edges import EntityEdge, get_entity_edge_from_record
 from graphiti_core.utils.bulk_utils import add_nodes_and_edges_bulk_tx, update_entity_edges_tx
 from graphiti_core.utils.datetime_utils import utc_now
@@ -68,32 +73,83 @@ async def test_falkor_ops_save_drops_endpoint_keys_from_attributes():
     assert kwargs['target_uuid'] == TARGET
 
 
-async def test_falkor_ops_save_bulk_keeps_trusted_endpoints():
+@pytest.mark.parametrize(
+    ('provider', 'ops_class'),
+    [
+        (GraphProvider.NEO4J, Neo4jEntityEdgeOperations),
+        (GraphProvider.FALKORDB, FalkorEntityEdgeOperations),
+        (GraphProvider.NEPTUNE, NeptuneEntityEdgeOperations),
+        (GraphProvider.RELATE, RelateEntityEdgeOperations),
+    ],
+)
+async def test_entity_edge_save_passes_endpoint_keys_separately(provider, ops_class):
+    driver = MagicMock()
+    driver.provider = provider
+    driver.graph_operations_interface = None
+    driver.execute_query = AsyncMock(return_value=([], None, None))
+
+    await _edge().save(driver)
+
+    kwargs = driver.execute_query.await_args.kwargs
+    for key in ('source_uuid', 'target_uuid', 'source_node_uuid', 'target_node_uuid'):
+        assert key not in kwargs['edge_data']
+    assert kwargs['edge_data']['custom'] == 'kept'
+    assert kwargs['source_uuid'] == SOURCE
+    assert kwargs['target_uuid'] == TARGET
+    query = driver.execute_query.await_args.args[0]
+    assert '$source_uuid' in query
+    assert '$target_uuid' in query
+    assert '$edge_data.source_uuid' not in query
+    assert '$edge_data.target_uuid' not in query
+
+
+@pytest.mark.parametrize(
+    'ops_class',
+    [
+        Neo4jEntityEdgeOperations,
+        FalkorEntityEdgeOperations,
+        NeptuneEntityEdgeOperations,
+        RelateEntityEdgeOperations,
+    ],
+)
+async def test_entity_edge_ops_save_passes_endpoint_keys_separately(ops_class):
+    executor = MagicMock()
+    executor.execute_query = AsyncMock(return_value=([], None, None))
+
+    await ops_class().save(executor, _edge())
+
+    kwargs = executor.execute_query.await_args.kwargs
+    for key in ('source_uuid', 'target_uuid', 'source_node_uuid', 'target_node_uuid'):
+        assert key not in kwargs['edge_data']
+    assert kwargs['edge_data']['custom'] == 'kept'
+    assert kwargs['source_uuid'] == SOURCE
+    assert kwargs['target_uuid'] == TARGET
+    query = executor.execute_query.await_args.args[0]
+    assert '$source_uuid' in query
+    assert '$target_uuid' in query
+    assert '$edge_data.source_uuid' not in query
+    assert '$edge_data.target_uuid' not in query
+
+
+@pytest.mark.parametrize(
+    'ops_class',
+    [
+        Neo4jEntityEdgeOperations,
+        FalkorEntityEdgeOperations,
+        NeptuneEntityEdgeOperations,
+        RelateEntityEdgeOperations,
+    ],
+)
+async def test_entity_edge_ops_save_bulk_keeps_trusted_endpoints(ops_class):
     executor = MagicMock()
     executor.execute_query = AsyncMock()
 
-    await FalkorEntityEdgeOperations().save_bulk(executor, [_edge()])
+    await ops_class().save_bulk(executor, [_edge()])
 
     edge_data = executor.execute_query.await_args.kwargs['entity_edges'][0]
     _assert_clean(edge_data)
     assert edge_data['source_node_uuid'] == SOURCE
     assert edge_data['target_node_uuid'] == TARGET
-
-
-async def test_legacy_entity_edge_save_drops_endpoint_keys_on_falkordb():
-    driver = MagicMock()
-    driver.provider = GraphProvider.FALKORDB
-    driver.graph_operations_interface = None
-    driver.execute_query = AsyncMock()
-
-    await _edge().save(driver)
-
-    kwargs = driver.execute_query.await_args.kwargs
-    _assert_clean(kwargs['edge_data'])
-    assert 'source_node_uuid' not in kwargs['edge_data']
-    assert 'target_node_uuid' not in kwargs['edge_data']
-    assert kwargs['source_uuid'] == SOURCE
-    assert kwargs['target_uuid'] == TARGET
 
 
 async def test_bulk_utils_drops_endpoint_keys_from_attributes():
