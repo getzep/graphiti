@@ -55,6 +55,21 @@ class GraphOperationsInterface(BaseModel):
         """Persist (create or update) many nodes in batches."""
         raise NotImplementedError
 
+    async def node_update_bulk(
+        self,
+        _cls: Any,
+        driver: Any,
+        transaction: Any,
+        nodes: list[Any],
+        batch_size: int = 100,
+    ) -> None:
+        """Update many nodes that exist. A node that does not exist is not created.
+
+        `nodes` has the same records as `node_save_bulk`. Concurrent ingestion uses this
+        operation.
+        """
+        raise NotImplementedError
+
     async def node_delete_by_group_id(
         self,
         _cls: Any,
@@ -97,6 +112,28 @@ class GraphOperationsInterface(BaseModel):
         uuid_cursor: str | None = None,
     ) -> list[Any]:
         """Retrieve nodes by group IDs with optional pagination."""
+        raise NotImplementedError
+
+    async def node_get_by_names(
+        self,
+        _cls: Any,
+        driver: Any,
+        names: list[str],
+        group_ids: list[str],
+    ) -> list[Any]:
+        """Retrieve nodes by exact names scoped to group IDs."""
+        raise NotImplementedError
+
+    async def node_get_by_attribute_values(
+        self,
+        _cls: Any,
+        driver: Any,
+        group_id: str,
+        attributes: dict[str, Any],
+        node_labels: list[str] | None = None,
+        limit: int = 100,
+    ) -> list[Any]:
+        """Retrieve nodes matching all provided attributes within a group."""
         raise NotImplementedError
 
     # --------------------------
@@ -383,8 +420,8 @@ class GraphOperationsInterface(BaseModel):
         saga_uuid: str,
         since: Any | None = None,
         limit: int = 200,
-    ) -> list[tuple[str, Any]]:
-        """Retrieve episode content + reference timestamp from a saga for summarization.
+    ) -> list[tuple[str, Any, Any]]:
+        """Retrieve episode content + timestamps from a saga for summarization.
 
         Args:
             driver: GraphDriver instance
@@ -397,13 +434,11 @@ class GraphOperationsInterface(BaseModel):
             limit: Maximum number of episodes to return
 
         Returns:
-            list[tuple[str, datetime | None]]: (content, valid_at) pairs in
-            chronological order by ``valid_at``. The ``valid_at`` value is the
-            originating episode's reference time and is used by the caller to
-            advance the saga's ``last_summarized_episode_valid_at`` field
-            (the public/temporal watermark, distinct from
-            ``last_summarized_at`` which is wall-clock and used as the
-            ingestion-time filter watermark).
+            list[tuple[str, datetime | None, datetime]]: (content, valid_at,
+            created_at) tuples in ingestion order by ``created_at``. The
+            caller may reorder selected episodes by ``valid_at`` for the
+            prompt, while ``created_at`` advances the ingestion-time filter
+            watermark only through episodes actually included in that prompt.
         """
         raise NotImplementedError
 
@@ -427,6 +462,21 @@ class GraphOperationsInterface(BaseModel):
         batch_size: int = 100,
     ) -> None:
         """Persist (create or update) many edges in batches."""
+        raise NotImplementedError
+
+    async def edge_update_bulk(
+        self,
+        _cls: Any,
+        driver: Any,
+        transaction: Any,
+        edges: list[Any],
+        batch_size: int = 100,
+    ) -> None:
+        """Update many edges that exist. An edge that does not exist is not created.
+
+        `edges` has the same records as `edge_save_bulk`. Concurrent ingestion uses this
+        operation.
+        """
         raise NotImplementedError
 
     async def edge_delete_by_uuids(
@@ -771,15 +821,12 @@ class GraphOperationsInterface(BaseModel):
         group_ids: list[str] | None = None,
     ) -> None:
         """
-        Delete community nodes from the graph.
+        Delete all community nodes from the graph.
 
-        This removes Community-labeled nodes and their relationships. When
-        group_ids is provided, only communities in those groups are removed;
-        otherwise all communities are removed.
+        This removes all Community-labeled nodes and their relationships.
 
         Args:
             driver: GraphDriver instance
-            group_ids: Optional list of group ids to scope the removal to
         """
         raise NotImplementedError
 
