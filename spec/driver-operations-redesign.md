@@ -42,7 +42,7 @@ async with graphiti.driver.transaction() as tx:
     await graphiti.nodes.entity.save(node2, tx=tx)
 
 # High-level search (orchestration stays on client)
-results = await graphiti.search(query, ...)
+results = await graphiti.search(query, group_ids=group_ids)
 ```
 
 ## Design Decisions

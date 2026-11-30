@@ -61,6 +61,7 @@ async def main():
         tracer=otel_tracer,
         trace_span_prefix='graphiti.example',
     )
+    group_id = 'otel-example'
 
     try:
         await graphiti.build_indices_and_constraints()
@@ -100,24 +101,29 @@ async def main():
                 source=episode['type'],
                 source_description=episode['description'],
                 reference_time=datetime.now(timezone.utc),
+                group_id=group_id,
             )
             print(f'Added episode: Episode {i} ({episode["type"].value})')
 
         print("\nSearching for: 'Who was the California Attorney General?'\n")
-        results = await graphiti.search('Who was the California Attorney General?')
+        results = await graphiti.search(
+            'Who was the California Attorney General?', group_ids=[group_id]
+        )
 
         print('Search Results:')
-        for idx, result in enumerate(results[:3]):
+        for idx, result in enumerate(results.edges[:3]):
             print(f'\nResult {idx + 1}:')
             print(f'  Fact: {result.fact}')
             if hasattr(result, 'valid_at') and result.valid_at:
                 print(f'  Valid from: {result.valid_at}')
 
         print("\nSearching for: 'What positions has Gavin Newsom held?'\n")
-        results = await graphiti.search('What positions has Gavin Newsom held?')
+        results = await graphiti.search(
+            'What positions has Gavin Newsom held?', group_ids=[group_id]
+        )
 
         print('Search Results:')
-        for idx, result in enumerate(results[:3]):
+        for idx, result in enumerate(results.edges[:3]):
             print(f'\nResult {idx + 1}:')
             print(f'  Fact: {result.fact}')
 

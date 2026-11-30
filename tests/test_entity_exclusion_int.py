@@ -93,8 +93,10 @@ async def test_exclude_default_entity_type(driver):
         assert result is not None
 
         # Search for nodes to verify only custom types were created
-        search_results = await graphiti.search_(
-            query='John Smith Acme Corporation', group_ids=['test_exclude_default']
+        search_results = await graphiti.search(
+            query='John Smith Acme Corporation',
+            group_ids=['test_exclude_default'],
+            scope='nodes',
         )
 
         # Check that entities were created but with specific types, not default 'Entity'
@@ -150,8 +152,10 @@ async def test_exclude_specific_custom_types(driver):
         assert result is not None
 
         # Search for nodes to verify only Person and Entity types were created
-        search_results = await graphiti.search_(
-            query='Sarah Johnson Google San Francisco', group_ids=['test_exclude_custom']
+        search_results = await graphiti.search(
+            query='Sarah Johnson Google San Francisco',
+            group_ids=['test_exclude_custom'],
+            scope='nodes',
         )
 
         found_nodes = search_results.nodes
@@ -207,8 +211,10 @@ async def test_exclude_all_types(driver):
         assert result is not None
 
         # Search for nodes - should find very few or none from this episode
-        search_results = await graphiti.search_(
-            query='John Microsoft', group_ids=['test_exclude_all']
+        search_results = await graphiti.search(
+            query='John Microsoft',
+            group_ids=['test_exclude_all'],
+            scope='nodes',
         )
 
         # There should be minimal to no entities created
@@ -255,8 +261,10 @@ async def test_exclude_no_types(driver):
         assert result is not None
 
         # Search for nodes - should find entities of all types
-        search_results = await graphiti.search_(
-            query='Alice Smith TechCorp', group_ids=['test_exclude_none']
+        search_results = await graphiti.search(
+            query='Alice Smith TechCorp',
+            group_ids=['test_exclude_none'],
+            scope='nodes',
         )
 
         found_nodes = search_results.nodes
@@ -340,7 +348,7 @@ async def _cleanup_test_nodes(graphiti: Graphiti, group_id: str):
     """Helper function to clean up test nodes."""
     try:
         # Get all nodes for this group
-        search_results = await graphiti.search_(query='*', group_ids=[group_id])
+        search_results = await graphiti.search(query='*', group_ids=[group_id], scope='nodes')
 
         # Delete all found nodes
         for node in search_results.nodes:

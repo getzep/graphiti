@@ -16,6 +16,7 @@ limitations under the License.
 
 import json
 import logging
+from collections.abc import Sequence
 from datetime import datetime
 from time import time
 from typing import TYPE_CHECKING, Any
@@ -70,15 +71,23 @@ from graphiti_core.prompts.lib import (
     validate_prompt_library,
 )
 from graphiti_core.prompts.summarize_sagas import SagaSummary
-from graphiti_core.search.search import SearchConfig, search
-from graphiti_core.search.search_config import DEFAULT_SEARCH_LIMIT, SearchResults
+from graphiti_core.search.search import search
+from graphiti_core.search.search_config import (
+    DEFAULT_SEARCH_LIMIT,
+    Reranker,
+    SearchMethod,
+    SearchResults,
+    SearchScope,
+    build_search_config,
+)
 from graphiti_core.search.search_config_recipes import (
-    COMBINED_HYBRID_SEARCH_CROSS_ENCODER,
-    EDGE_HYBRID_SEARCH_NODE_DISTANCE,
     EDGE_HYBRID_SEARCH_RRF,
 )
 from graphiti_core.search.search_filters import SearchFilters
 from graphiti_core.search.search_utils import (
+    DEFAULT_MIN_SCORE,
+    DEFAULT_MMR_LAMBDA,
+    MAX_SEARCH_DEPTH,
     RELEVANT_SCHEMA_LIMIT,
     get_mentioned_nodes,
 )
@@ -2316,105 +2325,93 @@ class Graphiti:
     async def search(
         self,
         query: str,
+        *,
+        group_ids: list[str],
+        scope: SearchScope | str | Sequence[SearchScope | str] = SearchScope.edges,
+        search_methods: Sequence[SearchMethod | str] | None = None,
+        reranker: Reranker | str = Reranker.rrf,
+        limit: int = DEFAULT_SEARCH_LIMIT,
+        search_filters: SearchFilters | None = None,
         center_node_uuid: str | None = None,
-        group_ids: list[str] | None = None,
-        num_results=DEFAULT_SEARCH_LIMIT,
-        search_filter: SearchFilters | None = None,
+        bfs_origin_node_uuids: list[str] | None = None,
+        mmr_lambda: float = DEFAULT_MMR_LAMBDA,
+        bfs_max_depth: int = MAX_SEARCH_DEPTH,
+        sim_min_score: float = DEFAULT_MIN_SCORE,
+        reranker_min_score: float = 0,
+        query_vector: list[float] | None = None,
         driver: GraphDriver | None = None,
-    ) -> list[EntityEdge]:
-        """
-        Perform a hybrid search on the knowledge graph.
-
-        This method executes a search query on the graph, combining vector and
-        text-based search techniques to retrieve relevant facts, returning the edges as a string.
-
-        This is our basic out-of-the-box search, for more robust results we recommend using our more advanced
-        search method graphiti.search_().
+    ) -> SearchResults:
+        """Search the selected graph scopes with hybrid retrieval.
 
         Parameters
         ----------
         query : str
-            The search query string.
-        center_node_uuid: str, optional
-            Facts will be reranked based on proximity to this node
-        group_ids : list[str | None] | None, optional
-            The graph partitions to return data from.
-        num_results : int, optional
-            The maximum number of results to return. Defaults to 10.
+            The query string.
+        group_ids : list[str]
+            The graph partitions to search. This parameter must contain at least one non-empty id.
+        scope : SearchScope | str | Sequence[SearchScope | str], optional
+            The scope or scopes to search. The default scope is ``edges``.
+        search_methods : Sequence[SearchMethod | str] | None, optional
+            The search methods to use. When omitted, Graphiti selects the methods for each scope.
+        reranker : Reranker | str, optional
+            The reranker to use for every selected scope.
+        limit : int, optional
+            The maximum number of results for each selected scope.
+        search_filters : SearchFilters | None, optional
+            Filters for the search.
+        center_node_uuid : str | None, optional
+            The center node UUID for the node-distance reranker.
+        bfs_origin_node_uuids : list[str] | None, optional
+            The node UUIDs that start breadth-first search.
+        mmr_lambda : float, optional
+            The MMR diversity value.
+        bfs_max_depth : int, optional
+            The maximum breadth-first search depth.
+        sim_min_score : float, optional
+            The minimum similarity score.
+        reranker_min_score : float, optional
+            The minimum score for reranked results.
+        query_vector : list[float] | None, optional
+            A query embedding to use instead of generating one.
+        driver : GraphDriver | None, optional
+            An internal driver override. The group-id decorator sets this for scoped calls.
 
         Returns
         -------
-        list
-            A list of EntityEdge objects that are relevant to the search query.
+        SearchResults
+            Search results for the selected scopes.
 
         Notes
         -----
-        This method uses a SearchConfig with num_episodes set to 0 and
-        num_results set to the provided num_results parameter.
-
-        The search is performed using the current date and time as the reference
-        point for temporal relevance.
+        Use ``SearchConfig`` and
+        ``graphiti_core.search.search.search()`` for per-scope settings.
         """
-        search_config = (
-            EDGE_HYBRID_SEARCH_RRF if center_node_uuid is None else EDGE_HYBRID_SEARCH_NODE_DISTANCE
+        if not group_ids:
+            raise ValueError('group_ids must contain at least one non-empty group id')
+        if any(not group_id for group_id in group_ids):
+            raise ValueError('group_ids must not contain empty strings')
+
+        config = build_search_config(
+            scopes=[scope] if isinstance(scope, (SearchScope, str)) else scope,
+            search_methods=search_methods,
+            reranker=reranker,
+            limit=limit,
+            mmr_lambda=mmr_lambda,
+            sim_min_score=sim_min_score,
+            bfs_max_depth=bfs_max_depth,
+            reranker_min_score=reranker_min_score,
+            center_node_uuid=center_node_uuid,
+            bfs_origin_node_uuids=bfs_origin_node_uuids,
         )
-        search_config.limit = num_results
-
-        edges = (
-            await search(
-                self.clients,
-                query,
-                group_ids,
-                search_config,
-                search_filter if search_filter is not None else SearchFilters(),
-                driver=driver,
-                center_node_uuid=center_node_uuid,
-            )
-        ).edges
-
-        return edges
-
-    async def _search(
-        self,
-        query: str,
-        config: SearchConfig,
-        group_ids: list[str] | None = None,
-        center_node_uuid: str | None = None,
-        bfs_origin_node_uuids: list[str] | None = None,
-        search_filter: SearchFilters | None = None,
-    ) -> SearchResults:
-        """DEPRECATED"""
-        return await self.search_(
-            query, config, group_ids, center_node_uuid, bfs_origin_node_uuids, search_filter
-        )
-
-    @handle_multiple_group_ids
-    async def search_(
-        self,
-        query: str,
-        config: SearchConfig = COMBINED_HYBRID_SEARCH_CROSS_ENCODER,
-        group_ids: list[str] | None = None,
-        center_node_uuid: str | None = None,
-        bfs_origin_node_uuids: list[str] | None = None,
-        search_filter: SearchFilters | None = None,
-        driver: GraphDriver | None = None,
-        query_vector: list[float] | None = None,
-    ) -> SearchResults:
-        """search_ (replaces _search) is our advanced search method that returns Graph objects (nodes and edges) rather
-        than a list of facts. This endpoint allows the end user to utilize more advanced features such as filters and
-        different search and reranker methodologies across different layers in the graph.
-
-        For different config recipes refer to search/search_config_recipes.
-        """
 
         return await search(
             self.clients,
             query,
             group_ids,
             config,
-            search_filter if search_filter is not None else SearchFilters(),
+            search_filters or SearchFilters(),
             center_node_uuid,
-            bfs_origin_node_uuids,
+            bfs_origin_node_uuids=bfs_origin_node_uuids,
             query_vector=query_vector,
             driver=driver,
         )
