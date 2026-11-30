@@ -24,7 +24,6 @@ from graphiti_core.driver.falkordb.operations.entity_edge_ops import FalkorEntit
 from graphiti_core.driver.neo4j.operations.entity_edge_ops import Neo4jEntityEdgeOperations
 from graphiti_core.driver.neptune.operations.entity_edge_ops import NeptuneEntityEdgeOperations
 from graphiti_core.driver.record_parsers import entity_edge_from_record, entity_node_from_record
-from graphiti_core.driver.relate.operations.entity_edge_ops import RelateEntityEdgeOperations
 from graphiti_core.edges import EntityEdge, get_entity_edge_from_record
 from graphiti_core.utils.bulk_utils import add_nodes_and_edges_bulk_tx, update_entity_edges_tx
 from graphiti_core.utils.datetime_utils import utc_now
@@ -73,16 +72,28 @@ async def test_falkor_ops_save_drops_endpoint_keys_from_attributes():
     assert kwargs['target_uuid'] == TARGET
 
 
+def _ops_class_for_provider(provider):
+    if provider == GraphProvider.NEO4J:
+        return Neo4jEntityEdgeOperations
+    if provider == GraphProvider.FALKORDB:
+        return FalkorEntityEdgeOperations
+    if provider == GraphProvider.NEPTUNE:
+        return NeptuneEntityEdgeOperations
+    if provider == GraphProvider.RELATE:
+        pytest.importorskip('relate')
+        from graphiti_core.driver.relate.operations.entity_edge_ops import (
+            RelateEntityEdgeOperations,
+        )
+
+        return RelateEntityEdgeOperations
+    raise ValueError(f'Unsupported graph provider: {provider}')
+
+
 @pytest.mark.parametrize(
-    ('provider', 'ops_class'),
-    [
-        (GraphProvider.NEO4J, Neo4jEntityEdgeOperations),
-        (GraphProvider.FALKORDB, FalkorEntityEdgeOperations),
-        (GraphProvider.NEPTUNE, NeptuneEntityEdgeOperations),
-        (GraphProvider.RELATE, RelateEntityEdgeOperations),
-    ],
+    'provider',
+    [GraphProvider.NEO4J, GraphProvider.FALKORDB, GraphProvider.NEPTUNE, GraphProvider.RELATE],
 )
-async def test_entity_edge_save_passes_endpoint_keys_separately(provider, ops_class):
+async def test_entity_edge_save_passes_endpoint_keys_separately(provider):
     driver = MagicMock()
     driver.provider = provider
     driver.graph_operations_interface = None
@@ -104,19 +115,14 @@ async def test_entity_edge_save_passes_endpoint_keys_separately(provider, ops_cl
 
 
 @pytest.mark.parametrize(
-    'ops_class',
-    [
-        Neo4jEntityEdgeOperations,
-        FalkorEntityEdgeOperations,
-        NeptuneEntityEdgeOperations,
-        RelateEntityEdgeOperations,
-    ],
+    'provider',
+    [GraphProvider.NEO4J, GraphProvider.FALKORDB, GraphProvider.NEPTUNE, GraphProvider.RELATE],
 )
-async def test_entity_edge_ops_save_passes_endpoint_keys_separately(ops_class):
+async def test_entity_edge_ops_save_passes_endpoint_keys_separately(provider):
     executor = MagicMock()
     executor.execute_query = AsyncMock(return_value=([], None, None))
 
-    await ops_class().save(executor, _edge())
+    await _ops_class_for_provider(provider)().save(executor, _edge())
 
     kwargs = executor.execute_query.await_args.kwargs
     for key in ('source_uuid', 'target_uuid', 'source_node_uuid', 'target_node_uuid'):
@@ -132,19 +138,14 @@ async def test_entity_edge_ops_save_passes_endpoint_keys_separately(ops_class):
 
 
 @pytest.mark.parametrize(
-    'ops_class',
-    [
-        Neo4jEntityEdgeOperations,
-        FalkorEntityEdgeOperations,
-        NeptuneEntityEdgeOperations,
-        RelateEntityEdgeOperations,
-    ],
+    'provider',
+    [GraphProvider.NEO4J, GraphProvider.FALKORDB, GraphProvider.NEPTUNE, GraphProvider.RELATE],
 )
-async def test_entity_edge_ops_save_bulk_keeps_trusted_endpoints(ops_class):
+async def test_entity_edge_ops_save_bulk_keeps_trusted_endpoints(provider):
     executor = MagicMock()
     executor.execute_query = AsyncMock()
 
-    await ops_class().save_bulk(executor, [_edge()])
+    await _ops_class_for_provider(provider)().save_bulk(executor, [_edge()])
 
     edge_data = executor.execute_query.await_args.kwargs['entity_edges'][0]
     _assert_clean(edge_data)
