@@ -41,6 +41,8 @@ class NeptuneEntityEdgeOperations(EntityEdgeOperations):
     ) -> None:
         edge_data: dict[str, Any] = {
             'uuid': edge.uuid,
+            'source_uuid': edge.source_node_uuid,
+            'target_uuid': edge.target_node_uuid,
             'name': edge.name,
             'fact': edge.fact,
             'fact_embedding': edge.fact_embedding,
@@ -55,19 +57,9 @@ class NeptuneEntityEdgeOperations(EntityEdgeOperations):
 
         query = get_entity_edge_save_query(GraphProvider.NEPTUNE)
         if tx is not None:
-            await tx.run(
-                query,
-                edge_data=edge_data,
-                source_uuid=edge.source_node_uuid,
-                target_uuid=edge.target_node_uuid,
-            )
+            await tx.run(query, edge_data=edge_data)
         else:
-            await executor.execute_query(
-                query,
-                edge_data=edge_data,
-                source_uuid=edge.source_node_uuid,
-                target_uuid=edge.target_node_uuid,
-            )
+            await executor.execute_query(query, edge_data=edge_data)
 
         logger.debug(f'Saved Edge to Graph: {edge.uuid}')
 
