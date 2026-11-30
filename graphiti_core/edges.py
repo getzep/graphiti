@@ -338,8 +338,6 @@ class EntityEdge(Edge):
                 pass
 
         edge_data: dict[str, Any] = {
-            'source_uuid': self.source_node_uuid,
-            'target_uuid': self.target_node_uuid,
             'uuid': self.uuid,
             'name': self.name,
             'group_id': self.group_id,
@@ -356,16 +354,11 @@ class EntityEdge(Edge):
         for k, v in (self.attributes or {}).items():
             if k not in edge_data and k not in ENTITY_EDGE_ENDPOINT_KEYS:
                 edge_data[k] = v
-        extra_params: dict[str, Any] = {}
-        if driver.provider == GraphProvider.FALKORDB:
-            # Pass the MATCH keys separately so `SET e = $edge_data` does not
-            # persist them as edge properties that leak into attributes.
-            extra_params['source_uuid'] = edge_data.pop('source_uuid')
-            extra_params['target_uuid'] = edge_data.pop('target_uuid')
         result = await driver.execute_query(
             get_entity_edge_save_query(driver.provider),
             edge_data=edge_data,
-            **extra_params,
+            source_uuid=self.source_node_uuid,
+            target_uuid=self.target_node_uuid,
         )
 
         logger.debug(f'Saved edge to Graph: {self.uuid}')
@@ -590,6 +583,10 @@ class EntityEdge(Edge):
         edges = [get_entity_edge_from_record(record, driver.provider) for record in records]
 
         return edges
+
+
+def entity_edge_attributes_without_endpoint_keys(edge: EntityEdge) -> dict[str, Any]:
+    return {k: v for k, v in (edge.attributes or {}).items() if k not in ENTITY_EDGE_ENDPOINT_KEYS}
 
 
 class CommunityEdge(Edge):

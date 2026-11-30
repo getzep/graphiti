@@ -21,7 +21,7 @@ from graphiti_core.driver.driver import GraphProvider
 from graphiti_core.driver.operations.entity_edge_ops import EntityEdgeOperations
 from graphiti_core.driver.query_executor import QueryExecutor, Transaction
 from graphiti_core.driver.record_parsers import entity_edge_from_record
-from graphiti_core.edges import EntityEdge
+from graphiti_core.edges import EntityEdge, entity_edge_attributes_without_endpoint_keys
 from graphiti_core.errors import EdgeNotFoundError
 from graphiti_core.models.edges.edge_db_queries import (
     get_entity_edge_return_query,
@@ -42,8 +42,6 @@ class RelateEntityEdgeOperations(EntityEdgeOperations):
     ) -> None:
         edge_data: dict[str, Any] = {
             'uuid': edge.uuid,
-            'source_uuid': edge.source_node_uuid,
-            'target_uuid': edge.target_node_uuid,
             'name': edge.name,
             'fact': edge.fact,
             'fact_embedding': edge.fact_embedding,
@@ -55,15 +53,25 @@ class RelateEntityEdgeOperations(EntityEdgeOperations):
             'invalid_at': edge.invalid_at,
             'reference_time': edge.reference_time,
         }
-        for key, value in (edge.attributes or {}).items():
+        for key, value in entity_edge_attributes_without_endpoint_keys(edge).items():
             if key not in edge_data:
                 edge_data[key] = value
 
         query = get_entity_edge_save_query(GraphProvider.RELATE)
         if tx is not None:
-            await tx.run(query, edge_data=edge_data)
+            await tx.run(
+                query,
+                edge_data=edge_data,
+                source_uuid=edge.source_node_uuid,
+                target_uuid=edge.target_node_uuid,
+            )
         else:
-            await executor.execute_query(query, edge_data=edge_data)
+            await executor.execute_query(
+                query,
+                edge_data=edge_data,
+                source_uuid=edge.source_node_uuid,
+                target_uuid=edge.target_node_uuid,
+            )
 
         logger.debug(f'Saved Edge to Graph: {edge.uuid}')
 
@@ -94,7 +102,7 @@ class RelateEntityEdgeOperations(EntityEdgeOperations):
                 'invalid_at': edge.invalid_at,
                 'reference_time': edge.reference_time,
             }
-            for key, value in (edge.attributes or {}).items():
+            for key, value in entity_edge_attributes_without_endpoint_keys(edge).items():
                 if key not in edge_data:
                     edge_data[key] = value
             prepared.append(edge_data)

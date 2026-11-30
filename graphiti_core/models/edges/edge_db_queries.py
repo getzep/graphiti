@@ -62,8 +62,8 @@ def get_entity_edge_save_query(provider: GraphProvider, has_aoss: bool = False) 
             """
         case GraphProvider.NEPTUNE:
             return """
-                MATCH (source:Entity {uuid: $edge_data.source_uuid})
-                MATCH (target:Entity {uuid: $edge_data.target_uuid})
+                MATCH (source:Entity {uuid: $source_uuid})
+                MATCH (target:Entity {uuid: $target_uuid})
                 MERGE (source)-[e:RELATES_TO {uuid: $edge_data.uuid}]->(target)
                 SET e = removeKeyFromMap(removeKeyFromMap($edge_data, "fact_embedding"), "episodes")
                 SET e.fact_embedding = join([x IN coalesce($edge_data.fact_embedding, []) | toString(x) ], ",")
@@ -72,8 +72,8 @@ def get_entity_edge_save_query(provider: GraphProvider, has_aoss: bool = False) 
             """
         case GraphProvider.RELATE:
             return """
-                MATCH (source:Entity {uuid: $edge_data.source_uuid})
-                MATCH (target:Entity {uuid: $edge_data.target_uuid})
+                MATCH (source:Entity {uuid: $source_uuid})
+                MATCH (target:Entity {uuid: $target_uuid})
                 MERGE (source)-[e:RELATES_TO {uuid: $edge_data.uuid}]->(target)
                 SET e = $edge_data
                 RETURN e.uuid AS uuid
@@ -87,8 +87,8 @@ def get_entity_edge_save_query(provider: GraphProvider, has_aoss: bool = False) 
             return (
                 (
                     """
-                        MATCH (source:Entity {uuid: $edge_data.source_uuid})
-                        MATCH (target:Entity {uuid: $edge_data.target_uuid})
+                        MATCH (source:Entity {uuid: $source_uuid})
+                        MATCH (target:Entity {uuid: $target_uuid})
                         MERGE (source)-[e:RELATES_TO {uuid: $edge_data.uuid}]->(target)
                         SET e = $edge_data
                         """
