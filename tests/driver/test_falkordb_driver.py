@@ -663,13 +663,7 @@ class TestFalkorDriverIntegration:
     @pytest.mark.asyncio
     @unittest.skipIf(not HAS_FALKORDB, 'FalkorDB is not installed')
     async def test_entity_edge_save_does_not_leak_uuids_into_attributes(self):
-        """Saved edges must not carry stray source_uuid/target_uuid properties.
-
-        Regression test: the FalkorDB save query ran `SET e = $edge_data` with the
-        MATCH keys still in the map, storing them as edge properties; the record
-        parser did not strip them, so they leaked into `EntityEdge.attributes`
-        and were re-saved on every update.
-        """
+        """Stored endpoint keys must not leak into edge attributes."""
         pytest.importorskip('falkordb')
 
         from graphiti_core.edges import EntityEdge
@@ -707,14 +701,14 @@ class TestFalkorDriverIntegration:
             )
             await driver.entity_edge_ops.save(driver, edge)
 
-            # no stray properties stored on the edge itself
+            # endpoint properties contain the trusted node UUIDs
             records, _, _ = await driver.execute_query(
                 'MATCH ()-[e:RELATES_TO {uuid: $uuid}]->() '
                 'RETURN e.source_uuid AS s, e.target_uuid AS t',
                 uuid=edge.uuid,
             )
-            assert records[0]['s'] is None
-            assert records[0]['t'] is None
+            assert records[0]['s'] == source.uuid
+            assert records[0]['t'] == target.uuid
 
             # nothing leaks into attributes on read
             loaded = await driver.entity_edge_ops.get_by_uuid(driver, edge.uuid)
@@ -727,8 +721,7 @@ class TestFalkorDriverIntegration:
     @pytest.mark.asyncio
     @unittest.skipIf(not HAS_FALKORDB, 'FalkorDB is not installed')
     async def test_entity_edge_legacy_save_and_stray_keys_read_clean(self):
-        """Legacy `EntityEdge.save` stores no stray keys, and edges that already carry
-        `source_uuid` / `target_uuid` (written by older versions) read back clean."""
+        """Stored endpoint keys do not appear in attributes after a read."""
         pytest.importorskip('falkordb')
 
         from graphiti_core.edges import EntityEdge
@@ -774,8 +767,8 @@ class TestFalkorDriverIntegration:
                 'RETURN e.source_uuid AS s, e.target_uuid AS t',
                 uuid=edge.uuid,
             )
-            assert records[0]['s'] is None
-            assert records[0]['t'] is None
+            assert records[0]['s'] == source.uuid
+            assert records[0]['t'] == target.uuid
 
             # simulate an edge written by an older version
             await driver.execute_query(

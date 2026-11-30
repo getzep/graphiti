@@ -338,6 +338,8 @@ class EntityEdge(Edge):
                 pass
 
         edge_data: dict[str, Any] = {
+            'source_uuid': self.source_node_uuid,
+            'target_uuid': self.target_node_uuid,
             'uuid': self.uuid,
             'name': self.name,
             'group_id': self.group_id,
@@ -357,8 +359,6 @@ class EntityEdge(Edge):
         result = await driver.execute_query(
             get_entity_edge_save_query(driver.provider),
             edge_data=edge_data,
-            source_uuid=self.source_node_uuid,
-            target_uuid=self.target_node_uuid,
         )
 
         logger.debug(f'Saved edge to Graph: {self.uuid}')
