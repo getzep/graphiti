@@ -775,13 +775,17 @@ class TestFalkorDriverIntegration:
                 'MATCH ()-[e:RELATES_TO {uuid: $uuid}]->() '
                 'SET e.source_uuid = $s, e.target_uuid = $t',
                 uuid=edge.uuid,
-                s=source.uuid,
-                t=target.uuid,
+                s='stale-source',
+                t='stale-target',
             )
             loaded = await driver.entity_edge_ops.get_by_uuid(driver, edge.uuid)
             assert loaded.attributes == {'custom': 'kept'}
+            assert loaded.source_node_uuid == source.uuid
+            assert loaded.target_node_uuid == target.uuid
             loaded_legacy = await EntityEdge.get_by_uuid(driver, edge.uuid)
             assert loaded_legacy.attributes == {'custom': 'kept'}
+            assert loaded_legacy.source_node_uuid == source.uuid
+            assert loaded_legacy.target_node_uuid == target.uuid
         finally:
             await driver.execute_query('MATCH (n) DETACH DELETE n')
             await driver.close()
