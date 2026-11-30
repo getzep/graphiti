@@ -93,8 +93,10 @@ NEO4J_URI=bolt://neo4j:7687  # Connection URI (default: bolt://neo4j:7687)
 NEO4J_USER=neo4j  # Username (default: neo4j)
 NEO4J_PASSWORD=demodemo  # Password (default: demodemo)
 NEO4J_DATABASE=neo4j  # Database name (default: neo4j)
-USE_PARALLEL_RUNTIME=false  # Enterprise feature (default: false)
 ```
+
+Graphiti uses Neo4j's default query runtime. Custom YAML configurations can
+still contain the legacy `use_parallel_runtime` field for compatibility.
 
 #### Accessing Neo4j
 
@@ -136,7 +138,6 @@ docker-compose -f docker-compose-neo4j.yml up
 - The web interface requires authentication even for local access
 - Memory heap is configured for 512MB initial, 1GB max
 - Page cache is set to 512MB
-- Enterprise features like parallel runtime require a license
 
 ## Switching Between Databases
 
