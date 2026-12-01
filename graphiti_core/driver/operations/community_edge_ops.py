@@ -30,11 +30,29 @@ class CommunityEdgeOperations(ABC):
     ) -> None: ...
 
     @abstractmethod
+    async def save_bulk(
+        self,
+        executor: QueryExecutor,
+        edges: list[CommunityEdge],
+        tx: Transaction | None = None,
+        batch_size: int = 100,
+    ) -> None: ...
+
+    @abstractmethod
     async def delete(
         self,
         executor: QueryExecutor,
         edge: CommunityEdge,
         tx: Transaction | None = None,
+    ) -> None: ...
+
+    @abstractmethod
+    async def delete_by_group_id(
+        self,
+        executor: QueryExecutor,
+        group_id: str,
+        tx: Transaction | None = None,
+        batch_size: int = 100,
     ) -> None: ...
 
     @abstractmethod

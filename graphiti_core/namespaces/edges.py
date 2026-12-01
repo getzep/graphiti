@@ -14,6 +14,8 @@ See the License for the specific language governing permissions and
 limitations under the License.
 """
 
+from typing import Any
+
 from graphiti_core.driver.driver import GraphDriver
 from graphiti_core.driver.operation_utils import (
     require_community_edge_ops,
@@ -64,6 +66,30 @@ class EntityEdgeNamespace:
         await self._ops.save(self._driver, edge, tx=tx)
         return edge
 
+    async def update(
+        self,
+        uuid: str,
+        *,
+        group_id: str,
+        fact: str | None = None,
+        attributes: dict[str, Any] | None = None,
+        tx: Transaction | None = None,
+    ) -> EntityEdge:
+        group_id = require_group_id(group_id)
+        if fact is None and attributes is None:
+            raise ValueError('At least one field must be provided')
+
+        edge = await self._ops.get_by_uuid(self._driver, uuid, group_id)
+        fact_changed = fact is not None and fact != edge.fact
+        if fact is not None:
+            edge.fact = fact
+        if attributes is not None:
+            edge.attributes = attributes
+        if fact_changed:
+            await edge.generate_embedding(self._embedder)
+        await self._ops.save(self._driver, edge, tx=tx)
+        return edge
+
     async def save_bulk(
         self,
         edges: list[EntityEdge],
@@ -90,6 +116,15 @@ class EntityEdgeNamespace:
     ) -> None:
         require_group_id(group_id)
         await self._ops.delete_by_uuids(self._driver, uuids, group_id=group_id, tx=tx)
+
+    async def delete_by_group_id(
+        self,
+        group_id: str,
+        tx: Transaction | None = None,
+        batch_size: int = 100,
+    ) -> None:
+        group_id = require_group_id(group_id)
+        await self._ops.delete_by_group_id(self._driver, group_id, tx=tx, batch_size=batch_size)
 
     async def get_by_uuid(
         self,
@@ -188,6 +223,15 @@ class EpisodicEdgeNamespace:
         require_group_id(group_id)
         await self._ops.delete_by_uuids(self._driver, uuids, group_id=group_id, tx=tx)
 
+    async def delete_by_group_id(
+        self,
+        group_id: str,
+        tx: Transaction | None = None,
+        batch_size: int = 100,
+    ) -> None:
+        group_id = require_group_id(group_id)
+        await self._ops.delete_by_group_id(self._driver, group_id, tx=tx, batch_size=batch_size)
+
     async def get_by_uuid(self, uuid: str, group_id: str) -> EpisodicEdge:
         return await self._ops.get_by_uuid(self._driver, uuid, require_group_id(group_id))
 
@@ -221,6 +265,16 @@ class CommunityEdgeNamespace:
         await self._ops.save(self._driver, edge, tx=tx)
         return edge
 
+    async def save_bulk(
+        self,
+        edges: list[CommunityEdge],
+        tx: Transaction | None = None,
+        batch_size: int = 100,
+    ) -> None:
+        for edge in edges:
+            require_group_id(edge.group_id)
+        await self._ops.save_bulk(self._driver, edges, tx=tx, batch_size=batch_size)
+
     async def delete(
         self,
         edge: CommunityEdge,
@@ -237,6 +291,15 @@ class CommunityEdgeNamespace:
     ) -> None:
         require_group_id(group_id)
         await self._ops.delete_by_uuids(self._driver, uuids, group_id=group_id, tx=tx)
+
+    async def delete_by_group_id(
+        self,
+        group_id: str,
+        tx: Transaction | None = None,
+        batch_size: int = 100,
+    ) -> None:
+        group_id = require_group_id(group_id)
+        await self._ops.delete_by_group_id(self._driver, group_id, tx=tx, batch_size=batch_size)
 
     async def get_by_uuid(self, uuid: str, group_id: str) -> CommunityEdge:
         return await self._ops.get_by_uuid(self._driver, uuid, require_group_id(group_id))
@@ -298,6 +361,15 @@ class HasEpisodeEdgeNamespace:
         require_group_id(group_id)
         await self._ops.delete_by_uuids(self._driver, uuids, group_id=group_id, tx=tx)
 
+    async def delete_by_group_id(
+        self,
+        group_id: str,
+        tx: Transaction | None = None,
+        batch_size: int = 100,
+    ) -> None:
+        group_id = require_group_id(group_id)
+        await self._ops.delete_by_group_id(self._driver, group_id, tx=tx, batch_size=batch_size)
+
     async def get_by_uuid(self, uuid: str, group_id: str) -> HasEpisodeEdge:
         return await self._ops.get_by_uuid(self._driver, uuid, require_group_id(group_id))
 
@@ -357,6 +429,15 @@ class NextEpisodeEdgeNamespace:
     ) -> None:
         require_group_id(group_id)
         await self._ops.delete_by_uuids(self._driver, uuids, group_id=group_id, tx=tx)
+
+    async def delete_by_group_id(
+        self,
+        group_id: str,
+        tx: Transaction | None = None,
+        batch_size: int = 100,
+    ) -> None:
+        group_id = require_group_id(group_id)
+        await self._ops.delete_by_group_id(self._driver, group_id, tx=tx, batch_size=batch_size)
 
     async def get_by_uuid(self, uuid: str, group_id: str) -> NextEpisodeEdge:
         return await self._ops.get_by_uuid(self._driver, uuid, require_group_id(group_id))
