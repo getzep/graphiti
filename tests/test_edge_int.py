@@ -23,7 +23,13 @@ import pytest
 
 from graphiti_core.edges import CommunityEdge, EntityEdge, EpisodicEdge
 from graphiti_core.nodes import CommunityNode, EntityNode, EpisodeType, EpisodicNode
-from tests.helpers_test import assert_datetimes_equal, get_edge_count, get_node_count, group_id
+from tests.helpers_test import (
+    GraphProvider,
+    assert_datetimes_equal,
+    get_edge_count,
+    get_node_count,
+    group_id,
+)
 
 pytest_plugins = ('pytest_asyncio',)
 
@@ -51,6 +57,8 @@ def setup_logging():
 
 @pytest.mark.asyncio
 async def test_episodic_edge(graph_driver, mock_embedder):
+    if graph_driver.provider == GraphProvider.FALKORDB:
+        graph_driver = graph_driver.clone(database=group_id)
     now = datetime.now()
 
     # Create episodic node
@@ -163,6 +171,8 @@ async def test_episodic_edge(graph_driver, mock_embedder):
 
 @pytest.mark.asyncio
 async def test_entity_edge(graph_driver, mock_embedder):
+    if graph_driver.provider == GraphProvider.FALKORDB:
+        graph_driver = graph_driver.clone(database=group_id)
     now = datetime.now()
 
     # Create entity node
@@ -311,6 +321,8 @@ async def test_entity_edge(graph_driver, mock_embedder):
 
 @pytest.mark.asyncio
 async def test_community_edge(graph_driver, mock_embedder):
+    if graph_driver.provider == GraphProvider.FALKORDB:
+        graph_driver = graph_driver.clone(database=group_id)
     now = datetime.now()
 
     # Create community node

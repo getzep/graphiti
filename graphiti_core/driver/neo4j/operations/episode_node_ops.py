@@ -19,6 +19,7 @@ from datetime import datetime
 from typing import Any
 
 from graphiti_core.driver.driver import GraphProvider
+from graphiti_core.driver.neo4j.operations.utils import execute_batched_node_delete
 from graphiti_core.driver.operations.episode_node_ops import EpisodeNodeOperations
 from graphiti_core.driver.query_executor import QueryExecutor, Transaction
 from graphiti_core.driver.record_parsers import episodic_node_from_record
@@ -107,16 +108,10 @@ class Neo4jEpisodeNodeOperations(EpisodeNodeOperations):
         tx: Transaction | None = None,
         batch_size: int = 100,
     ) -> None:
-        query = """
+        match_query = """
             MATCH (n:Episodic {group_id: $group_id})
-            CALL (n) {
-                DETACH DELETE n
-            } IN TRANSACTIONS OF $batch_size ROWS
         """
-        if tx is not None:
-            await tx.run(query, group_id=group_id, batch_size=batch_size)
-        else:
-            await executor.execute_query(query, group_id=group_id, batch_size=batch_size)
+        await execute_batched_node_delete(executor, tx, match_query, batch_size, group_id=group_id)
 
     async def delete_by_uuids(
         self,
@@ -125,17 +120,11 @@ class Neo4jEpisodeNodeOperations(EpisodeNodeOperations):
         tx: Transaction | None = None,
         batch_size: int = 100,
     ) -> None:
-        query = """
+        match_query = """
             MATCH (n:Episodic)
             WHERE n.uuid IN $uuids
-            CALL (n) {
-                DETACH DELETE n
-            } IN TRANSACTIONS OF $batch_size ROWS
         """
-        if tx is not None:
-            await tx.run(query, uuids=uuids, batch_size=batch_size)
-        else:
-            await executor.execute_query(query, uuids=uuids, batch_size=batch_size)
+        await execute_batched_node_delete(executor, tx, match_query, batch_size, uuids=uuids)
 
     async def get_by_uuid(
         self,

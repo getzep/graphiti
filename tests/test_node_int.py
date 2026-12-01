@@ -26,6 +26,7 @@ from graphiti_core.nodes import (
     EpisodicNode,
 )
 from tests.helpers_test import (
+    GraphProvider,
     assert_community_node_equals,
     assert_entity_node_equals,
     assert_episodic_node_equals,
@@ -85,6 +86,8 @@ def sample_community_node():
 
 @pytest.mark.asyncio
 async def test_entity_node(sample_entity_node, graph_driver):
+    if graph_driver.provider == GraphProvider.FALKORDB:
+        graph_driver = graph_driver.clone(database=group_id)
     uuid = sample_entity_node.uuid
 
     # Create node
@@ -139,6 +142,8 @@ async def test_entity_node(sample_entity_node, graph_driver):
 
 @pytest.mark.asyncio
 async def test_community_node(sample_community_node, graph_driver):
+    if graph_driver.provider == GraphProvider.FALKORDB:
+        graph_driver = graph_driver.clone(database=group_id)
     uuid = sample_community_node.uuid
 
     # Create node
@@ -193,6 +198,8 @@ async def test_community_node(sample_community_node, graph_driver):
 
 @pytest.mark.asyncio
 async def test_episodic_node(sample_episodic_node, graph_driver):
+    if graph_driver.provider == GraphProvider.FALKORDB:
+        graph_driver = graph_driver.clone(database=group_id)
     uuid = sample_episodic_node.uuid
 
     # Create node

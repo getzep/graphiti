@@ -720,7 +720,7 @@ async def test_remove_episode_rebuilds_summary_from_remaining_episodes(
     assert all('OLD_MARKER' not in prompt_text for prompt_text in prompt_texts)
 
     retrieved_alice = await graph_driver.entity_node_ops.get_by_uuid(graph_driver, alice.uuid)
-    await retrieved_alice.load_name_embedding(graph_driver)
+    await graphiti.nodes.entity.load_name_embedding(retrieved_alice)
     assert retrieved_alice.summary == 'Alice works on the pilot project.'
     assert retrieved_alice.name_embedding == alice_name_embedding
     assert await get_node_count(graph_driver, [bob.uuid]) == 0
@@ -848,7 +848,7 @@ async def test_remove_episode_rebuilds_summary_in_batches(
     await graphiti.remove_episode(episode_to_remove.uuid)
 
     retrieved_alice = await graph_driver.entity_node_ops.get_by_uuid(graph_driver, alice.uuid)
-    await retrieved_alice.load_name_embedding(graph_driver)
+    await graphiti.nodes.entity.load_name_embedding(retrieved_alice)
     assert retrieved_alice.summary == 'summary-2'
     assert mock_llm_client.generate_response.await_count == 2
 
