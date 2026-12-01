@@ -162,6 +162,15 @@ def test_completed_event_date_is_unchanged():
             _dt(2026, 11, 25),
             None,
         ),
+        # A digit-prefixed verb ("3D-print") after "will" is still a genuine
+        # future assertion; the soft deadline must not become invalid_at.
+        (
+            'The lab will 3D-print the prototype by December 1',
+            None,
+            _dt(2026, 12, 1),
+            _dt(2026, 11, 25),
+            None,
+        ),
     ],
 )
 def test_temporal_bounds_match_only_real_future_assertions(
