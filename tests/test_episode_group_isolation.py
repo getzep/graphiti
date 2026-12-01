@@ -106,7 +106,7 @@ async def test_episode_uuid_query_binds_requested_group():
     episode = await get_episode_by_uuid(driver, 'episode-a', group_id='group-a')
 
     query, params = driver.calls[0]
-    assert 'WHERE e.group_id = $group_id' in query
+    assert 'group_id: $group_id' in query
     assert params['group_id'] == 'group-a'
     assert episode.group_id == 'group-a'
 
@@ -153,7 +153,7 @@ async def test_episode_lookup_requires_group_filter():
     episode = await driver.episode_node_ops.get_by_uuid(driver, 'episode-a', group_id='group-a')
 
     query, params = driver.calls[0]
-    assert 'WHERE e.group_id = $group_id' in query
+    assert 'group_id: $group_id' in query
     assert params['group_id'] == 'group-a'
     assert episode.uuid == 'episode-a'
 
@@ -235,7 +235,7 @@ async def test_entity_edge_uuid_lookup_filters_requested_group():
     edge = await driver.entity_edge_ops.get_by_uuid(driver, 'edge-a', group_id='group-a')
 
     query, params = driver.calls[0]
-    assert 'WHERE e.group_id = $group_id' in query
+    assert 'group_id: $group_id' in query
     assert params['group_id'] == 'group-a'
     assert edge.group_id == 'group-a'
 
@@ -256,7 +256,7 @@ async def test_entity_edge_uuid_lookup_requires_group_filter():
         await driver.entity_edge_ops.get_by_uuid(driver, 'edge-a', group_id='group-a')
 
     query, params = driver.calls[0]
-    assert 'WHERE e.group_id = $group_id' in query
+    assert 'group_id: $group_id' in query
     assert params['group_id'] == 'group-a'
 
 

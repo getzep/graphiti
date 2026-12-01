@@ -198,10 +198,10 @@ class RelateCommunityNodeOperations(CommunityNodeOperations):
         group_id: str,
     ) -> None:
         query = """
-            MATCH (c:Community {uuid: $uuid})
+            MATCH (c:Community {uuid: $uuid, group_id: $group_id})
             RETURN c.name_embedding AS name_embedding
         """
-        records, _, _ = await executor.execute_query(query, uuid=node.uuid)
+        records, _, _ = await executor.execute_query(query, uuid=node.uuid, group_id=group_id)
         if len(records) == 0:
             raise NodeNotFoundError(node.uuid)
         node.name_embedding = records[0]['name_embedding']

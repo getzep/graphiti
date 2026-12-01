@@ -1956,7 +1956,6 @@ class Graphiti:
     async def add_episode_bulk(
         self,
         bulk_episodes: list[RawEpisode],
-        group_id: str,
         entity_types: dict[str, type[BaseModel]] | None = None,
         excluded_entity_types: list[str] | None = None,
         edge_types: dict[str, type[BaseModel]] | None = None,
@@ -1966,6 +1965,8 @@ class Graphiti:
         saga: str | SagaNode | None = None,
         use_combined_extraction: bool = True,
         identity_properties: dict[str, list[str]] | None = None,
+        *,
+        group_id: str,
     ) -> AddBulkEpisodeResults:
         """
         Process multiple episodes in bulk and update the graph.

@@ -206,10 +206,10 @@ class NeptuneCommunityNodeOperations(CommunityNodeOperations):
         group_id: str,
     ) -> None:
         query = """
-            MATCH (n:Community {uuid: $uuid})
+            MATCH (n:Community {uuid: $uuid, group_id: $group_id})
             RETURN [x IN split(n.name_embedding, ",") | toFloat(x)] AS name_embedding
         """
-        records, _, _ = await executor.execute_query(query, uuid=node.uuid)
+        records, _, _ = await executor.execute_query(query, uuid=node.uuid, group_id=group_id)
         if len(records) == 0:
             raise NodeNotFoundError(node.uuid)
         node.name_embedding = records[0]['name_embedding']

@@ -140,21 +140,14 @@ class FalkorEpisodeNodeOperations(EpisodeNodeOperations):
         uuid: str,
         group_id: str,
     ) -> EpisodicNode:
-        group_filter = 'WHERE e.group_id = $group_id' if group_id is not None else ''
-        query = (
-            """
+        query = """
             MATCH (e:Episodic {uuid: $uuid, group_id: $group_id})
-            """
-            + group_filter
-            + """
             RETURN
             """
-            + EPISODIC_NODE_RETURN
-        )
+        query += EPISODIC_NODE_RETURN
         records, _, _ = await executor.execute_query(query, uuid=uuid, group_id=group_id)
         episodes = [episodic_node_from_record(r) for r in records]
-        if group_id is not None:
-            episodes = [episode for episode in episodes if episode.group_id == group_id]
+        episodes = [episode for episode in episodes if episode.group_id == group_id]
         if len(episodes) == 0:
             raise NodeNotFoundError(uuid)
         return episodes[0]
@@ -165,23 +158,15 @@ class FalkorEpisodeNodeOperations(EpisodeNodeOperations):
         uuids: list[str],
         group_id: str,
     ) -> list[EpisodicNode]:
-        group_filter = 'AND e.group_id = $group_id' if group_id is not None else ''
-        query = (
-            """
+        query = """
             MATCH (e:Episodic)
             WHERE e.uuid IN $uuids AND e.group_id = $group_id
-            """
-            + group_filter
-            + """
             RETURN DISTINCT
             """
-            + EPISODIC_NODE_RETURN
-        )
+        query += EPISODIC_NODE_RETURN
         records, _, _ = await executor.execute_query(query, uuids=uuids, group_id=group_id)
         episodes = [episodic_node_from_record(r) for r in records]
-        if group_id is not None:
-            episodes = [episode for episode in episodes if episode.group_id == group_id]
-        return episodes
+        return [episode for episode in episodes if episode.group_id == group_id]
 
     async def get_by_group_ids(
         self,
@@ -236,7 +221,8 @@ class FalkorEpisodeNodeOperations(EpisodeNodeOperations):
             uuid=uuid_cursor,
             limit=limit,
         )
-        return [episodic_node_from_record(r) for r in records]
+        episodes = [episodic_node_from_record(r) for r in records]
+        return episodes
 
     async def get_by_entity_node_uuid(
         self,
@@ -267,7 +253,7 @@ class FalkorEpisodeNodeOperations(EpisodeNodeOperations):
         *,
         group_ids: list[str],
     ) -> list[EpisodicNode]:
-        if saga is not None and group_ids is not None and len(group_ids) > 0:
+        if saga is not None and group_ids:
             source_clause = 'AND e.source = $source' if source else ''
             query = (
                 """
@@ -294,7 +280,7 @@ class FalkorEpisodeNodeOperations(EpisodeNodeOperations):
             )
         else:
             source_clause = 'AND e.source = $source' if source else ''
-            group_clause = 'AND e.group_id IN $group_ids' if group_ids else ''
+            group_clause = 'AND e.group_id IN $group_ids'
             query = (
                 """
                 MATCH (e:Episodic)

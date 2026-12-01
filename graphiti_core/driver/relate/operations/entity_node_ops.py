@@ -251,9 +251,7 @@ class RelateEntityNodeOperations(EntityNodeOperations):
             """ + get_entity_node_return_query(GraphProvider.RELATE)
         records, _, _ = await executor.execute_query(query, uuids=uuids, group_id=group_id)
         nodes = [entity_node_from_record(r) for r in records]
-        if group_id is not None:
-            nodes = [node for node in nodes if node.group_id == group_id]
-        return nodes
+        return [node for node in nodes if node.group_id == group_id]
 
     async def get_by_group_ids(
         self,
