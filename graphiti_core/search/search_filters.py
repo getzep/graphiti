@@ -99,12 +99,8 @@ def node_search_filter_query_constructor(
     if filters.node_labels is not None:
         # Defense-in-depth for model_construct()/other validation bypasses.
         validate_node_labels(filters.node_labels)
-        if provider == GraphProvider.KUZU:
-            node_label_filter = 'list_has_all(n.labels, $labels)'
-            filter_params['labels'] = filters.node_labels
-        else:
-            node_labels = '|'.join(filters.node_labels)
-            node_label_filter = 'n:' + node_labels
+        node_labels = '|'.join(filters.node_labels)
+        node_label_filter = 'n:' + node_labels
         filter_queries.append(node_label_filter)
 
     return filter_queries, filter_params
@@ -153,14 +149,8 @@ def edge_search_filter_query_constructor(
     if filters.node_labels is not None:
         # Defense-in-depth for model_construct()/other validation bypasses.
         validate_node_labels(filters.node_labels)
-        if provider == GraphProvider.KUZU:
-            node_label_filter = (
-                'list_has_all(n.labels, $labels) AND list_has_all(m.labels, $labels)'
-            )
-            filter_params['labels'] = filters.node_labels
-        else:
-            node_labels = '|'.join(filters.node_labels)
-            node_label_filter = 'n:' + node_labels + ' AND m:' + node_labels
+        node_labels = '|'.join(filters.node_labels)
+        node_label_filter = 'n:' + node_labels + ' AND m:' + node_labels
         filter_queries.append(node_label_filter)
 
     if filters.valid_at is not None:
@@ -171,11 +161,11 @@ def edge_search_filter_query_constructor(
                     ComparisonOperator.is_null,
                     ComparisonOperator.is_not_null,
                 ]:
-                    filter_params['valid_at_' + str(j)] = date_filter.date
+                    filter_params[f'valid_at_{i}_{j}'] = date_filter.date
 
             and_filters = [
                 date_filter_query_constructor(
-                    'e.valid_at', f'$valid_at_{j}', date_filter.comparison_operator
+                    'e.valid_at', f'$valid_at_{i}_{j}', date_filter.comparison_operator
                 )
                 for j, date_filter in enumerate(or_list)
             ]
@@ -202,11 +192,11 @@ def edge_search_filter_query_constructor(
                     ComparisonOperator.is_null,
                     ComparisonOperator.is_not_null,
                 ]:
-                    filter_params['invalid_at_' + str(j)] = date_filter.date
+                    filter_params[f'invalid_at_{i}_{j}'] = date_filter.date
 
             and_filters = [
                 date_filter_query_constructor(
-                    'e.invalid_at', f'$invalid_at_{j}', date_filter.comparison_operator
+                    'e.invalid_at', f'$invalid_at_{i}_{j}', date_filter.comparison_operator
                 )
                 for j, date_filter in enumerate(or_list)
             ]
@@ -233,11 +223,11 @@ def edge_search_filter_query_constructor(
                     ComparisonOperator.is_null,
                     ComparisonOperator.is_not_null,
                 ]:
-                    filter_params['created_at_' + str(j)] = date_filter.date
+                    filter_params[f'created_at_{i}_{j}'] = date_filter.date
 
             and_filters = [
                 date_filter_query_constructor(
-                    'e.created_at', f'$created_at_{j}', date_filter.comparison_operator
+                    'e.created_at', f'$created_at_{i}_{j}', date_filter.comparison_operator
                 )
                 for j, date_filter in enumerate(or_list)
             ]
@@ -264,11 +254,11 @@ def edge_search_filter_query_constructor(
                     ComparisonOperator.is_null,
                     ComparisonOperator.is_not_null,
                 ]:
-                    filter_params['expired_at_' + str(j)] = date_filter.date
+                    filter_params[f'expired_at_{i}_{j}'] = date_filter.date
 
             and_filters = [
                 date_filter_query_constructor(
-                    'e.expired_at', f'$expired_at_{j}', date_filter.comparison_operator
+                    'e.expired_at', f'$expired_at_{i}_{j}', date_filter.comparison_operator
                 )
                 for j, date_filter in enumerate(or_list)
             ]
