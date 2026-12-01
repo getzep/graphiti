@@ -2115,6 +2115,16 @@
       "created_at": "2026-11-27T13:53:56Z",
       "repoId": 840056306,
       "pullRequestNo": 2072
+    },
+    {
+      "name": "Lanqiao-Luca",
+      "email": "thomesyoursun@gmail.com",
+      "accountType": "personal",
+      "id": 42632206,
+      "comment_id": 7297131748,
+      "created_at": "2026-12-01T01:08:27Z",
+      "repoId": 840056306,
+      "pullRequestNo": 2246
     }
   ]
 }
