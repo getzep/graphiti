@@ -99,14 +99,7 @@ async def test_node_namespace_batch_deletes(
 
     if kind == 'saga':
         for node in (target, other):
-            await graph_driver.execute_query(
-                """
-                CREATE (:Saga {uuid: $uuid, name: $name, group_id: $group_id})
-                """,
-                uuid=node.uuid,
-                name=node.name,
-                group_id=node.group_id,
-            )
+            await graphiti.nodes.saga.save(node)
     else:
         await operations.save(graph_driver, target)
         await operations.save(graph_driver, other)

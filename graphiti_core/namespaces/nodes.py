@@ -18,6 +18,12 @@ from datetime import datetime
 from typing import Any
 
 from graphiti_core.driver.driver import GraphDriver
+from graphiti_core.driver.operation_utils import (
+    require_community_node_ops,
+    require_entity_node_ops,
+    require_episode_node_ops,
+    require_saga_node_ops,
+)
 from graphiti_core.driver.operations.community_node_ops import CommunityNodeOperations
 from graphiti_core.driver.operations.entity_node_ops import EntityNodeOperations
 from graphiti_core.driver.operations.episode_node_ops import (
@@ -391,19 +397,21 @@ class NodeNamespace:
 
         entity_node_ops = driver.entity_node_ops
         if entity_node_ops is not None:
-            self.entity = EntityNodeNamespace(driver, entity_node_ops, embedder)
+            self.entity = EntityNodeNamespace(driver, require_entity_node_ops(driver), embedder)
 
         episode_node_ops = driver.episode_node_ops
         if episode_node_ops is not None:
-            self.episode = EpisodeNodeNamespace(driver, episode_node_ops)
+            self.episode = EpisodeNodeNamespace(driver, require_episode_node_ops(driver))
 
         community_node_ops = driver.community_node_ops
         if community_node_ops is not None:
-            self.community = CommunityNodeNamespace(driver, community_node_ops, embedder)
+            self.community = CommunityNodeNamespace(
+                driver, require_community_node_ops(driver), embedder
+            )
 
         saga_node_ops = driver.saga_node_ops
         if saga_node_ops is not None:
-            self.saga = SagaNodeNamespace(driver, saga_node_ops)
+            self.saga = SagaNodeNamespace(driver, require_saga_node_ops(driver))
 
     async def save(self, node: Node, tx: Transaction | None = None) -> Node:
         if isinstance(node, EntityNode):

@@ -22,20 +22,14 @@ from graphiti_core.driver.neo4j.operations.utils import execute_batched_node_del
 from graphiti_core.driver.operations.saga_node_ops import SagaNodeOperations
 from graphiti_core.driver.query_executor import QueryExecutor, Transaction
 from graphiti_core.errors import NodeNotFoundError
-from graphiti_core.helpers import parse_db_date
 from graphiti_core.models.nodes.node_db_queries import SAGA_NODE_RETURN, get_saga_node_save_query
-from graphiti_core.nodes import SagaNode
+from graphiti_core.nodes import SagaNode, get_saga_node_from_record
 
 logger = logging.getLogger(__name__)
 
 
 def _saga_node_from_record(record: Any) -> SagaNode:
-    return SagaNode(
-        uuid=record['uuid'],
-        name=record['name'],
-        group_id=record['group_id'],
-        created_at=parse_db_date(record['created_at']),  # type: ignore[arg-type]
-    )
+    return get_saga_node_from_record(record)
 
 
 class Neo4jSagaNodeOperations(SagaNodeOperations):
@@ -51,6 +45,11 @@ class Neo4jSagaNodeOperations(SagaNodeOperations):
             'name': node.name,
             'group_id': node.group_id,
             'created_at': node.created_at,
+            'summary': node.summary,
+            'first_episode_uuid': node.first_episode_uuid,
+            'last_episode_uuid': node.last_episode_uuid,
+            'last_summarized_at': node.last_summarized_at,
+            'last_summarized_episode_valid_at': node.last_summarized_episode_valid_at,
         }
         if tx is not None:
             await tx.run(query, **params)

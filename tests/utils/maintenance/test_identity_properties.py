@@ -779,6 +779,7 @@ async def test_add_triplet_passes_identity_properties_to_both_node_resolutions(m
     clients.driver.entity_node_ops.get_by_uuid = node_lookup
     clients.driver.entity_edge_ops = Mock()
     clients.driver.entity_edge_ops.get_by_uuid = edge_lookup
+    clients.driver.graph_operations_interface = None
     resolve = AsyncMock(side_effect=lambda _clients, nodes, **_kwargs: (nodes, {}, []))
     monkeypatch.setattr('graphiti_core.graphiti.resolve_extracted_nodes', resolve)
     monkeypatch.setattr(

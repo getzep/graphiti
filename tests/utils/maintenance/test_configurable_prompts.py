@@ -51,8 +51,10 @@ def _make_clients(custom_library=None) -> GraphitiClients:
     llm_client.generate_response = AsyncMock(
         return_value={'extracted_entities': [], 'edges': [], 'entity_resolutions': []}
     )
+    driver = MagicMock()
+    driver.graph_operations_interface = None
     return GraphitiClients.model_construct(
-        driver=MagicMock(),
+        driver=driver,
         embedder=MagicMock(),
         cross_encoder=MagicMock(),
         llm_client=llm_client,

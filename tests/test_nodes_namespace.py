@@ -10,6 +10,7 @@ from graphiti_core.nodes import NODE_DEDUP_CANDIDATE_LIMIT, EntityNode
 @pytest.mark.asyncio
 async def test_entity_namespace_get_by_names_uses_operations():
     driver = Mock()
+    driver.graph_operations_interface = None
     operations = Mock()
     operations.get_by_names = AsyncMock(return_value=[])
     namespace = EntityNodeNamespace(driver, operations, Mock())
@@ -23,6 +24,7 @@ async def test_entity_namespace_get_by_names_uses_operations():
 @pytest.mark.asyncio
 async def test_entity_namespace_load_name_embedding_uses_operations():
     driver = Mock()
+    driver.graph_operations_interface = None
     operations = Mock()
     operations.load_embeddings = AsyncMock()
     namespace = EntityNodeNamespace(driver, operations, Mock())
@@ -36,6 +38,7 @@ async def test_entity_namespace_load_name_embedding_uses_operations():
 @pytest.mark.asyncio
 async def test_entity_namespace_get_by_attribute_values_uses_operations():
     driver = Mock()
+    driver.graph_operations_interface = None
     operations = Mock()
     operations.get_by_attribute_values = AsyncMock(return_value=[])
     namespace = EntityNodeNamespace(driver, operations, Mock())

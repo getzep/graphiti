@@ -15,6 +15,13 @@ limitations under the License.
 """
 
 from graphiti_core.driver.driver import GraphDriver
+from graphiti_core.driver.operation_utils import (
+    require_community_edge_ops,
+    require_entity_edge_ops,
+    require_episodic_edge_ops,
+    require_has_episode_edge_ops,
+    require_next_episode_edge_ops,
+)
 from graphiti_core.driver.operations.community_edge_ops import CommunityEdgeOperations
 from graphiti_core.driver.operations.entity_edge_ops import EntityEdgeOperations
 from graphiti_core.driver.operations.episodic_edge_ops import EpisodicEdgeOperations
@@ -347,23 +354,25 @@ class EdgeNamespace:
 
         entity_edge_ops = driver.entity_edge_ops
         if entity_edge_ops is not None:
-            self.entity = EntityEdgeNamespace(driver, entity_edge_ops, embedder)
+            self.entity = EntityEdgeNamespace(driver, require_entity_edge_ops(driver), embedder)
 
         episodic_edge_ops = driver.episodic_edge_ops
         if episodic_edge_ops is not None:
-            self.episodic = EpisodicEdgeNamespace(driver, episodic_edge_ops)
+            self.episodic = EpisodicEdgeNamespace(driver, require_episodic_edge_ops(driver))
 
         community_edge_ops = driver.community_edge_ops
         if community_edge_ops is not None:
-            self.community = CommunityEdgeNamespace(driver, community_edge_ops)
+            self.community = CommunityEdgeNamespace(driver, require_community_edge_ops(driver))
 
         has_episode_edge_ops = driver.has_episode_edge_ops
         if has_episode_edge_ops is not None:
-            self.has_episode = HasEpisodeEdgeNamespace(driver, has_episode_edge_ops)
+            self.has_episode = HasEpisodeEdgeNamespace(driver, require_has_episode_edge_ops(driver))
 
         next_episode_edge_ops = driver.next_episode_edge_ops
         if next_episode_edge_ops is not None:
-            self.next_episode = NextEpisodeEdgeNamespace(driver, next_episode_edge_ops)
+            self.next_episode = NextEpisodeEdgeNamespace(
+                driver, require_next_episode_edge_ops(driver)
+            )
 
     async def save(self, edge: Edge, tx: Transaction | None = None) -> Edge:
         if isinstance(edge, EntityEdge):
