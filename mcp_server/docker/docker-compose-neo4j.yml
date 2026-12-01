@@ -1,3 +1,7 @@
+# Runs the published image. To build it locally instead:
+#   docker compose -f docker-compose-neo4j.yml -f docker-compose-neo4j.build.yml build
+# (Kept out of this file so Git-based deploys such as Portainer stacks, which
+# run a build step whenever a service has build:, only pull the image.)
 services:
   neo4j:
     image: neo4j:5.26.0
@@ -21,12 +25,9 @@ services:
 
   graphiti-mcp:
     # To use the latest graphiti-core, build locally with:
-    #   docker compose -f docker-compose-neo4j.yml build
+    #   docker compose -f docker-compose-neo4j.yml -f docker-compose-neo4j.build.yml build
     # The Docker Hub image may lag behind the latest release.
     image: zepai/knowledge-graph-mcp:standalone
-    build:
-      context: ..
-      dockerfile: docker/Dockerfile.standalone
     env_file:
       - path: ../.env
         required: false
