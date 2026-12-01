@@ -1,3 +1,7 @@
+import importlib.util
+import sys
+import types
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 
@@ -178,3 +182,35 @@ def test_fulltext_query_groups_or_clause_for_multiple_group_ids():
     result = fulltext_query('alice', ['group_a', 'group_b'], driver)
 
     assert result == '(group_id:"group_a" OR group_id:"group_b") AND (alice)'
+
+
+def _load_build_relate_fulltext_query(monkeypatch: pytest.MonkeyPatch):
+    # Load search_ops.py directly so unit tests run even when the optional native
+    # `relate` extension imported by `graphiti_core.driver.relate.__init__` is absent.
+    relate_pkg_dir = Path(__file__).resolve().parents[3] / 'graphiti_core' / 'driver' / 'relate'
+    if 'graphiti_core.driver.relate' not in sys.modules:
+        stub_pkg = types.ModuleType('graphiti_core.driver.relate')
+        stub_pkg.__path__ = [str(relate_pkg_dir)]
+        monkeypatch.setitem(sys.modules, 'graphiti_core.driver.relate', stub_pkg)
+    module_path = relate_pkg_dir / 'operations' / 'search_ops.py'
+    spec = importlib.util.spec_from_file_location('_relate_search_ops_test', module_path)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module._build_relate_fulltext_query
+
+
+def test_build_relate_fulltext_query_groups_or_clause_for_multiple_group_ids(monkeypatch):
+    build_relate_fulltext_query = _load_build_relate_fulltext_query(monkeypatch)
+    result = build_relate_fulltext_query('alice', ['group_a', 'group_b'])
+
+    assert result == '(group_id:"group_a" OR group_id:"group_b") AND (alice)'
+
+
+def test_build_relate_fulltext_query_single_and_no_group_ids(monkeypatch):
+    build_relate_fulltext_query = _load_build_relate_fulltext_query(monkeypatch)
+    assert build_relate_fulltext_query('alice', ['group_a']) == '(group_id:"group_a") AND (alice)'
+    assert build_relate_fulltext_query('alice', None) == '(alice)'
+    assert build_relate_fulltext_query('alice', []) == '(alice)'
+    with pytest.raises(GroupIdValidationError, match='must contain only alphanumeric'):
+        build_relate_fulltext_query('alice', ['bad"group'])
