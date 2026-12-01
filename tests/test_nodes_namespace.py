@@ -30,9 +30,9 @@ async def test_entity_namespace_load_name_embedding_uses_operations():
     namespace = EntityNodeNamespace(driver, operations, Mock())
     node = Mock()
 
-    await namespace.load_name_embedding(node)
+    await namespace.load_name_embedding(node, group_id='group')
 
-    operations.load_embeddings.assert_awaited_once_with(driver, node)
+    operations.load_embeddings.assert_awaited_once_with(driver, node, group_id='group')
 
 
 @pytest.mark.asyncio
@@ -57,8 +57,9 @@ async def test_entity_namespace_get_by_attribute_values_uses_operations():
 
 def make_node_namespace():
     driver = Mock()
+    driver.graph_operations_interface = None
     operations = {}
-    for name in ('entity_node_ops', 'episode_node_ops', 'community_node_ops'):
+    for name in ('entity_node_ops', 'episode_node_ops', 'community_node_ops', 'saga_node_ops'):
         ops = Mock()
         for method in (
             'delete_by_group_id',
@@ -68,6 +69,7 @@ def make_node_namespace():
             'save',
         ):
             setattr(ops, method, AsyncMock(return_value=[]))
+        ops.get_by_uuid.side_effect = NodeNotFoundError('uuid')
         operations[name] = ops
         setattr(driver, name, ops)
     embedder = Mock()
@@ -91,27 +93,29 @@ async def test_node_namespace_save_uses_typed_namespace():
 async def test_node_namespace_get_by_uuid_uses_each_namespace_until_found():
     driver, operations, namespace = make_node_namespace()
     expected_node = Mock()
+    expected_node.group_id = 'group'
     operations['entity_node_ops'].get_by_uuid.side_effect = NodeNotFoundError('uuid')
+    operations['episode_node_ops'].get_by_uuid.side_effect = None
     operations['episode_node_ops'].get_by_uuid.return_value = expected_node
 
-    result = await namespace.get_by_uuid('uuid')
+    result = await namespace.get_by_uuid('uuid', group_id='group')
 
     assert result is expected_node
-    operations['entity_node_ops'].get_by_uuid.assert_awaited_once_with(driver, 'uuid')
-    operations['episode_node_ops'].get_by_uuid.assert_awaited_once_with(driver, 'uuid', None)
+    operations['entity_node_ops'].get_by_uuid.assert_awaited_once_with(driver, 'uuid', 'group')
+    operations['episode_node_ops'].get_by_uuid.assert_awaited_once_with(driver, 'uuid', 'group')
 
 
 @pytest.mark.asyncio
 async def test_node_namespace_get_by_uuids_combines_typed_results():
     _, operations, namespace = make_node_namespace()
-    entity = Mock()
-    episode = Mock()
-    community = Mock()
+    entity = Mock(group_id='group')
+    episode = Mock(group_id='group')
+    community = Mock(group_id='group')
     operations['entity_node_ops'].get_by_uuids.return_value = [entity]
     operations['episode_node_ops'].get_by_uuids.return_value = [episode]
     operations['community_node_ops'].get_by_uuids.return_value = [community]
 
-    result = await namespace.get_by_uuids(['uuid'])
+    result = await namespace.get_by_uuids(['uuid'], group_id='group')
 
     assert result == [entity, episode, community]
 
@@ -134,14 +138,18 @@ async def test_node_namespace_delete_uses_typed_delete_operations():
     await namespace.delete(node)
 
     for ops in operations.values():
-        ops.delete_by_uuids.assert_awaited_once_with(driver, [node.uuid], tx=None, batch_size=100)
+        ops.delete_by_uuids.assert_awaited_once_with(
+            driver, [node.uuid], group_id='group', tx=None, batch_size=100
+        )
 
 
 @pytest.mark.asyncio
 async def test_node_namespace_delete_by_uuids_calls_each_typed_operation():
     driver, operations, namespace = make_node_namespace()
 
-    await namespace.delete_by_uuids(['uuid'], batch_size=25)
+    await namespace.delete_by_uuids(['uuid'], group_id='group', batch_size=25)
 
     for ops in operations.values():
-        ops.delete_by_uuids.assert_awaited_once_with(driver, ['uuid'], tx=None, batch_size=25)
+        ops.delete_by_uuids.assert_awaited_once_with(
+            driver, ['uuid'], group_id='group', tx=None, batch_size=25
+        )

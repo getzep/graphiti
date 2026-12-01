@@ -38,6 +38,7 @@ from graphiti_core.edges import (
 )
 from graphiti_core.embedder import EmbedderClient
 from graphiti_core.errors import EdgeNotFoundError
+from graphiti_core.helpers import require_group_id, require_group_ids
 
 
 class EntityEdgeNamespace:
@@ -58,6 +59,7 @@ class EntityEdgeNamespace:
         edge: EntityEdge,
         tx: Transaction | None = None,
     ) -> EntityEdge:
+        require_group_id(edge.group_id)
         await edge.generate_embedding(self._embedder)
         await self._ops.save(self._driver, edge, tx=tx)
         return edge
@@ -68,6 +70,8 @@ class EntityEdgeNamespace:
         tx: Transaction | None = None,
         batch_size: int = 100,
     ) -> None:
+        for edge in edges:
+            require_group_id(edge.group_id)
         await self._ops.save_bulk(self._driver, edges, tx=tx, batch_size=batch_size)
 
     async def delete(
@@ -75,28 +79,31 @@ class EntityEdgeNamespace:
         edge: EntityEdge,
         tx: Transaction | None = None,
     ) -> None:
+        require_group_id(edge.group_id)
         await self._ops.delete(self._driver, edge, tx=tx)
 
     async def delete_by_uuids(
         self,
         uuids: list[str],
+        group_id: str,
         tx: Transaction | None = None,
     ) -> None:
-        await self._ops.delete_by_uuids(self._driver, uuids, tx=tx)
+        require_group_id(group_id)
+        await self._ops.delete_by_uuids(self._driver, uuids, group_id=group_id, tx=tx)
 
     async def get_by_uuid(
         self,
         uuid: str,
-        group_id: str | None = None,
+        group_id: str,
     ) -> EntityEdge:
-        return await self._ops.get_by_uuid(self._driver, uuid, group_id)
+        return await self._ops.get_by_uuid(self._driver, uuid, require_group_id(group_id))
 
     async def get_by_uuids(
         self,
         uuids: list[str],
-        group_id: str | None = None,
+        group_id: str,
     ) -> list[EntityEdge]:
-        return await self._ops.get_by_uuids(self._driver, uuids, group_id)
+        return await self._ops.get_by_uuids(self._driver, uuids, require_group_id(group_id))
 
     async def get_by_group_ids(
         self,
@@ -106,31 +113,38 @@ class EntityEdgeNamespace:
         with_embeddings: bool = False,
     ) -> list[EntityEdge]:
         return await self._ops.get_by_group_ids(
-            self._driver, group_ids, limit, uuid_cursor, with_embeddings
+            self._driver, require_group_ids(group_ids), limit, uuid_cursor, with_embeddings
         )
 
     async def get_between_nodes(
         self,
         source_node_uuid: str,
         target_node_uuid: str,
+        group_id: str,
     ) -> list[EntityEdge]:
-        return await self._ops.get_between_nodes(self._driver, source_node_uuid, target_node_uuid)
+        return await self._ops.get_between_nodes(
+            self._driver, source_node_uuid, target_node_uuid, require_group_id(group_id)
+        )
 
-    async def get_by_node_uuid(self, node_uuid: str) -> list[EntityEdge]:
-        return await self._ops.get_by_node_uuid(self._driver, node_uuid)
+    async def get_by_node_uuid(self, node_uuid: str, group_id: str) -> list[EntityEdge]:
+        return await self._ops.get_by_node_uuid(self._driver, node_uuid, require_group_id(group_id))
 
-    async def load_embeddings(self, edge: EntityEdge) -> None:
-        await self._ops.load_embeddings(self._driver, edge)
+    async def load_embeddings(self, edge: EntityEdge, group_id: str) -> None:
+        require_group_id(group_id)
+        await self._ops.load_embeddings(self._driver, edge, group_id=group_id)
 
-    async def load_fact_embedding(self, edge: EntityEdge) -> None:
-        await self._ops.load_embeddings(self._driver, edge)
+    async def load_fact_embedding(self, edge: EntityEdge, group_id: str) -> None:
+        require_group_id(group_id)
+        await self._ops.load_embeddings(self._driver, edge, group_id=group_id)
 
     async def load_embeddings_bulk(
         self,
         edges: list[EntityEdge],
+        group_id: str,
         batch_size: int = 100,
     ) -> None:
-        await self._ops.load_embeddings_bulk(self._driver, edges, batch_size)
+        require_group_id(group_id)
+        await self._ops.load_embeddings_bulk(self._driver, edges, group_id, batch_size)
 
 
 class EpisodicEdgeNamespace:
@@ -145,6 +159,7 @@ class EpisodicEdgeNamespace:
         edge: EpisodicEdge,
         tx: Transaction | None = None,
     ) -> EpisodicEdge:
+        require_group_id(edge.group_id)
         await self._ops.save(self._driver, edge, tx=tx)
         return edge
 
@@ -161,20 +176,23 @@ class EpisodicEdgeNamespace:
         edge: EpisodicEdge,
         tx: Transaction | None = None,
     ) -> None:
+        require_group_id(edge.group_id)
         await self._ops.delete(self._driver, edge, tx=tx)
 
     async def delete_by_uuids(
         self,
         uuids: list[str],
+        group_id: str,
         tx: Transaction | None = None,
     ) -> None:
-        await self._ops.delete_by_uuids(self._driver, uuids, tx=tx)
+        require_group_id(group_id)
+        await self._ops.delete_by_uuids(self._driver, uuids, group_id=group_id, tx=tx)
 
-    async def get_by_uuid(self, uuid: str) -> EpisodicEdge:
-        return await self._ops.get_by_uuid(self._driver, uuid)
+    async def get_by_uuid(self, uuid: str, group_id: str) -> EpisodicEdge:
+        return await self._ops.get_by_uuid(self._driver, uuid, require_group_id(group_id))
 
-    async def get_by_uuids(self, uuids: list[str]) -> list[EpisodicEdge]:
-        return await self._ops.get_by_uuids(self._driver, uuids)
+    async def get_by_uuids(self, uuids: list[str], group_id: str) -> list[EpisodicEdge]:
+        return await self._ops.get_by_uuids(self._driver, uuids, require_group_id(group_id))
 
     async def get_by_group_ids(
         self,
@@ -182,7 +200,9 @@ class EpisodicEdgeNamespace:
         limit: int | None = None,
         uuid_cursor: str | None = None,
     ) -> list[EpisodicEdge]:
-        return await self._ops.get_by_group_ids(self._driver, group_ids, limit, uuid_cursor)
+        return await self._ops.get_by_group_ids(
+            self._driver, require_group_ids(group_ids), limit, uuid_cursor
+        )
 
 
 class CommunityEdgeNamespace:
@@ -197,6 +217,7 @@ class CommunityEdgeNamespace:
         edge: CommunityEdge,
         tx: Transaction | None = None,
     ) -> CommunityEdge:
+        require_group_id(edge.group_id)
         await self._ops.save(self._driver, edge, tx=tx)
         return edge
 
@@ -205,20 +226,23 @@ class CommunityEdgeNamespace:
         edge: CommunityEdge,
         tx: Transaction | None = None,
     ) -> None:
+        require_group_id(edge.group_id)
         await self._ops.delete(self._driver, edge, tx=tx)
 
     async def delete_by_uuids(
         self,
         uuids: list[str],
+        group_id: str,
         tx: Transaction | None = None,
     ) -> None:
-        await self._ops.delete_by_uuids(self._driver, uuids, tx=tx)
+        require_group_id(group_id)
+        await self._ops.delete_by_uuids(self._driver, uuids, group_id=group_id, tx=tx)
 
-    async def get_by_uuid(self, uuid: str) -> CommunityEdge:
-        return await self._ops.get_by_uuid(self._driver, uuid)
+    async def get_by_uuid(self, uuid: str, group_id: str) -> CommunityEdge:
+        return await self._ops.get_by_uuid(self._driver, uuid, require_group_id(group_id))
 
-    async def get_by_uuids(self, uuids: list[str]) -> list[CommunityEdge]:
-        return await self._ops.get_by_uuids(self._driver, uuids)
+    async def get_by_uuids(self, uuids: list[str], group_id: str) -> list[CommunityEdge]:
+        return await self._ops.get_by_uuids(self._driver, uuids, require_group_id(group_id))
 
     async def get_by_group_ids(
         self,
@@ -226,7 +250,9 @@ class CommunityEdgeNamespace:
         limit: int | None = None,
         uuid_cursor: str | None = None,
     ) -> list[CommunityEdge]:
-        return await self._ops.get_by_group_ids(self._driver, group_ids, limit, uuid_cursor)
+        return await self._ops.get_by_group_ids(
+            self._driver, require_group_ids(group_ids), limit, uuid_cursor
+        )
 
 
 class HasEpisodeEdgeNamespace:
@@ -241,6 +267,7 @@ class HasEpisodeEdgeNamespace:
         edge: HasEpisodeEdge,
         tx: Transaction | None = None,
     ) -> HasEpisodeEdge:
+        require_group_id(edge.group_id)
         await self._ops.save(self._driver, edge, tx=tx)
         return edge
 
@@ -250,6 +277,8 @@ class HasEpisodeEdgeNamespace:
         tx: Transaction | None = None,
         batch_size: int = 100,
     ) -> None:
+        for edge in edges:
+            require_group_id(edge.group_id)
         await self._ops.save_bulk(self._driver, edges, tx=tx, batch_size=batch_size)
 
     async def delete(
@@ -257,20 +286,23 @@ class HasEpisodeEdgeNamespace:
         edge: HasEpisodeEdge,
         tx: Transaction | None = None,
     ) -> None:
+        require_group_id(edge.group_id)
         await self._ops.delete(self._driver, edge, tx=tx)
 
     async def delete_by_uuids(
         self,
         uuids: list[str],
+        group_id: str,
         tx: Transaction | None = None,
     ) -> None:
-        await self._ops.delete_by_uuids(self._driver, uuids, tx=tx)
+        require_group_id(group_id)
+        await self._ops.delete_by_uuids(self._driver, uuids, group_id=group_id, tx=tx)
 
-    async def get_by_uuid(self, uuid: str) -> HasEpisodeEdge:
-        return await self._ops.get_by_uuid(self._driver, uuid)
+    async def get_by_uuid(self, uuid: str, group_id: str) -> HasEpisodeEdge:
+        return await self._ops.get_by_uuid(self._driver, uuid, require_group_id(group_id))
 
-    async def get_by_uuids(self, uuids: list[str]) -> list[HasEpisodeEdge]:
-        return await self._ops.get_by_uuids(self._driver, uuids)
+    async def get_by_uuids(self, uuids: list[str], group_id: str) -> list[HasEpisodeEdge]:
+        return await self._ops.get_by_uuids(self._driver, uuids, require_group_id(group_id))
 
     async def get_by_group_ids(
         self,
@@ -278,7 +310,9 @@ class HasEpisodeEdgeNamespace:
         limit: int | None = None,
         uuid_cursor: str | None = None,
     ) -> list[HasEpisodeEdge]:
-        return await self._ops.get_by_group_ids(self._driver, group_ids, limit, uuid_cursor)
+        return await self._ops.get_by_group_ids(
+            self._driver, require_group_ids(group_ids), limit, uuid_cursor
+        )
 
 
 class NextEpisodeEdgeNamespace:
@@ -293,6 +327,7 @@ class NextEpisodeEdgeNamespace:
         edge: NextEpisodeEdge,
         tx: Transaction | None = None,
     ) -> NextEpisodeEdge:
+        require_group_id(edge.group_id)
         await self._ops.save(self._driver, edge, tx=tx)
         return edge
 
@@ -302,6 +337,8 @@ class NextEpisodeEdgeNamespace:
         tx: Transaction | None = None,
         batch_size: int = 100,
     ) -> None:
+        for edge in edges:
+            require_group_id(edge.group_id)
         await self._ops.save_bulk(self._driver, edges, tx=tx, batch_size=batch_size)
 
     async def delete(
@@ -309,20 +346,23 @@ class NextEpisodeEdgeNamespace:
         edge: NextEpisodeEdge,
         tx: Transaction | None = None,
     ) -> None:
+        require_group_id(edge.group_id)
         await self._ops.delete(self._driver, edge, tx=tx)
 
     async def delete_by_uuids(
         self,
         uuids: list[str],
+        group_id: str,
         tx: Transaction | None = None,
     ) -> None:
-        await self._ops.delete_by_uuids(self._driver, uuids, tx=tx)
+        require_group_id(group_id)
+        await self._ops.delete_by_uuids(self._driver, uuids, group_id=group_id, tx=tx)
 
-    async def get_by_uuid(self, uuid: str) -> NextEpisodeEdge:
-        return await self._ops.get_by_uuid(self._driver, uuid)
+    async def get_by_uuid(self, uuid: str, group_id: str) -> NextEpisodeEdge:
+        return await self._ops.get_by_uuid(self._driver, uuid, require_group_id(group_id))
 
-    async def get_by_uuids(self, uuids: list[str]) -> list[NextEpisodeEdge]:
-        return await self._ops.get_by_uuids(self._driver, uuids)
+    async def get_by_uuids(self, uuids: list[str], group_id: str) -> list[NextEpisodeEdge]:
+        return await self._ops.get_by_uuids(self._driver, uuids, require_group_id(group_id))
 
     async def get_by_group_ids(
         self,
@@ -330,7 +370,9 @@ class NextEpisodeEdgeNamespace:
         limit: int | None = None,
         uuid_cursor: str | None = None,
     ) -> list[NextEpisodeEdge]:
-        return await self._ops.get_by_group_ids(self._driver, group_ids, limit, uuid_cursor)
+        return await self._ops.get_by_group_ids(
+            self._driver, require_group_ids(group_ids), limit, uuid_cursor
+        )
 
 
 class EdgeNamespace:
@@ -375,6 +417,7 @@ class EdgeNamespace:
             )
 
     async def save(self, edge: Edge, tx: Transaction | None = None) -> Edge:
+        require_group_id(edge.group_id)
         if isinstance(edge, EntityEdge):
             return await self.entity.save(edge, tx=tx)
         if isinstance(edge, EpisodicEdge):
@@ -388,14 +431,16 @@ class EdgeNamespace:
         raise NotImplementedError(f'No edge namespace supports {type(edge).__name__}')
 
     async def delete(self, edge: Edge, tx: Transaction | None = None) -> None:
+        require_group_id(edge.group_id)
         if isinstance(edge, HasEpisodeEdge):
             await self.has_episode.delete(edge, tx=tx)
         elif isinstance(edge, NextEpisodeEdge):
             await self.next_episode.delete(edge, tx=tx)
         else:
-            await self.delete_by_uuids([edge.uuid])
+            await self.delete_by_uuids([edge.uuid], edge.group_id)
 
-    async def get_by_uuid(self, uuid: str) -> Edge:
+    async def get_by_uuid(self, uuid: str, group_id: str) -> Edge:
+        group_id = require_group_id(group_id)
         namespaces = (
             self.entity,
             self.episodic,
@@ -405,12 +450,13 @@ class EdgeNamespace:
         )
         for namespace in namespaces:
             try:
-                return await namespace.get_by_uuid(uuid)
+                return await namespace.get_by_uuid(uuid, group_id)
             except EdgeNotFoundError:
                 continue
         raise EdgeNotFoundError(uuid)
 
-    async def get_by_uuids(self, uuids: list[str]) -> list[Edge]:
+    async def get_by_uuids(self, uuids: list[str], group_id: str) -> list[Edge]:
+        group_id = require_group_id(group_id)
         edges: list[Edge] = []
         for namespace in (
             self.entity,
@@ -420,15 +466,16 @@ class EdgeNamespace:
             self.next_episode,
         ):
             try:
-                edges.extend(await namespace.get_by_uuids(uuids))
+                edges.extend(await namespace.get_by_uuids(uuids, group_id))
             except EdgeNotFoundError:
                 continue
         return edges
 
-    async def delete_by_uuids(self, uuids: list[str]) -> None:
-        await self.entity.delete_by_uuids(uuids)
-        await self.episodic.delete_by_uuids(uuids)
-        await self.community.delete_by_uuids(uuids)
+    async def delete_by_uuids(self, uuids: list[str], group_id: str) -> None:
+        group_id = require_group_id(group_id)
+        await self.entity.delete_by_uuids(uuids, group_id)
+        await self.episodic.delete_by_uuids(uuids, group_id)
+        await self.community.delete_by_uuids(uuids, group_id)
 
     def __getattr__(self, name: str) -> object:
         if name in ('entity', 'episodic', 'community', 'has_episode', 'next_episode'):

@@ -259,6 +259,7 @@ async def main():
                 source_description=episode['description'],
                 reference_time=datetime.now(timezone.utc),
                 entity_types=entity_types,
+                group_id='default',
             )
 
             print(f'\n--- Episode: California Politics {i} ({episode["type"].value}) ---')
@@ -295,7 +296,7 @@ async def main():
 
         for query in queries:
             print(f"\nSearching for: '{query}'")
-            results = await graphiti.search(query)
+            results = await graphiti.search(query, group_ids=['default'])
 
             print('Results:')
             for result in results:

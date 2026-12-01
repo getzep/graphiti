@@ -51,6 +51,7 @@ class NextEpisodeEdgeOperations(ABC):
         self,
         executor: QueryExecutor,
         uuids: list[str],
+        group_id: str,
         tx: Transaction | None = None,
     ) -> None: ...
 
@@ -59,6 +60,7 @@ class NextEpisodeEdgeOperations(ABC):
         self,
         executor: QueryExecutor,
         uuid: str,
+        group_id: str,
     ) -> NextEpisodeEdge: ...
 
     @abstractmethod
@@ -66,6 +68,7 @@ class NextEpisodeEdgeOperations(ABC):
         self,
         executor: QueryExecutor,
         uuids: list[str],
+        group_id: str,
     ) -> list[NextEpisodeEdge]: ...
 
     @abstractmethod

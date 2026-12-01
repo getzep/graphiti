@@ -773,8 +773,8 @@ async def test_add_triplet_passes_identity_properties_to_both_node_resolutions(m
         fact_embedding=[0.3],
         created_at=utc_now(),
     )
-    node_lookup = AsyncMock(side_effect=lambda _driver, uuid: _raise_node_not_found(uuid))
-    edge_lookup = AsyncMock(side_effect=lambda _driver, uuid: _raise_edge_not_found(uuid))
+    node_lookup = AsyncMock(side_effect=lambda _driver, uuid, group_id: _raise_node_not_found(uuid))
+    edge_lookup = AsyncMock(side_effect=lambda _driver, uuid, group_id: _raise_edge_not_found(uuid))
     clients.driver.entity_node_ops = Mock()
     clients.driver.entity_node_ops.get_by_uuid = node_lookup
     clients.driver.entity_edge_ops = Mock()

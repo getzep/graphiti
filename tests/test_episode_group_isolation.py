@@ -147,13 +147,14 @@ async def test_custom_episode_lookup_rejects_foreign_result():
 
 
 @pytest.mark.asyncio
-async def test_unscoped_episode_lookup_remains_supported():
+async def test_episode_lookup_requires_group_filter():
     driver = StubDriver([episode_record()])
 
-    episode = await driver.episode_node_ops.get_by_uuid(driver, 'episode-a')  # type: ignore[arg-type]
+    episode = await driver.episode_node_ops.get_by_uuid(driver, 'episode-a', group_id='group-a')
 
-    query, _ = driver.calls[0]
-    assert 'WHERE e.group_id = $group_id' not in query
+    query, params = driver.calls[0]
+    assert 'WHERE e.group_id = $group_id' in query
+    assert params['group_id'] == 'group-a'
     assert episode.uuid == 'episode-a'
 
 
@@ -223,7 +224,7 @@ async def test_triplet_rejects_mismatched_group_before_processing():
         created_at=now,
     )
 
-    with pytest.raises(ValueError, match='does not belong to group group-a'):
+    with pytest.raises(ValueError, match='same group'):
         await Graphiti.__new__(Graphiti).add_triplet(source, edge, target)
 
 
@@ -248,15 +249,15 @@ async def test_entity_edge_uuid_lookup_rejects_foreign_query_result():
 
 
 @pytest.mark.asyncio
-async def test_entity_edge_uuid_lookup_keeps_unscoped_behavior():
+async def test_entity_edge_uuid_lookup_requires_group_filter():
     driver = StubDriver([entity_edge_record(group_id='group-b')])
 
-    edge = await driver.entity_edge_ops.get_by_uuid(driver, 'edge-a')  # type: ignore[arg-type]
+    with pytest.raises(EdgeNotFoundError, match='edge-a'):
+        await driver.entity_edge_ops.get_by_uuid(driver, 'edge-a', group_id='group-a')
 
     query, params = driver.calls[0]
-    assert 'WHERE e.group_id = $group_id' not in query
-    assert params['group_id'] is None
-    assert edge.group_id == 'group-b'
+    assert 'WHERE e.group_id = $group_id' in query
+    assert params['group_id'] == 'group-a'
 
 
 @pytest.mark.asyncio
@@ -389,7 +390,7 @@ async def test_summarize_saga_rejects_foreign_group_before_llm_or_write(monkeypa
     saga = SagaNode(uuid='saga-b', name='saga', group_id='group-b')
     saga_lookup_drivers = []
 
-    async def get_saga(driver, uuid):
+    async def get_saga(driver, uuid, group_id):
         saga_lookup_drivers.append(driver)
         return saga
 
@@ -505,7 +506,7 @@ async def test_summarize_saga_excludes_legacy_foreign_group_episode(graph_driver
             """,
             saga_uuid=saga.uuid,
         )
-        await graphiti.summarize_saga(saga.uuid)
+        await graphiti.summarize_saga(saga.uuid, group_id=group_a)
         unscoped_prompt = '\n'.join(message.content for message in captured_messages[-1])
         assert 'alphamarker group A episode content' in unscoped_prompt
         assert 'betamarker' not in unscoped_prompt
@@ -539,11 +540,11 @@ async def test_add_triplet_rejects_foreign_edge_uuid_without_saving(monkeypatch)
     )
     edge_lookup_calls = []
 
-    async def get_node(driver, uuid):
+    async def get_node(driver, uuid, group_id):
         return source if uuid == source.uuid else target
 
     async def get_edge(driver, uuid, *args, **kwargs):
-        edge_lookup_calls.append((uuid, kwargs))
+        edge_lookup_calls.append((uuid, args, kwargs))
         return foreign_edge
 
     persist = AsyncMock()
@@ -559,5 +560,5 @@ async def test_add_triplet_rejects_foreign_edge_uuid_without_saving(monkeypatch)
     with pytest.raises(EdgeNotFoundError, match='edge-b'):
         await graphiti.add_triplet(source, edge, target)
 
-    assert edge_lookup_calls == [('edge-b', {})]
+    assert edge_lookup_calls == [('edge-b', ('group-a',), {})]
     persist.assert_not_awaited()

@@ -87,17 +87,17 @@ class Neo4jEpisodeNodeOperations(EpisodeNodeOperations):
         tx: Transaction | None = None,
     ) -> None:
         query = """
-            MATCH (n {uuid: $uuid})
-            WHERE n:Entity OR n:Episodic OR n:Community
+            MATCH (n {uuid: $uuid, group_id: $group_id})
+            WHERE (n:Entity OR n:Episodic OR n:Community) AND n.group_id = $group_id
             OPTIONAL MATCH (n)-[r]-()
             WITH collect(r.uuid) AS edge_uuids, n
             DETACH DELETE n
             RETURN edge_uuids
         """
         if tx is not None:
-            await tx.run(query, uuid=node.uuid)
+            await tx.run(query, uuid=node.uuid, group_id=node.group_id)
         else:
-            await executor.execute_query(query, uuid=node.uuid)
+            await executor.execute_query(query, uuid=node.uuid, group_id=node.group_id)
 
         logger.debug(f'Deleted Node: {node.uuid}')
 
@@ -117,25 +117,28 @@ class Neo4jEpisodeNodeOperations(EpisodeNodeOperations):
         self,
         executor: QueryExecutor,
         uuids: list[str],
+        group_id: str,
         tx: Transaction | None = None,
         batch_size: int = 100,
     ) -> None:
         match_query = """
             MATCH (n:Episodic)
-            WHERE n.uuid IN $uuids
+            WHERE n.uuid IN $uuids AND n.group_id = $group_id
         """
-        await execute_batched_node_delete(executor, tx, match_query, batch_size, uuids=uuids)
+        await execute_batched_node_delete(
+            executor, tx, match_query, batch_size, uuids=uuids, group_id=group_id
+        )
 
     async def get_by_uuid(
         self,
         executor: QueryExecutor,
         uuid: str,
-        group_id: str | None = None,
+        group_id: str,
     ) -> EpisodicNode:
         group_filter = 'WHERE e.group_id = $group_id' if group_id is not None else ''
         query = (
             """
-            MATCH (e:Episodic {uuid: $uuid})
+            MATCH (e:Episodic {uuid: $uuid, group_id: $group_id})
             """
             + group_filter
             + """
@@ -157,13 +160,13 @@ class Neo4jEpisodeNodeOperations(EpisodeNodeOperations):
         self,
         executor: QueryExecutor,
         uuids: list[str],
-        group_id: str | None = None,
+        group_id: str,
     ) -> list[EpisodicNode]:
         group_filter = 'AND e.group_id = $group_id' if group_id is not None else ''
         query = (
             """
             MATCH (e:Episodic)
-            WHERE e.uuid IN $uuids
+            WHERE e.uuid IN $uuids AND e.group_id = $group_id
             """
             + group_filter
             + """
@@ -216,16 +219,18 @@ class Neo4jEpisodeNodeOperations(EpisodeNodeOperations):
         self,
         executor: QueryExecutor,
         entity_node_uuid: str,
+        group_id: str,
     ) -> list[EpisodicNode]:
         query = (
             """
             MATCH (e:Episodic)-[r:MENTIONS]->(n:Entity {uuid: $entity_node_uuid})
+            WHERE e.group_id = $group_id AND n.group_id = $group_id
             RETURN DISTINCT
             """
             + EPISODIC_NODE_RETURN
         )
         records, _, _ = await executor.execute_query(
-            query, entity_node_uuid=entity_node_uuid, routing_='r'
+            query, entity_node_uuid=entity_node_uuid, group_id=group_id, routing_='r'
         )
         return [episodic_node_from_record(r) for r in records]
 
@@ -234,9 +239,10 @@ class Neo4jEpisodeNodeOperations(EpisodeNodeOperations):
         executor: QueryExecutor,
         reference_time: datetime,
         last_n: int = 3,
-        group_ids: list[str] | None = None,
         source: str | None = None,
         saga: str | None = None,
+        *,
+        group_ids: list[str],
     ) -> list[EpisodicNode]:
         if saga is not None and group_ids is not None and len(group_ids) > 0:
             source_clause = 'AND e.source = $source' if source else ''

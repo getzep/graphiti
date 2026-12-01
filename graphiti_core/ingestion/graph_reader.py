@@ -107,21 +107,21 @@ class GraphReader:
         except NodeNotFoundError:
             return []
 
-    async def episodes_by_uuids(self, uuids: list[str]) -> list[EpisodicNode]:
+    async def episodes_by_uuids(self, uuids: list[str], group_id: str) -> list[EpisodicNode]:
         """Return the current state of the episode nodes that exist."""
         if not uuids:
             return []
         return await require_episode_node_ops(self.clients.driver).get_by_uuids(
-            self.clients.driver, uuids
+            self.clients.driver, uuids, group_id=group_id
         )
 
-    async def edges_by_uuids(self, uuids: list[str]) -> list[EntityEdge]:
+    async def edges_by_uuids(self, uuids: list[str], group_id: str) -> list[EntityEdge]:
         """Return the current state of the edges that exist."""
         if not uuids:
             return []
         try:
             return await require_entity_edge_ops(self.clients.driver).get_by_uuids(
-                self.clients.driver, uuids
+                self.clients.driver, uuids, group_id=group_id
             )
         except (EdgeNotFoundError, EdgesNotFoundError):
             return []

@@ -34,6 +34,7 @@ import pytest
 from graphiti_core.cross_encoder.client import CrossEncoderClient
 from graphiti_core.driver.driver import GraphDriver, GraphProvider
 from graphiti_core.embedder.client import EmbedderClient
+from graphiti_core.errors import GroupIdValidationError
 from graphiti_core.graphiti import Graphiti
 from graphiti_core.graphiti_types import GraphitiClients
 from graphiti_core.llm_client import LLMClient
@@ -96,16 +97,11 @@ def _make_graphiti(database: str = 'default_db') -> tuple[Graphiti, FakeDriver]:
     return graphiti, driver
 
 
-def test_resolve_request_scope_none_group_id_reuses_shared_driver():
+def test_resolve_request_scope_rejects_missing_group_id():
     graphiti, driver = _make_graphiti()
 
-    group_id, scoped_driver, scoped_clients = graphiti._resolve_request_scope(None)
-
-    # Default group id for Neo4j is the empty string.
-    assert group_id == ''
-    # No clone occurred and the shared instances are reused as-is.
-    assert scoped_driver is driver
-    assert scoped_clients is graphiti.clients
+    with pytest.raises(GroupIdValidationError):
+        graphiti._resolve_request_scope(None)
     assert driver.clone_calls == []
 
 

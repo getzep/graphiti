@@ -115,11 +115,19 @@ async def get_episodes_by_mentions(
     edges: list[EntityEdge],
     limit: int = RELEVANT_SCHEMA_LIMIT,
 ) -> list[EpisodicNode]:
-    episode_uuids: list[str] = []
+    episode_uuids_by_group: dict[str, list[str]] = {}
     for edge in edges:
-        episode_uuids.extend(edge.episodes)
+        episode_uuids_by_group.setdefault(edge.group_id, []).extend(edge.episodes)
 
-    episodes = await require_episode_node_ops(driver).get_by_uuids(driver, episode_uuids[:limit])
+    episode_ops = require_episode_node_ops(driver)
+    episodes: list[EpisodicNode] = []
+    for group_id, episode_uuids in episode_uuids_by_group.items():
+        remaining = limit - len(episodes)
+        if remaining <= 0:
+            break
+        episodes.extend(
+            await episode_ops.get_by_uuids(driver, episode_uuids[:remaining], group_id=group_id)
+        )
 
     return episodes
 

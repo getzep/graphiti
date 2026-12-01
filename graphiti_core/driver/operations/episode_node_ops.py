@@ -26,14 +26,14 @@ from graphiti_core.nodes import EpisodicNode
 async def get_episode_by_uuid(
     driver: GraphDriver,
     uuid: str,
-    group_id: str | None = None,
+    group_id: str,
 ) -> EpisodicNode:
     operations = driver.episode_node_ops
     if operations is None:
         raise NotImplementedError(f'{type(driver).__name__} does not implement episode_node_ops')
 
     episode = await operations.get_by_uuid(driver, uuid, group_id)
-    if group_id is not None and episode.group_id != group_id:
+    if episode.group_id != group_id:
         raise NodeNotFoundError(uuid)
     return episode
 
@@ -41,7 +41,7 @@ async def get_episode_by_uuid(
 async def get_episodes_by_uuids(
     driver: GraphDriver,
     uuids: list[str],
-    group_id: str | None = None,
+    group_id: str,
     *,
     require_all: bool = False,
 ) -> list[EpisodicNode]:
@@ -50,8 +50,7 @@ async def get_episodes_by_uuids(
         raise NotImplementedError(f'{type(driver).__name__} does not implement episode_node_ops')
 
     episodes = await operations.get_by_uuids(driver, uuids, group_id)
-    if group_id is not None:
-        episodes = [episode for episode in episodes if episode.group_id == group_id]
+    episodes = [episode for episode in episodes if episode.group_id == group_id]
     if require_all:
         found_uuids = {episode.uuid for episode in episodes}
         for uuid in uuids:
@@ -100,6 +99,7 @@ class EpisodeNodeOperations(ABC):
         self,
         executor: QueryExecutor,
         uuids: list[str],
+        group_id: str,
         tx: Transaction | None = None,
         batch_size: int = 100,
     ) -> None: ...
@@ -109,7 +109,7 @@ class EpisodeNodeOperations(ABC):
         self,
         executor: QueryExecutor,
         uuid: str,
-        group_id: str | None = None,
+        group_id: str,
     ) -> EpisodicNode: ...
 
     @abstractmethod
@@ -117,7 +117,7 @@ class EpisodeNodeOperations(ABC):
         self,
         executor: QueryExecutor,
         uuids: list[str],
-        group_id: str | None = None,
+        group_id: str,
     ) -> list[EpisodicNode]: ...
 
     @abstractmethod
@@ -134,6 +134,7 @@ class EpisodeNodeOperations(ABC):
         self,
         executor: QueryExecutor,
         entity_node_uuid: str,
+        group_id: str,
     ) -> list[EpisodicNode]: ...
 
     @abstractmethod
@@ -142,7 +143,8 @@ class EpisodeNodeOperations(ABC):
         executor: QueryExecutor,
         reference_time: datetime,
         last_n: int = 3,
-        group_ids: list[str] | None = None,
         source: str | None = None,
         saga: str | None = None,
+        *,
+        group_ids: list[str],
     ) -> list[EpisodicNode]: ...

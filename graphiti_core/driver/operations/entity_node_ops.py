@@ -75,6 +75,7 @@ class EntityNodeOperations(ABC):
         self,
         executor: QueryExecutor,
         uuids: list[str],
+        group_id: str,
         tx: Transaction | None = None,
         batch_size: int = 100,
     ) -> None: ...
@@ -84,6 +85,7 @@ class EntityNodeOperations(ABC):
         self,
         executor: QueryExecutor,
         uuid: str,
+        group_id: str,
     ) -> EntityNode: ...
 
     @abstractmethod
@@ -91,7 +93,7 @@ class EntityNodeOperations(ABC):
         self,
         executor: QueryExecutor,
         uuids: list[str],
-        group_id: str | None = None,
+        group_id: str,
     ) -> list[EntityNode]: ...
 
     @abstractmethod
@@ -187,6 +189,7 @@ class EntityNodeOperations(ABC):
         self,
         executor: QueryExecutor,
         node: EntityNode,
+        group_id: str,
     ) -> None: ...
 
     @abstractmethod
@@ -194,5 +197,6 @@ class EntityNodeOperations(ABC):
         self,
         executor: QueryExecutor,
         nodes: list[EntityNode],
+        group_id: str,
         batch_size: int = 100,
     ) -> None: ...

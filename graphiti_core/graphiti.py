@@ -60,10 +60,10 @@ from graphiti_core.graphiti_types import (
     resolve_prompt_messages,
 )
 from graphiti_core.helpers import (
-    get_default_group_id,
+    require_group_id,
+    require_group_ids,
     semaphore_gather,
     validate_excluded_entity_types,
-    validate_group_id,
 )
 from graphiti_core.llm_client import LLMClient, LLMRuntime, OpenAIClient
 from graphiti_core.namespaces import EdgeNamespace, NodeNamespace
@@ -176,7 +176,7 @@ async def _validate_saga_scope(
     if not isinstance(saga, SagaNode):
         return
     try:
-        stored_saga = await require_saga_node_ops(driver).get_by_uuid(driver, saga.uuid)
+        stored_saga = await require_saga_node_ops(driver).get_by_uuid(driver, saga.uuid, group_id)
     except NodeNotFoundError:
         return
     if stored_saga.group_id != group_id:
@@ -675,6 +675,7 @@ class Graphiti:
     async def _saga_get_episode_contents(
         self,
         saga_uuid: str,
+        group_id: str,
         since: datetime | None = None,
         limit: int = 200,
         driver: GraphDriver | None = None,
@@ -693,7 +694,7 @@ class Graphiti:
     async def summarize_saga(
         self,
         saga_id: str,
-        group_id: str | None = None,
+        group_id: str,
     ) -> SagaNode:
         """Incrementally summarize a saga using only new episodes since the last summary.
 
@@ -721,9 +722,8 @@ class Graphiti:
         ----------
         saga_id : str
             The UUID of the saga to summarize.
-        group_id : str | None
-            If set, the saga must belong to this group or NodeNotFoundError is raised.
-            If None, the lookup does not check the group.
+        group_id : str
+            The group that must contain the saga.
 
         Returns
         -------
@@ -735,13 +735,10 @@ class Graphiti:
         NodeNotFoundError
             If the saga is not found in the selected group.
         """
-        driver = self.driver
-        saga_clients = getattr(self, 'clients', None)
-        if group_id is not None:
-            group_id, driver, saga_clients = self._resolve_request_scope(group_id)
+        group_id, driver, saga_clients = self._resolve_request_scope(group_id)
 
-        saga = await require_saga_node_ops(driver).get_by_uuid(driver, saga_id)
-        if group_id is not None and saga.group_id != group_id:
+        saga = await require_saga_node_ops(driver).get_by_uuid(driver, saga_id, group_id)
+        if saga.group_id != group_id:
             raise NodeNotFoundError(saga_id)
 
         # Fetch only episodes added since the last summary. Cap the window to the same episode
@@ -754,19 +751,21 @@ class Graphiti:
 
         # Try IoC interface first, fall back to raw Cypher
         episodes_data = await self._saga_get_episode_contents(
-            saga_id, since=since, limit=max_episodes, driver=driver
+            saga_id, group_id, since=since, limit=max_episodes, driver=driver
         )
         if episodes_data is None:
             if since is not None:
                 records, _, _ = await driver.execute_query(
                     """
-                    MATCH (s:Saga {uuid: $saga_uuid})-[:HAS_EPISODE]->(e:Episodic)
+                    MATCH (s:Saga {uuid: $saga_uuid, group_id: $group_id})
+                          -[:HAS_EPISODE]->(e:Episodic {group_id: $group_id})
                     WHERE e.group_id = s.group_id AND e.created_at IS NOT NULL AND e.created_at > $since
                     RETURN e.content AS content, e.valid_at AS valid_at, e.created_at AS created_at
                     ORDER BY e.created_at ASC, e.valid_at ASC
                     LIMIT $limit
                     """,
                     saga_uuid=saga_id,
+                    group_id=group_id,
                     since=since,
                     limit=max_episodes,
                     routing_='r',
@@ -774,13 +773,15 @@ class Graphiti:
             else:
                 records, _, _ = await driver.execute_query(
                     """
-                    MATCH (s:Saga {uuid: $saga_uuid})-[:HAS_EPISODE]->(e:Episodic)
+                    MATCH (s:Saga {uuid: $saga_uuid, group_id: $group_id})
+                          -[:HAS_EPISODE]->(e:Episodic {group_id: $group_id})
                     WHERE e.group_id = s.group_id AND e.created_at IS NOT NULL
                     RETURN e.content AS content, e.valid_at AS valid_at, e.created_at AS created_at
                     ORDER BY e.created_at ASC, e.valid_at ASC
                     LIMIT $limit
                     """,
                     saga_uuid=saga_id,
+                    group_id=group_id,
                     limit=max_episodes,
                     routing_='r',
                 )
@@ -1560,10 +1561,11 @@ class Graphiti:
         self,
         reference_time: datetime,
         last_n: int = EPISODE_WINDOW_LEN,
-        group_ids: list[str] | None = None,
         source: EpisodeType | None = None,
         driver: GraphDriver | None = None,
         saga: str | None = None,
+        *,
+        group_ids: list[str],
     ) -> list[EpisodicNode]:
         """
         Retrieve the last n episodic nodes from the graph.
@@ -1577,7 +1579,7 @@ class Graphiti:
             The reference time to retrieve episodes before.
         last_n : int, optional
             The number of episodes to retrieve. Defaults to EPISODE_WINDOW_LEN.
-        group_ids : list[str | None], optional
+        group_ids : list[str]
             The group ids to return data from.
         source : EpisodeType | None, optional
             Filter episodes by source type.
@@ -1596,6 +1598,7 @@ class Graphiti:
         The actual retrieval is performed by the `retrieve_episodes` function
         from the `graphiti_core.utils` module, unless a saga is specified.
         """
+        group_ids = require_group_ids(group_ids)
         if driver is None:
             driver = self.clients.driver
 
@@ -1609,9 +1612,7 @@ class Graphiti:
 
         return await retrieve_episodes(driver, reference_time, last_n, group_ids, source, saga)
 
-    def _resolve_request_scope(
-        self, group_id: str | None
-    ) -> tuple[str, GraphDriver, GraphitiClients]:
+    def _resolve_request_scope(self, group_id: str) -> tuple[str, GraphDriver, GraphitiClients]:
         """Resolve the effective ``group_id`` and a request-scoped driver/clients bundle.
 
         Historically ``add_episode`` / ``add_episode_bulk`` reassigned the shared
@@ -1627,11 +1628,7 @@ class Graphiti:
         default-database case reuses the shared instances unchanged (no copy, no clone),
         preserving existing behaviour for the common single-database deployment.
         """
-        if group_id is None:
-            # Use the provider's default group id and the preset database name.
-            return get_default_group_id(self.driver.provider), self.driver, self.clients
-
-        validate_group_id(group_id)
+        group_id = require_group_id(group_id)
         if group_id == self.driver._database:
             return group_id, self.driver, self.clients
 
@@ -1646,7 +1643,6 @@ class Graphiti:
         source_description: str,
         reference_time: datetime,
         source: EpisodeType = EpisodeType.message,
-        group_id: str | None = None,
         uuid: str | None = None,
         update_communities: bool = False,
         entity_types: dict[str, type[BaseModel]] | None = None,
@@ -1658,6 +1654,8 @@ class Graphiti:
         saga: str | SagaNode | None = None,
         saga_previous_episode_uuid: str | None = None,
         identity_properties: dict[str, list[str]] | None = None,
+        *,
+        group_id: str,
     ) -> AddEpisodeResults:
         """
         Process an episode and update the graph.
@@ -1677,7 +1675,7 @@ class Graphiti:
             The reference time for the episode.
         source : EpisodeType, optional
             The type of the episode. Defaults to EpisodeType.message.
-        group_id : str | None
+        group_id : str
             An id for the graph partition the episode is a part of.
         uuid : str | None
             Optional uuid of the episode.
@@ -1958,7 +1956,7 @@ class Graphiti:
     async def add_episode_bulk(
         self,
         bulk_episodes: list[RawEpisode],
-        group_id: str | None = None,
+        group_id: str,
         entity_types: dict[str, type[BaseModel]] | None = None,
         excluded_entity_types: list[str] | None = None,
         edge_types: dict[str, type[BaseModel]] | None = None,
@@ -1979,7 +1977,7 @@ class Graphiti:
         ----------
         bulk_episodes : list[RawEpisode]
             A list of RawEpisode objects to be processed and added to the graph.
-        group_id : str | None
+        group_id : str
             An id for the graph partition the episode is a part of.
         entity_types : dict[str, type[BaseModel]] | None
             Optional. A dictionary mapping entity type names to Pydantic models.
@@ -2276,7 +2274,7 @@ class Graphiti:
 
     @handle_multiple_group_ids
     async def build_communities(
-        self, group_ids: list[str] | None = None, driver: GraphDriver | None = None
+        self, group_ids: list[str], driver: GraphDriver | None = None
     ) -> tuple[list[CommunityNode], list[CommunityEdge]]:
         """
         Use a community clustering algorithm to find communities of nodes. Create community nodes summarising
@@ -2285,6 +2283,7 @@ class Graphiti:
         group_ids : list[str] | None
             Optional. Create communities only for the listed group_ids. If blank the entire graph will be used.
         """
+        group_ids = require_group_ids(group_ids)
         if driver is None:
             driver = self.clients.driver
 
@@ -2325,10 +2324,11 @@ class Graphiti:
         self,
         query: str,
         center_node_uuid: str | None = None,
-        group_ids: list[str] | None = None,
         num_results=DEFAULT_SEARCH_LIMIT,
         search_filter: SearchFilters | None = None,
         driver: GraphDriver | None = None,
+        *,
+        group_ids: list[str],
     ) -> list[EntityEdge]:
         """
         Perform a hybrid search on the knowledge graph.
@@ -2345,7 +2345,7 @@ class Graphiti:
             The search query string.
         center_node_uuid: str, optional
             Facts will be reranked based on proximity to this node
-        group_ids : list[str | None] | None, optional
+        group_ids : list[str]
             The graph partitions to return data from.
         num_results : int, optional
             The maximum number of results to return. Defaults to 10.
@@ -2363,6 +2363,7 @@ class Graphiti:
         The search is performed using the current date and time as the reference
         point for temporal relevance.
         """
+        group_ids = require_group_ids(group_ids)
         search_config = (
             EDGE_HYBRID_SEARCH_RRF if center_node_uuid is None else EDGE_HYBRID_SEARCH_NODE_DISTANCE
         )
@@ -2386,14 +2387,21 @@ class Graphiti:
         self,
         query: str,
         config: SearchConfig,
-        group_ids: list[str] | None = None,
         center_node_uuid: str | None = None,
         bfs_origin_node_uuids: list[str] | None = None,
         search_filter: SearchFilters | None = None,
+        *,
+        group_ids: list[str],
     ) -> SearchResults:
         """DEPRECATED"""
+        group_ids = require_group_ids(group_ids)
         return await self.search_(
-            query, config, group_ids, center_node_uuid, bfs_origin_node_uuids, search_filter
+            query,
+            config,
+            center_node_uuid=center_node_uuid,
+            bfs_origin_node_uuids=bfs_origin_node_uuids,
+            search_filter=search_filter,
+            group_ids=group_ids,
         )
 
     @handle_multiple_group_ids
@@ -2401,12 +2409,13 @@ class Graphiti:
         self,
         query: str,
         config: SearchConfig = COMBINED_HYBRID_SEARCH_CROSS_ENCODER,
-        group_ids: list[str] | None = None,
         center_node_uuid: str | None = None,
         bfs_origin_node_uuids: list[str] | None = None,
         search_filter: SearchFilters | None = None,
         driver: GraphDriver | None = None,
         query_vector: list[float] | None = None,
+        *,
+        group_ids: list[str],
     ) -> SearchResults:
         """search_ (replaces _search) is our advanced search method that returns Graph objects (nodes and edges) rather
         than a list of facts. This endpoint allows the end user to utilize more advanced features such as filters and
@@ -2415,6 +2424,7 @@ class Graphiti:
         For different config recipes refer to search/search_config_recipes.
         """
 
+        group_ids = require_group_ids(group_ids)
         return await search(
             self.clients,
             query,
@@ -2428,7 +2438,7 @@ class Graphiti:
         )
 
     async def get_nodes_and_edges_by_episode(
-        self, episode_uuids: list[str], group_id: str | None = None
+        self, episode_uuids: list[str], group_id: str
     ) -> SearchResults:
         """Get nodes and edges that episodes reference.
 
@@ -2436,22 +2446,19 @@ class Graphiti:
         ----------
         episode_uuids : list[str]
             The episode UUIDs.
-        group_id : str | None
-            If set, episodes must belong to this group or NodeNotFoundError is raised. Only nodes
-            and edges in this group are returned. If None, the method does not check the group of
-            the episode UUIDs. Multi-tenant callers must pass group_id.
+        group_id : str
+            The group that must contain the episode UUIDs. The method returns nodes and edges
+            from this group.
 
         Raises
         ------
         NodeNotFoundError
             If an episode is not found in the selected group.
         """
-        driver = self.driver
-        if group_id is not None:
-            group_id, driver, _ = self._resolve_request_scope(group_id)
+        group_id, driver, _ = self._resolve_request_scope(group_id)
 
         episodes = await get_episodes_by_uuids(
-            driver, episode_uuids, group_id=group_id, require_all=group_id is not None
+            driver, episode_uuids, group_id=group_id, require_all=True
         )
 
         edges_list = await semaphore_gather(
@@ -2490,11 +2497,18 @@ class Graphiti:
         Pass ``identity_properties`` to match caller-provided node attributes against
         existing entities. The caller must supply these attributes on the nodes.
         """
+        group_id = require_group_id(edge.group_id)
+        require_group_id(source_node.group_id)
+        require_group_id(target_node.group_id)
+        if source_node.group_id != group_id or target_node.group_id != group_id:
+            raise ValueError('triplet nodes and edge must belong to the same group')
         for value_name, value in (
             ('source node', source_node),
             ('target node', target_node),
             ('episode', episode),
         ):
+            if value is not None:
+                require_group_id(value.group_id)
             if value is not None and value.group_id != edge.group_id:
                 raise ValueError(
                     f'{value_name} {value.uuid} does not belong to group {edge.group_id}'
@@ -2513,7 +2527,7 @@ class Graphiti:
 
         try:
             resolved_source = await require_entity_node_ops(self.driver).get_by_uuid(
-                self.driver, source_node.uuid
+                self.driver, source_node.uuid, group_id
             )
         except NodeNotFoundError:
             if identity_properties:
@@ -2533,7 +2547,7 @@ class Graphiti:
 
         try:
             resolved_target = await require_entity_node_ops(self.driver).get_by_uuid(
-                self.driver, target_node.uuid
+                self.driver, target_node.uuid, group_id
             )
         except NodeNotFoundError:
             if identity_properties:
@@ -2580,7 +2594,7 @@ class Graphiti:
         try:
             # Keep this lookup unscoped so the group check catches a foreign edge before MERGE overwrites it.
             existing_edge = await require_entity_edge_ops(self.driver).get_by_uuid(
-                self.driver, edge.uuid
+                self.driver, edge.uuid, group_id
             )
         except EdgeNotFoundError:
             # Edge doesn't exist yet, proceed normally
@@ -2669,27 +2683,23 @@ class Graphiti:
         await add_nodes_and_edges_bulk(self.driver, [], [], nodes, edges, self.embedder)
         return AddTripletResults(edges=edges, nodes=nodes)
 
-    async def remove_episode(self, episode_uuid: str, group_id: str | None = None):
+    async def remove_episode(self, episode_uuid: str, group_id: str):
         """Remove an episode and its related nodes and edges.
 
         Parameters
         ----------
         episode_uuid : str
             The episode UUID.
-        group_id : str | None
-            If set, the episode must belong to this group or NodeNotFoundError is raised. Only nodes
-            and edges in this group are changed or deleted. If None, the method does not check the
-            group of the episode UUID. Multi-tenant callers must pass group_id.
+        group_id : str
+            The group that must contain the episode. The method changes or deletes data in this
+            group.
 
         Raises
         ------
         NodeNotFoundError
             If the episode is not found in the selected group.
         """
-        driver = self.driver
-        clients = self.clients
-        if group_id is not None:
-            group_id, driver, clients = self._resolve_request_scope(group_id)
+        group_id, driver, clients = self._resolve_request_scope(group_id)
 
         # Find the episode to be deleted
         episode = await get_episode_by_uuid(driver, episode_uuid, group_id=group_id)
@@ -2742,14 +2752,14 @@ class Graphiti:
 
         for edge in edges_to_update:
             edge_ops = require_entity_edge_ops(driver)
-            await edge_ops.load_embeddings(driver, edge)
+            await edge_ops.load_embeddings(driver, edge, edge.group_id)
             await edge_ops.save(driver, edge)
 
         await require_entity_edge_ops(driver).delete_by_uuids(
-            driver, [edge.uuid for edge in edges_to_delete]
+            driver, [edge.uuid for edge in edges_to_delete], group_id
         )
         await require_entity_node_ops(driver).delete_by_uuids(
-            driver, [node.uuid for node in nodes_to_delete]
+            driver, [node.uuid for node in nodes_to_delete], group_id
         )
         await require_episode_node_ops(driver).delete(driver, episode)
 
@@ -2757,7 +2767,7 @@ class Graphiti:
             old_summary = node.summary
             try:
                 episodes = await require_episode_node_ops(driver).get_by_entity_node_uuid(
-                    driver, node.uuid
+                    driver, node.uuid, group_id
                 )
                 remaining_episodes = sorted(
                     [
@@ -2783,7 +2793,7 @@ class Graphiti:
                         clients=clients,
                     )
                 node_ops = require_entity_node_ops(driver)
-                await node_ops.load_embeddings(driver, node)
+                await node_ops.load_embeddings(driver, node, node.group_id)
                 await node_ops.save(driver, node)
             except Exception:
                 node.summary = old_summary

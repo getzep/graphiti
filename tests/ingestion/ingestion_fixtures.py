@@ -234,11 +234,19 @@ class FakeGraph:
             if uuid in self.nodes
         ]
 
-    async def episodes_by_uuids(self, uuids):
-        return [deepcopy(self.episodes[uuid]) for uuid in uuids if uuid in self.episodes]
+    async def episodes_by_uuids(self, uuids, group_id):
+        return [
+            deepcopy(self.episodes[uuid])
+            for uuid in uuids
+            if uuid in self.episodes and self.episodes[uuid].group_id == group_id
+        ]
 
-    async def edges_by_uuids(self, uuids):
-        return [deepcopy(self.edges[uuid]) for uuid in uuids if uuid in self.edges]
+    async def edges_by_uuids(self, uuids, group_id):
+        return [
+            deepcopy(self.edges[uuid])
+            for uuid in uuids
+            if uuid in self.edges and self.edges[uuid].group_id == group_id
+        ]
 
     # --- writes ------------------------------------------------------------------
 
@@ -371,9 +379,9 @@ class Harness:
                 raise NodeNotFoundError(uuid)
             return episodes[0]
 
-        async def get_saga_by_uuid(driver, uuid):
+        async def get_saga_by_uuid(driver, uuid, group_id):
             for saga in self.graph.sagas:
-                if saga.uuid == uuid:
+                if saga.uuid == uuid and saga.group_id == group_id:
                     return deepcopy(saga)
             raise NodeNotFoundError(uuid)
 
