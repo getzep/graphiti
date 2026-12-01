@@ -81,7 +81,7 @@ _ENTITY_NODE_HOOKS = {
         'driver',
         'group_id',
         'attributes',
-        'labels',
+        'node_labels',
         'limit',
     ),
     'get_by_group_ids': _hook(
@@ -218,6 +218,8 @@ class _LegacyOperations:
                     values = dict(bound.arguments)
                 except (TypeError, ValueError):
                     values = {}
+                if name == 'get_by_attribute_values':
+                    values['node_labels'] = list(values.get('labels') or [])
                 required = {
                     argument for argument in hook.arguments if argument not in {'cls', 'driver'}
                 }
@@ -278,6 +280,8 @@ class _LegacyOperations:
                         'with_embeddings': False,
                     }.items():
                         values.setdefault(key, value)
+                    if name == 'get_by_attribute_values':
+                        values['node_labels'] = list(values.get('labels') or [])
                 values = {
                     **values,
                     'cls': self._model_class,
