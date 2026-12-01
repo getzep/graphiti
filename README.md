@@ -661,6 +661,54 @@ await graphiti.add_episode(
 )
 ```
 
+## Entity and edge type hierarchies
+
+Declare a parent with `__parent_entity_type__` or `__parent_edge_type__`. The value must match a key
+in the corresponding type dictionary. Graphiti will extract the top-level type, then classify it as
+a subtype when the parent has valid children.
+
+```python
+from datetime import datetime, timezone
+from typing import ClassVar
+
+from pydantic import BaseModel
+
+from graphiti_core.nodes import EpisodeType
+
+
+class Person(BaseModel):
+    name: str
+
+
+class Employee(BaseModel):
+    __parent_entity_type__: ClassVar[str] = 'Person'
+    role: str
+
+
+entity_types = {'Person': Person, 'Employee': Employee}
+
+class RelatedTo(BaseModel):
+    pass
+
+
+class WorksOn(BaseModel):
+    __parent_edge_type__: ClassVar[str] = 'RELATED_TO'
+
+
+edge_types = {'RELATED_TO': RelatedTo, 'WORKS_ON': WorksOn}
+
+# Pass both dictionaries to add_episode or add_episode_bulk.
+await graphiti.add_episode(
+    name='Work update',
+    episode_body='Mira joined the platform team.',
+    source_description='chat',
+    reference_time=datetime.now(timezone.utc),
+    source=EpisodeType.message,
+    entity_types=entity_types,
+    edge_types=edge_types,
+)
+```
+
 ## Configurable Prompts
 
 Graphiti lets you override LLM prompt builders per client instance. Override callables must return

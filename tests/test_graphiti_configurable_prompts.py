@@ -135,14 +135,17 @@ def test_graphiti_validates_complete_prompt_library():
 
 def test_graphiti_rejects_complete_library_missing_group():
     incomplete = SimpleNamespace()
-    with pytest.raises(ValueError, match='Prompt library missing group: extract_nodes'):
+    with pytest.raises(ValueError, match='Prompt library missing group: classify_entity_subtype'):
         _make_graphiti(prompt_library=incomplete)  # type: ignore[arg-type]
 
 
 def test_graphiti_rejects_complete_library_missing_function():
     group = SimpleNamespace()
     incomplete = SimpleNamespace(**{name: group for name in PROMPT_GROUPS})
-    with pytest.raises(ValueError, match='Prompt library missing function: extract_nodes.'):
+    with pytest.raises(
+        ValueError,
+        match='Prompt library missing function: classify_entity_subtype.classify',
+    ):
         _make_graphiti(prompt_library=incomplete)  # type: ignore[arg-type]
 
 

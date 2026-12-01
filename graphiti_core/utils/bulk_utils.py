@@ -569,16 +569,16 @@ async def dedupe_nodes_bulk(
             if identity_properties:
                 # Attribute and summary hydration uses all episodes that mention an identity-typed
                 # node; name and similarity matches use the first episode (#2156).
-                identity_type = _identity_type_for_node(node, identity_properties)
-                identity_key = _identity_key_for_node(node, identity_properties)
+                identity_type = _identity_type_for_node(node, identity_properties, entity_types)
+                identity_key = _identity_key_for_node(node, identity_properties, entity_types)
                 if identity_type is not None and identity_key is not None:
                     identity_match = next(
                         (
                             candidate
                             for candidate in existing_candidates
-                            if _identity_type_for_node(candidate, identity_properties)
+                            if _identity_type_for_node(candidate, identity_properties, entity_types)
                             == identity_type
-                            and _identity_key_for_node(candidate, identity_properties)
+                            and _identity_key_for_node(candidate, identity_properties, entity_types)
                             == identity_key
                         ),
                         None,
@@ -610,7 +610,7 @@ async def dedupe_nodes_bulk(
                 uuid_map={},
                 unresolved_indices=[],
             )
-            _resolve_with_similarity([node], indexes, state)
+            _resolve_with_similarity([node], indexes, state, entity_types)
 
             resolved = state.resolved_nodes[0]
             if resolved is None:

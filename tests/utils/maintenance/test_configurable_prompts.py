@@ -580,7 +580,7 @@ async def test_add_episode_bulk_can_select_separate_extraction(monkeypatch):
     async def retrieve_episodes(_driver, episodes, **_kwargs):
         return [(episode, []) for episode in episodes]
 
-    extract_mock = AsyncMock(return_value=([], []))
+    extract_mock = AsyncMock(return_value=([[]], [[]]))
     monkeypatch.setattr('graphiti_core.graphiti.extract_nodes_and_edges_bulk', extract_mock)
     monkeypatch.setattr(
         'graphiti_core.graphiti.add_nodes_and_edges_bulk',
@@ -688,7 +688,7 @@ async def test_add_episode_bulk_records_supported_edge_uuids(monkeypatch):
     async def save_bulk(*args, **kwargs):
         saved_batches.append(args[1] if args else kwargs['episodic_nodes'])
 
-    extract_mock = AsyncMock(return_value=([], []))
+    extract_mock = AsyncMock(return_value=([[], []], [[], []]))
     monkeypatch.setattr('graphiti_core.graphiti.extract_nodes_and_edges_bulk', extract_mock)
     monkeypatch.setattr('graphiti_core.graphiti.add_nodes_and_edges_bulk', save_bulk)
     monkeypatch.setattr(

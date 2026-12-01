@@ -23,11 +23,14 @@ PROMPT_CONTEXT: dict[str, Any] = {
     'attributes': {'role': 'project lead'},
     'baseline': 'Bob is known by Alice.',
     'candidate': 'Alice knows Bob.',
+    'candidates': [{'index': 1, 'name': 'Employee', 'description': 'An employee.'}],
+    'chain': [{'name': 'Person', 'description': 'A person.'}],
     'custom_extraction_instructions': 'Use only facts stated in the episode.',
     'edge_invalidation_candidates': '[]',
     'edge_types': [{'name': 'KNOWS', 'description': 'One person knows another.'}],
     'entities': [{'name': 'Alice', 'type': 'Person'}],
     'entity_summaries': [{'name': 'Alice', 'summary': 'Project lead.'}],
+    'entity_name': 'Alice',
     'entity_type_description': {'Person': 'A person mentioned in an episode.'},
     'entity_type_descriptions': {'Person': 'A person mentioned in an episode.'},
     'entity_types': 'Person: A person mentioned in an episode.',
@@ -59,7 +62,9 @@ PROMPT_CONTEXT: dict[str, Any] = {
     'response': 'Alice knows Bob.',
     'saga_name': "Alice's project launch",
     'source_description': 'A chat message',
+    'source_entity_name': 'Alice',
     'summary': 'Alice leads the project.',
+    'target_entity_name': 'Bob',
 }
 
 

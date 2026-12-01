@@ -23,6 +23,28 @@ from typing import Any, Protocol, TypedDict
 
 from pydantic import BaseModel
 
+from .classify_edge_subtype import (
+    DefaultEdgeSubtypePrompts,
+    EdgeSubtypeClassification,
+    EdgeSubtypePrompts,
+)
+from .classify_edge_subtype import (
+    Versions as EdgeSubtypeVersions,
+)
+from .classify_edge_subtype import (
+    versions as classify_edge_subtype_versions,
+)
+from .classify_entity_subtype import (
+    DefaultEntitySubtypePrompts,
+    EntitySubtypeClassification,
+    EntitySubtypePrompts,
+)
+from .classify_entity_subtype import (
+    Versions as EntitySubtypeVersions,
+)
+from .classify_entity_subtype import (
+    versions as classify_entity_subtype_versions,
+)
 from .dedupe_edges import (
     DedupeEdgesPrompts,
     DefaultDedupeEdgesPrompts,
@@ -148,6 +170,8 @@ from .summarize_sagas import (
 
 # Canonical group -> method names for structural validation and overrides.
 PROMPT_GROUPS: dict[str, tuple[str, ...]] = {
+    'classify_entity_subtype': ('classify',),
+    'classify_edge_subtype': ('classify',),
     'extract_nodes': (
         'extract_message',
         'extract_json',
@@ -179,6 +203,8 @@ PROMPT_GROUPS: dict[str, tuple[str, ...]] = {
 
 
 class PromptLibrary(Protocol):
+    classify_entity_subtype: EntitySubtypePrompts
+    classify_edge_subtype: EdgeSubtypePrompts
     extract_nodes: ExtractNodesPrompt
     dedupe_nodes: DedupeNodesPrompt
     extract_edges: ExtractEdgesPrompt
@@ -190,6 +216,8 @@ class PromptLibrary(Protocol):
 
 
 class PromptLibraryImpl(TypedDict):
+    classify_entity_subtype: EntitySubtypeVersions
+    classify_edge_subtype: EdgeSubtypeVersions
     extract_nodes: ExtractNodesVersions
     dedupe_nodes: DedupeNodesVersions
     extract_edges: ExtractEdgesVersions
@@ -224,6 +252,8 @@ class PromptLibraryWrapper:
 
 
 PROMPT_LIBRARY_IMPL: PromptLibraryImpl = {
+    'classify_entity_subtype': classify_entity_subtype_versions,
+    'classify_edge_subtype': classify_edge_subtype_versions,
     'extract_nodes': extract_nodes_versions,
     'dedupe_nodes': dedupe_nodes_versions,
     'extract_edges': extract_edges_versions,
@@ -243,6 +273,14 @@ CHAT_PROMPT_MIGRATION_NOTE = (
 def _builtin_specs() -> dict[str, PromptSpec]:
     """Fixed prompt_name → response_model registry. Schemas are not overridable."""
     return {
+        'classify_entity_subtype.classify': PromptSpec(
+            name='classify_entity_subtype.classify',
+            response_model=EntitySubtypeClassification,
+        ),
+        'classify_edge_subtype.classify': PromptSpec(
+            name='classify_edge_subtype.classify',
+            response_model=EdgeSubtypeClassification,
+        ),
         'extract_nodes.extract_message': PromptSpec(
             name='extract_nodes.extract_message',
             response_model=ExtractedEntities,
@@ -366,6 +404,14 @@ class ChatPromptLibrary(ABC):
 
     @property
     @abstractmethod
+    def classify_entity_subtype(self) -> EntitySubtypePrompts: ...
+
+    @property
+    @abstractmethod
+    def classify_edge_subtype(self) -> EdgeSubtypePrompts: ...
+
+    @property
+    @abstractmethod
     def extract_nodes(self) -> ExtractNodesPrompts: ...
 
     @property
@@ -405,6 +451,8 @@ class DefaultChatPromptLibrary(ChatPromptLibrary):
     """Built-in Graphiti prompt library."""
 
     def __init__(self) -> None:
+        self._classify_entity_subtype = DefaultEntitySubtypePrompts()
+        self._classify_edge_subtype = DefaultEdgeSubtypePrompts()
         self._extract_nodes = DefaultExtractNodesPrompts()
         self._dedupe_nodes = DefaultDedupeNodesPrompts()
         self._extract_edges = DefaultExtractEdgesPrompts()
@@ -414,6 +462,14 @@ class DefaultChatPromptLibrary(ChatPromptLibrary):
         self._summarize_sagas = DefaultSummarizeSagasPrompts()
         self._eval = DefaultEvalPrompts()
         self._specs = BUILTIN_PROMPT_SPECS
+
+    @property
+    def classify_entity_subtype(self) -> EntitySubtypePrompts:
+        return self._classify_entity_subtype
+
+    @property
+    def classify_edge_subtype(self) -> EdgeSubtypePrompts:
+        return self._classify_edge_subtype
 
     @property
     def extract_nodes(self) -> ExtractNodesPrompts:

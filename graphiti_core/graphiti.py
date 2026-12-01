@@ -108,6 +108,7 @@ from graphiti_core.utils.maintenance.edge_operations import (
     resolve_extracted_edge,
     resolve_extracted_edges,
 )
+from graphiti_core.utils.maintenance.entity_type_hierarchy import classify_entity_subtypes
 from graphiti_core.utils.maintenance.graph_data_operations import (
     EPISODE_WINDOW_LEN,
     retrieve_episodes,
@@ -944,6 +945,7 @@ class Graphiti:
         entity_types: dict[str, type[BaseModel]] | None,
         excluded_entity_types: list[str] | None,
         identity_properties: dict[str, list[str]] | None = None,
+        custom_extraction_instructions: str | None = None,
     ) -> tuple[
         list[EntityNode], dict[str, str], list[tuple[EntityNode, EntityNode]], dict[str, list[int]]
     ]:
@@ -952,14 +954,27 @@ class Graphiti:
         primary_episode = episodes[0]
 
         extracted_nodes, node_episode_index_map = await extract_nodes(
-            self.clients, episode, previous_episodes, entity_types, excluded_entity_types
+            self.clients,
+            episode,
+            previous_episodes,
+            entity_types,
+            excluded_entity_types,
+            custom_extraction_instructions,
+        )
+        await classify_entity_subtypes(
+            self.clients,
+            extracted_nodes,
+            episodes,
+            node_episode_index_map,
+            entity_types,
+            custom_extraction_instructions,
         )
 
         if identity_properties:
             identity_nodes = [
                 node
                 for node in extracted_nodes
-                if _identity_type_for_node(node, identity_properties) is not None
+                if _identity_type_for_node(node, identity_properties, entity_types) is not None
             ]
         else:
             identity_nodes = []
@@ -1128,6 +1143,7 @@ class Graphiti:
             nodes,
             edge_types or {},
             edge_type_map,
+            custom_extraction_instructions=custom_extraction_instructions,
             **trace_kwargs,
         )
 
@@ -1280,13 +1296,24 @@ class Graphiti:
             use_combined_extraction=use_combined_extraction,
         )
 
+        for index, (episode, _previous_episodes) in enumerate(episode_context):
+            nodes = extracted_nodes_bulk[index]
+            await classify_entity_subtypes(
+                clients,
+                nodes,
+                [episode],
+                {node.uuid: [0] for node in nodes},
+                entity_types,
+                custom_extraction_instructions,
+            )
+
         if identity_properties:
             extraction_calls = []
             for index, (episode, previous_episodes) in enumerate(episode_context):
                 identity_nodes = [
                     node
                     for node in extracted_nodes_bulk[index]
-                    if _identity_type_for_node(node, identity_properties) is not None
+                    if _identity_type_for_node(node, identity_properties, entity_types) is not None
                 ]
                 if identity_nodes:
                     extraction_calls.append(
@@ -1331,6 +1358,7 @@ class Graphiti:
         clients: GraphitiClients | None = None,
         hydrate: bool = True,
         trace: 'ResolutionTrace | None' = None,
+        custom_extraction_instructions: str | None = None,
     ) -> tuple[list[EntityNode], list[EntityEdge], list[EntityEdge], dict[str, str]]:
         """Resolve nodes and edges against the existing graph.
 
@@ -1429,7 +1457,7 @@ class Graphiti:
                 node = nodes_by_uuid[node_uuid]
                 if (
                     len(mentioning_episodes) > 1
-                    and _identity_type_for_node(node, identity_properties) is not None
+                    and _identity_type_for_node(node, identity_properties, entity_types) is not None
                 ):
                     episode_uuids = tuple(episode.uuid for episode in mentioning_episodes)
                     identity_nodes_by_episode_uuids.setdefault(episode_uuids, []).append(node)
@@ -1526,6 +1554,7 @@ class Graphiti:
                     final_hydrated_nodes,
                     edge_types or {},
                     edge_type_map,
+                    custom_extraction_instructions=custom_extraction_instructions,
                     **trace_kwargs,
                 )
                 for episode in episodes
@@ -1820,12 +1849,21 @@ class Graphiti:
                     excluded_entity_types,
                     custom_extraction_instructions,
                 )
+                await classify_entity_subtypes(
+                    clients,
+                    extracted_nodes,
+                    [episode],
+                    node_episode_index_map,
+                    entity_types,
+                    custom_extraction_instructions,
+                )
 
                 if identity_properties:
                     identity_nodes = [
                         node
                         for node in extracted_nodes
-                        if _identity_type_for_node(node, identity_properties) is not None
+                        if _identity_type_for_node(node, identity_properties, entity_types)
+                        is not None
                     ]
                 else:
                     identity_nodes = []
@@ -2162,6 +2200,7 @@ class Graphiti:
                     episodes,
                     identity_properties=identity_properties,
                     clients=clients,
+                    custom_extraction_instructions=custom_extraction_instructions,
                 )
 
                 # Resolved pointers for episodic edges
