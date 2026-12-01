@@ -73,4 +73,3 @@ async def test_get_or_create_saga_creates_when_absent():
     assert saga.name == 'new-saga'
     assert saga.first_episode_uuid is None
     assert saga.last_episode_uuid is None
-    assert saga.save is not None

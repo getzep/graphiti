@@ -27,6 +27,7 @@ from graphiti_core.driver.driver import (
     GraphDriver,
     GraphProvider,
 )
+from graphiti_core.driver.operation_utils import require_episode_node_ops
 from graphiti_core.edges import EntityEdge, get_entity_edge_from_record
 from graphiti_core.graph_queries import (
     get_nodes_query,
@@ -118,7 +119,7 @@ async def get_episodes_by_mentions(
     for edge in edges:
         episode_uuids.extend(edge.episodes)
 
-    episodes = await EpisodicNode.get_by_uuids(driver, episode_uuids[:limit])
+    episodes = await require_episode_node_ops(driver).get_by_uuids(driver, episode_uuids[:limit])
 
     return episodes
 

@@ -90,43 +90,47 @@ async def test_entity_node(sample_entity_node, graph_driver):
     # Create node
     node_count = await get_node_count(graph_driver, [uuid])
     assert node_count == 0
-    await sample_entity_node.save(graph_driver)
+    await graph_driver.entity_node_ops.save(graph_driver, sample_entity_node)
     node_count = await get_node_count(graph_driver, [uuid])
     assert node_count == 1
 
     # Get node by uuid
-    retrieved = await EntityNode.get_by_uuid(graph_driver, sample_entity_node.uuid)
+    retrieved = await graph_driver.entity_node_ops.get_by_uuid(
+        graph_driver, sample_entity_node.uuid
+    )
     await assert_entity_node_equals(graph_driver, retrieved, sample_entity_node)
 
     # Get node by uuids
-    retrieved = await EntityNode.get_by_uuids(graph_driver, [sample_entity_node.uuid])
+    retrieved = await graph_driver.entity_node_ops.get_by_uuids(
+        graph_driver, [sample_entity_node.uuid]
+    )
     await assert_entity_node_equals(graph_driver, retrieved[0], sample_entity_node)
 
     # Get node by group ids
-    retrieved = await EntityNode.get_by_group_ids(
+    retrieved = await graph_driver.entity_node_ops.get_by_group_ids(
         graph_driver, [group_id], limit=2, with_embeddings=True
     )
     assert len(retrieved) == 1
     await assert_entity_node_equals(graph_driver, retrieved[0], sample_entity_node)
 
     # Delete node by uuid
-    await sample_entity_node.delete(graph_driver)
+    await graph_driver.entity_node_ops.delete(graph_driver, sample_entity_node)
     node_count = await get_node_count(graph_driver, [uuid])
     assert node_count == 0
 
     # Delete node by uuids
-    await sample_entity_node.save(graph_driver)
+    await graph_driver.entity_node_ops.save(graph_driver, sample_entity_node)
     node_count = await get_node_count(graph_driver, [uuid])
     assert node_count == 1
-    await sample_entity_node.delete_by_uuids(graph_driver, [uuid])
+    await graph_driver.entity_node_ops.delete_by_uuids(graph_driver, [uuid])
     node_count = await get_node_count(graph_driver, [uuid])
     assert node_count == 0
 
     # Delete node by group id
-    await sample_entity_node.save(graph_driver)
+    await graph_driver.entity_node_ops.save(graph_driver, sample_entity_node)
     node_count = await get_node_count(graph_driver, [uuid])
     assert node_count == 1
-    await sample_entity_node.delete_by_group_id(graph_driver, group_id)
+    await graph_driver.entity_node_ops.delete_by_group_id(graph_driver, group_id)
     node_count = await get_node_count(graph_driver, [uuid])
     assert node_count == 0
 
@@ -140,41 +144,47 @@ async def test_community_node(sample_community_node, graph_driver):
     # Create node
     node_count = await get_node_count(graph_driver, [uuid])
     assert node_count == 0
-    await sample_community_node.save(graph_driver)
+    await graph_driver.community_node_ops.save(graph_driver, sample_community_node)
     node_count = await get_node_count(graph_driver, [uuid])
     assert node_count == 1
 
     # Get node by uuid
-    retrieved = await CommunityNode.get_by_uuid(graph_driver, sample_community_node.uuid)
+    retrieved = await graph_driver.community_node_ops.get_by_uuid(
+        graph_driver, sample_community_node.uuid
+    )
     await assert_community_node_equals(graph_driver, retrieved, sample_community_node)
 
     # Get node by uuids
-    retrieved = await CommunityNode.get_by_uuids(graph_driver, [sample_community_node.uuid])
+    retrieved = await graph_driver.community_node_ops.get_by_uuids(
+        graph_driver, [sample_community_node.uuid]
+    )
     await assert_community_node_equals(graph_driver, retrieved[0], sample_community_node)
 
     # Get node by group ids
-    retrieved = await CommunityNode.get_by_group_ids(graph_driver, [group_id], limit=2)
+    retrieved = await graph_driver.community_node_ops.get_by_group_ids(
+        graph_driver, [group_id], limit=2
+    )
     assert len(retrieved) == 1
     await assert_community_node_equals(graph_driver, retrieved[0], sample_community_node)
 
     # Delete node by uuid
-    await sample_community_node.delete(graph_driver)
+    await graph_driver.community_node_ops.delete(graph_driver, sample_community_node)
     node_count = await get_node_count(graph_driver, [uuid])
     assert node_count == 0
 
     # Delete node by uuids
-    await sample_community_node.save(graph_driver)
+    await graph_driver.community_node_ops.save(graph_driver, sample_community_node)
     node_count = await get_node_count(graph_driver, [uuid])
     assert node_count == 1
-    await sample_community_node.delete_by_uuids(graph_driver, [uuid])
+    await graph_driver.community_node_ops.delete_by_uuids(graph_driver, [uuid])
     node_count = await get_node_count(graph_driver, [uuid])
     assert node_count == 0
 
     # Delete node by group id
-    await sample_community_node.save(graph_driver)
+    await graph_driver.community_node_ops.save(graph_driver, sample_community_node)
     node_count = await get_node_count(graph_driver, [uuid])
     assert node_count == 1
-    await sample_community_node.delete_by_group_id(graph_driver, group_id)
+    await graph_driver.community_node_ops.delete_by_group_id(graph_driver, group_id)
     node_count = await get_node_count(graph_driver, [uuid])
     assert node_count == 0
 
@@ -188,41 +198,47 @@ async def test_episodic_node(sample_episodic_node, graph_driver):
     # Create node
     node_count = await get_node_count(graph_driver, [uuid])
     assert node_count == 0
-    await sample_episodic_node.save(graph_driver)
+    await graph_driver.episode_node_ops.save(graph_driver, sample_episodic_node)
     node_count = await get_node_count(graph_driver, [uuid])
     assert node_count == 1
 
     # Get node by uuid
-    retrieved = await EpisodicNode.get_by_uuid(graph_driver, sample_episodic_node.uuid)
+    retrieved = await graph_driver.episode_node_ops.get_by_uuid(
+        graph_driver, sample_episodic_node.uuid
+    )
     await assert_episodic_node_equals(retrieved, sample_episodic_node)
 
     # Get node by uuids
-    retrieved = await EpisodicNode.get_by_uuids(graph_driver, [sample_episodic_node.uuid])
+    retrieved = await graph_driver.episode_node_ops.get_by_uuids(
+        graph_driver, [sample_episodic_node.uuid]
+    )
     await assert_episodic_node_equals(retrieved[0], sample_episodic_node)
 
     # Get node by group ids
-    retrieved = await EpisodicNode.get_by_group_ids(graph_driver, [group_id], limit=2)
+    retrieved = await graph_driver.episode_node_ops.get_by_group_ids(
+        graph_driver, [group_id], limit=2
+    )
     assert len(retrieved) == 1
     await assert_episodic_node_equals(retrieved[0], sample_episodic_node)
 
     # Delete node by uuid
-    await sample_episodic_node.delete(graph_driver)
+    await graph_driver.episode_node_ops.delete(graph_driver, sample_episodic_node)
     node_count = await get_node_count(graph_driver, [uuid])
     assert node_count == 0
 
     # Delete node by uuids
-    await sample_episodic_node.save(graph_driver)
+    await graph_driver.episode_node_ops.save(graph_driver, sample_episodic_node)
     node_count = await get_node_count(graph_driver, [uuid])
     assert node_count == 1
-    await sample_episodic_node.delete_by_uuids(graph_driver, [uuid])
+    await graph_driver.episode_node_ops.delete_by_uuids(graph_driver, [uuid])
     node_count = await get_node_count(graph_driver, [uuid])
     assert node_count == 0
 
     # Delete node by group id
-    await sample_episodic_node.save(graph_driver)
+    await graph_driver.episode_node_ops.save(graph_driver, sample_episodic_node)
     node_count = await get_node_count(graph_driver, [uuid])
     assert node_count == 1
-    await sample_episodic_node.delete_by_group_id(graph_driver, group_id)
+    await graph_driver.episode_node_ops.delete_by_group_id(graph_driver, group_id)
     node_count = await get_node_count(graph_driver, [uuid])
     assert node_count == 0
 

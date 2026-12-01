@@ -17,8 +17,47 @@ limitations under the License.
 from abc import ABC, abstractmethod
 from datetime import datetime
 
+from graphiti_core.driver.driver import GraphDriver
 from graphiti_core.driver.query_executor import QueryExecutor, Transaction
+from graphiti_core.errors import NodeNotFoundError
 from graphiti_core.nodes import EpisodicNode
+
+
+async def get_episode_by_uuid(
+    driver: GraphDriver,
+    uuid: str,
+    group_id: str | None = None,
+) -> EpisodicNode:
+    operations = driver.episode_node_ops
+    if operations is None:
+        raise NotImplementedError(f'{type(driver).__name__} does not implement episode_node_ops')
+
+    episode = await operations.get_by_uuid(driver, uuid, group_id)
+    if group_id is not None and episode.group_id != group_id:
+        raise NodeNotFoundError(uuid)
+    return episode
+
+
+async def get_episodes_by_uuids(
+    driver: GraphDriver,
+    uuids: list[str],
+    group_id: str | None = None,
+    *,
+    require_all: bool = False,
+) -> list[EpisodicNode]:
+    operations = driver.episode_node_ops
+    if operations is None:
+        raise NotImplementedError(f'{type(driver).__name__} does not implement episode_node_ops')
+
+    episodes = await operations.get_by_uuids(driver, uuids, group_id)
+    if group_id is not None:
+        episodes = [episode for episode in episodes if episode.group_id == group_id]
+    if require_all:
+        found_uuids = {episode.uuid for episode in episodes}
+        for uuid in uuids:
+            if uuid not in found_uuids:
+                raise NodeNotFoundError(uuid)
+    return episodes
 
 
 class EpisodeNodeOperations(ABC):
@@ -70,6 +109,7 @@ class EpisodeNodeOperations(ABC):
         self,
         executor: QueryExecutor,
         uuid: str,
+        group_id: str | None = None,
     ) -> EpisodicNode: ...
 
     @abstractmethod
@@ -77,6 +117,7 @@ class EpisodeNodeOperations(ABC):
         self,
         executor: QueryExecutor,
         uuids: list[str],
+        group_id: str | None = None,
     ) -> list[EpisodicNode]: ...
 
     @abstractmethod

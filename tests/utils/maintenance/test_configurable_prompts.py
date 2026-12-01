@@ -244,7 +244,6 @@ async def test_resolve_extracted_edges_forwards_clients_only_for_prompt_routing(
     resolver = AsyncMock(return_value=(edge, [], []))
 
     monkeypatch.setattr(edge_ops, 'create_entity_edge_embeddings', AsyncMock(return_value=None))
-    monkeypatch.setattr(EntityEdge, 'get_between_nodes', AsyncMock(return_value=[]))
     monkeypatch.setattr(edge_ops, 'search', AsyncMock(return_value=SearchResults()))
     monkeypatch.setattr(edge_ops, '_dedupe_extracted_edge', resolver)
 
@@ -445,7 +444,6 @@ async def test_update_community_uses_configured_prompt_library(monkeypatch):
     community.summary = 'old'
     community.name = 'old'
     community.generate_name_embedding = AsyncMock()
-    community.save = AsyncMock()
 
     monkeypatch.setattr(
         community_ops,
@@ -460,6 +458,8 @@ async def test_update_community_uses_configured_prompt_library(monkeypatch):
 
     clients = _make_clients(lib)
     clients.llm_client.generate_response = AsyncMock(return_value={'summary': 'new'})
+    clients.driver.community_node_ops.save = AsyncMock()
+    clients.driver.community_edge_ops.save = AsyncMock()
     entity = EntityNode(name='Alice', group_id='group', labels=['Entity'], summary='entity')
     await community_ops.update_community(
         clients.driver,
@@ -470,6 +470,7 @@ async def test_update_community_uses_configured_prompt_library(monkeypatch):
     )
     args, kwargs = clients.llm_client.generate_response.await_args
     assert args[0][0].content.startswith(marker)
+    clients.driver.community_node_ops.save.assert_awaited_once_with(clients.driver, community)
 
 
 @pytest.mark.asyncio

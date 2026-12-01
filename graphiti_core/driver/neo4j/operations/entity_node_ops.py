@@ -164,7 +164,9 @@ class Neo4jEntityNodeOperations(EntityNodeOperations):
         self,
         executor: QueryExecutor,
         uuids: list[str],
+        group_id: str | None = None,
     ) -> list[EntityNode]:
+        _ = group_id
         query = """
             MATCH (n:Entity)
             WHERE n.uuid IN $uuids
@@ -179,9 +181,17 @@ class Neo4jEntityNodeOperations(EntityNodeOperations):
         group_ids: list[str],
         limit: int | None = None,
         uuid_cursor: str | None = None,
+        with_embeddings: bool = False,
     ) -> list[EntityNode]:
         cursor_clause = 'AND n.uuid < $uuid' if uuid_cursor else ''
         limit_clause = 'LIMIT $limit' if limit is not None else ''
+        with_embeddings_clause = (
+            """,
+            n.name_embedding AS name_embedding
+            """
+            if with_embeddings
+            else ''
+        )
         query = (
             """
             MATCH (n:Entity)
@@ -192,6 +202,7 @@ class Neo4jEntityNodeOperations(EntityNodeOperations):
             RETURN
             """
             + get_entity_node_return_query(GraphProvider.NEO4J)
+            + with_embeddings_clause
             + """
             ORDER BY n.uuid DESC
             """

@@ -23,12 +23,14 @@ from graphiti_core.driver.operations.next_episode_edge_ops import NextEpisodeEdg
 from graphiti_core.driver.query_executor import Transaction
 from graphiti_core.edges import (
     CommunityEdge,
+    Edge,
     EntityEdge,
     EpisodicEdge,
     HasEpisodeEdge,
     NextEpisodeEdge,
 )
 from graphiti_core.embedder import EmbedderClient
+from graphiti_core.errors import EdgeNotFoundError
 
 
 class EntityEdgeNamespace:
@@ -75,19 +77,30 @@ class EntityEdgeNamespace:
     ) -> None:
         await self._ops.delete_by_uuids(self._driver, uuids, tx=tx)
 
-    async def get_by_uuid(self, uuid: str) -> EntityEdge:
-        return await self._ops.get_by_uuid(self._driver, uuid)
+    async def get_by_uuid(
+        self,
+        uuid: str,
+        group_id: str | None = None,
+    ) -> EntityEdge:
+        return await self._ops.get_by_uuid(self._driver, uuid, group_id)
 
-    async def get_by_uuids(self, uuids: list[str]) -> list[EntityEdge]:
-        return await self._ops.get_by_uuids(self._driver, uuids)
+    async def get_by_uuids(
+        self,
+        uuids: list[str],
+        group_id: str | None = None,
+    ) -> list[EntityEdge]:
+        return await self._ops.get_by_uuids(self._driver, uuids, group_id)
 
     async def get_by_group_ids(
         self,
         group_ids: list[str],
         limit: int | None = None,
         uuid_cursor: str | None = None,
+        with_embeddings: bool = False,
     ) -> list[EntityEdge]:
-        return await self._ops.get_by_group_ids(self._driver, group_ids, limit, uuid_cursor)
+        return await self._ops.get_by_group_ids(
+            self._driver, group_ids, limit, uuid_cursor, with_embeddings
+        )
 
     async def get_between_nodes(
         self,
@@ -100,6 +113,9 @@ class EntityEdgeNamespace:
         return await self._ops.get_by_node_uuid(self._driver, node_uuid)
 
     async def load_embeddings(self, edge: EntityEdge) -> None:
+        await self._ops.load_embeddings(self._driver, edge)
+
+    async def load_fact_embedding(self, edge: EntityEdge) -> None:
         await self._ops.load_embeddings(self._driver, edge)
 
     async def load_embeddings_bulk(
@@ -348,6 +364,62 @@ class EdgeNamespace:
         next_episode_edge_ops = driver.next_episode_edge_ops
         if next_episode_edge_ops is not None:
             self.next_episode = NextEpisodeEdgeNamespace(driver, next_episode_edge_ops)
+
+    async def save(self, edge: Edge, tx: Transaction | None = None) -> Edge:
+        if isinstance(edge, EntityEdge):
+            return await self.entity.save(edge, tx=tx)
+        if isinstance(edge, EpisodicEdge):
+            return await self.episodic.save(edge, tx=tx)
+        if isinstance(edge, CommunityEdge):
+            return await self.community.save(edge, tx=tx)
+        if isinstance(edge, HasEpisodeEdge):
+            return await self.has_episode.save(edge, tx=tx)
+        if isinstance(edge, NextEpisodeEdge):
+            return await self.next_episode.save(edge, tx=tx)
+        raise NotImplementedError(f'No edge namespace supports {type(edge).__name__}')
+
+    async def delete(self, edge: Edge, tx: Transaction | None = None) -> None:
+        if isinstance(edge, HasEpisodeEdge):
+            await self.has_episode.delete(edge, tx=tx)
+        elif isinstance(edge, NextEpisodeEdge):
+            await self.next_episode.delete(edge, tx=tx)
+        else:
+            await self.delete_by_uuids([edge.uuid])
+
+    async def get_by_uuid(self, uuid: str) -> Edge:
+        namespaces = (
+            self.entity,
+            self.episodic,
+            self.community,
+            self.has_episode,
+            self.next_episode,
+        )
+        for namespace in namespaces:
+            try:
+                return await namespace.get_by_uuid(uuid)
+            except EdgeNotFoundError:
+                continue
+        raise EdgeNotFoundError(uuid)
+
+    async def get_by_uuids(self, uuids: list[str]) -> list[Edge]:
+        edges: list[Edge] = []
+        for namespace in (
+            self.entity,
+            self.episodic,
+            self.community,
+            self.has_episode,
+            self.next_episode,
+        ):
+            try:
+                edges.extend(await namespace.get_by_uuids(uuids))
+            except EdgeNotFoundError:
+                continue
+        return edges
+
+    async def delete_by_uuids(self, uuids: list[str]) -> None:
+        await self.entity.delete_by_uuids(uuids)
+        await self.episodic.delete_by_uuids(uuids)
+        await self.community.delete_by_uuids(uuids)
 
     def __getattr__(self, name: str) -> object:
         if name in ('entity', 'episodic', 'community', 'has_episode', 'next_episode'):
