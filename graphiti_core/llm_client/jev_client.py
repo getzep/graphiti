@@ -24,7 +24,7 @@ from pydantic import BaseModel
 from graphiti_core.prompts.models import Message
 
 from .config import DEFAULT_MAX_TOKENS, LLMConfig, ModelSize
-from .decision_prompts import jev_prompt_overrides
+from .decision_prompts import jev_prompt_overrides as jev_prompt_overrides
 from .decisions_client_base import DecisionsClientBase
 from .errors import RateLimitError
 
