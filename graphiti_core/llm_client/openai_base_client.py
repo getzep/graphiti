@@ -118,8 +118,8 @@ class BaseOpenAIClient(LLMClient):
 
     @staticmethod
     def _is_reasoning_model(model: str) -> bool:
-        """Return True for o1/o3 models and GPT models with major version 5 or later."""
-        if model.startswith(('o1', 'o3')):
+        """Return True for o3 models and GPT models with major version 5 or later."""
+        if model.startswith('o3'):
             return True
         version = re.match(r'gpt-(\d+)', model)
         return version is not None and int(version.group(1)) >= 5

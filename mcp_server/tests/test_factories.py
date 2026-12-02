@@ -153,7 +153,7 @@ class TestReasoningEffortForModel:
             ('gpt-5-mini', 'minimal'),
             ('gpt-5-nano', 'minimal'),
             ('gpt-5-2025-08-07', 'minimal'),
-            ('o1', 'minimal'),
+            ('o1', None),
             ('o3', 'minimal'),
             ('o3-mini', 'minimal'),
             ('gpt-4.1', None),

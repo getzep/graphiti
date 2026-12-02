@@ -71,7 +71,7 @@ class OpenAIClient(BaseOpenAIClient):
         verbosity: str | None = None,
     ):
         """Create a structured completion using OpenAI's beta parse API."""
-        # Reasoning models (GPT-5+ and o1/o3) don't support temperature.
+        # Reasoning models (GPT-5+ and o3) don't support temperature.
         is_reasoning_model = self._is_reasoning_model(model)
 
         request_kwargs = {
@@ -115,7 +115,7 @@ class OpenAIClient(BaseOpenAIClient):
         verbosity: str | None = None,
     ):
         """Create a regular completion with JSON format."""
-        # Reasoning models (GPT-5+ and o1/o3) reject temperature.
+        # Reasoning models (GPT-5+ and o3) reject temperature.
         is_reasoning_model = self._is_reasoning_model(model)
 
         request_kwargs: dict[str, typing.Any] = {

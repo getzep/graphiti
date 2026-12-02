@@ -105,7 +105,7 @@ async def test_reasoning_fields_forwarded_for_supported_models():
     )
 
     await client._create_structured_completion(
-        model='o1-custom',
+        model='o3-custom',
         messages=[],
         temperature=0.7,
         max_tokens=128,
@@ -120,7 +120,7 @@ async def test_reasoning_fields_forwarded_for_supported_models():
     assert call_args['text'] == {'verbosity': 'high'}
 
     await client._create_completion(
-        model='o1-custom',
+        model='o3-custom',
         messages=[],
         temperature=0.7,
         max_tokens=128,

@@ -67,10 +67,10 @@ class LLMRuntime:
             PromptRoutes,
         )
 
-        OpenAIModels = Literal['gpt-5.1', 'gpt-5-nano']
+        OpenAIModels = Literal['gpt-6-luna']
         openai = LLMTransport[OpenAIModels](
             OpenAIClient(),
-            models=['gpt-5.1', 'gpt-5-nano'],
+            models=['gpt-6-luna'],
         )
         AnthropicModels = Literal['claude-sonnet-5', 'claude-haiku-5-5']
         anthropic = LLMTransport[AnthropicModels](
@@ -79,13 +79,13 @@ class LLMRuntime:
         )
 
         runtime = LLMRuntime(
-            model=openai.model('gpt-5.1'),
+            model=openai.model('gpt-6-luna'),
             routes=PromptRoutes(
                 extract_nodes=PromptRoutes.ExtractNodes(
-                    extract_attributes=openai.model('gpt-5-nano'),
+                    extract_attributes=anthropic.model('claude-haiku-5-5'),
                 ),
                 dedupe_edges=PromptRoutes.DedupeEdges(
-                    resolve_edge=anthropic.model('claude-haiku-5-5'),
+                    resolve_edge=anthropic.model('claude-sonnet-5'),
                 ),
             ),
         )

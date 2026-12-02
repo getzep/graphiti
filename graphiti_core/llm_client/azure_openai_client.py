@@ -63,13 +63,13 @@ class AzureOpenAILLMClient(BaseOpenAIClient):
     ):
         """Create a structured completion using Azure OpenAI.
 
-        For reasoning models (GPT-5, o1, o3): uses responses.parse API
+        For reasoning models (GPT-5 and o3): uses responses.parse API
         For regular models (GPT-4o, etc): uses chat.completions with response_format
         """
         supports_reasoning = self._is_reasoning_model(model)
 
         if supports_reasoning:
-            # Use responses.parse for reasoning models (o1, o3, gpt-5)
+            # Use responses.parse for reasoning models (o3, gpt-5)
             request_kwargs = {
                 'model': model,
                 'input': messages,

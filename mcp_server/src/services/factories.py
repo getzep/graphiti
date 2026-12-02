@@ -120,12 +120,11 @@ def is_non_openai_provider(base_url: str | None) -> bool:
 
 
 def reasoning_effort_for_model(model: str) -> str | None:
-    """Reasoning effort for reasoning models, or None for non-reasoning models.
+    """Select the reasoning effort for an OpenAI-compatible model.
 
-    GPT 5.1+ and later major versions use 'none'. Other GPT-5 versions and
-    o-series models use 'minimal'.
+    GPT-5.1 and later versions use 'none'. Earlier GPT-5 versions and o3 models use 'minimal'.
     """
-    if model.startswith(('o1', 'o3')):
+    if model.startswith('o3'):
         return 'minimal'
     version = re.match(r'gpt-(\d+)(?:\.(\d+))?', model)
     if version is None or int(version.group(1)) < 5:
