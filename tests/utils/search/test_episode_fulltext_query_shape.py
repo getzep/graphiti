@@ -1,3 +1,17 @@
+# Copyright 2026, Zep Software, Inc.
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
 """Query-shape regression tests for episode_fulltext_search (no live database).
 
 Covers #1819 on the generic path in ``graphiti_core/search/search_utils.py``,
@@ -65,6 +79,15 @@ class RecordingDriver:
     ):
         return _build_falkor_fulltext_query(query, group_ids, max_query_length)
 
+    def run_aoss_query(self, index: str, query: str, limit: int = 10):
+        """Pretend OpenSearch matched one episode so the Neptune path emits Cypher."""
+        return {
+            'hits': {
+                'total': {'value': 1},
+                'hits': [{'_source': {'uuid': 'ep-1'}, '_score': 1.0}],
+            }
+        }
+
 
 @pytest.mark.asyncio
 async def test_episode_fulltext_search_consumes_yielded_node_directly():
@@ -116,6 +139,24 @@ async def test_episode_fulltext_search_falkordb_targets_episodic_index():
     assert 'MATCH (e:Episodic)' not in driver.cypher_query
     assert 'episode.uuid' not in driver.cypher_query
     assert 'WHERE e.group_id IN $group_ids' in driver.cypher_query
+
+
+@pytest.mark.asyncio
+async def test_episode_fulltext_search_neptune_keeps_a_single_where():
+    """The Neptune path already filters on ``e.uuid=i.id``; group filters must not add a WHERE."""
+    driver = RecordingDriver(GraphProvider.NEPTUNE)
+
+    await episode_fulltext_search(
+        driver,  # type: ignore[arg-type]
+        'alpha beta',
+        SearchFilters(),
+        group_ids=['g1'],
+    )
+
+    assert driver.cypher_query.count('WHERE') == 1
+    assert 'WHERE e.uuid=i.id' in driver.cypher_query
+    assert 'AND e.group_id IN $group_ids' in driver.cypher_query
+    assert driver.params['group_ids'] == ['g1']
 
 
 @pytest.mark.asyncio
