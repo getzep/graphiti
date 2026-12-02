@@ -88,7 +88,7 @@ async def test_add_triplet_merges_attributes(
         attributes={'age': 30, 'city': 'New York'},
     )
     await existing_source.generate_name_embedding(mock_embedder)
-    await existing_source.save(graph_driver)
+    await graph_driver.entity_node_ops.save(graph_driver, existing_source)
 
     # Create a user-provided node with additional attributes
     user_source = EntityNode(
@@ -133,7 +133,9 @@ async def test_add_triplet_merges_attributes(
 
         # Verify attributes were merged (not replaced)
         # The resolved node should have both existing and new attributes
-        retrieved_source = await EntityNode.get_by_uuid(graph_driver, existing_source.uuid)
+        retrieved_source = await graph_driver.entity_node_ops.get_by_uuid(
+            graph_driver, existing_source.uuid
+        )
         assert 'age' in retrieved_source.attributes
         assert retrieved_source.attributes['age'] == 31  # Updated value
         assert retrieved_source.attributes['city'] == 'New York'  # Preserved
@@ -167,7 +169,7 @@ async def test_add_triplet_updates_summary(
         attributes={},
     )
     await existing_target.generate_name_embedding(mock_embedder)
-    await existing_target.save(graph_driver)
+    await graph_driver.entity_node_ops.save(graph_driver, existing_target)
 
     # Create user-provided nodes
     user_source = EntityNode(
@@ -208,7 +210,9 @@ async def test_add_triplet_updates_summary(
         await graphiti.add_triplet(user_source, edge, user_target)
 
         # Verify summary was updated
-        retrieved_target = await EntityNode.get_by_uuid(graph_driver, existing_target.uuid)
+        retrieved_target = await graph_driver.entity_node_ops.get_by_uuid(
+            graph_driver, existing_target.uuid
+        )
         assert retrieved_target.summary == 'New summary for Bob'
 
 
@@ -238,7 +242,7 @@ async def test_add_triplet_updates_labels(
         attributes={},
     )
     await existing_source.generate_name_embedding(mock_embedder)
-    await existing_source.save(graph_driver)
+    await graph_driver.entity_node_ops.save(graph_driver, existing_source)
 
     # Create user-provided node with different labels
     user_source = EntityNode(
@@ -279,7 +283,9 @@ async def test_add_triplet_updates_labels(
         await graphiti.add_triplet(user_source, edge, user_target)
 
         # Verify labels were updated
-        retrieved_source = await EntityNode.get_by_uuid(graph_driver, existing_source.uuid)
+        retrieved_source = await graph_driver.entity_node_ops.get_by_uuid(
+            graph_driver, existing_source.uuid
+        )
         # Labels should be set to user-provided labels (not merged)
         assert set(retrieved_source.labels) == {'Person', 'Employee', 'Manager'}
 
@@ -380,7 +386,7 @@ async def test_add_triplet_preserves_existing_attributes(
         },
     )
     await existing_source.generate_name_embedding(mock_embedder)
-    await existing_source.save(graph_driver)
+    await graph_driver.entity_node_ops.save(graph_driver, existing_source)
 
     # Create user-provided node with only some attributes
     user_source = EntityNode(
@@ -421,7 +427,9 @@ async def test_add_triplet_preserves_existing_attributes(
         await graphiti.add_triplet(user_source, edge, user_target)
 
         # Verify all attributes are preserved/updated correctly
-        retrieved_source = await EntityNode.get_by_uuid(graph_driver, existing_source.uuid)
+        retrieved_source = await graph_driver.entity_node_ops.get_by_uuid(
+            graph_driver, existing_source.uuid
+        )
         assert retrieved_source.attributes['age'] == 31  # Updated
         assert retrieved_source.attributes['city'] == 'Boston'  # Updated
         assert retrieved_source.attributes['country'] == 'USA'  # Preserved
@@ -455,7 +463,7 @@ async def test_add_triplet_empty_attributes_preserved(
         attributes={'age': 30, 'city': 'New York'},
     )
     await existing_source.generate_name_embedding(mock_embedder)
-    await existing_source.save(graph_driver)
+    await graph_driver.entity_node_ops.save(graph_driver, existing_source)
 
     # Create user-provided node with empty attributes
     user_source = EntityNode(
@@ -496,7 +504,9 @@ async def test_add_triplet_empty_attributes_preserved(
         await graphiti.add_triplet(user_source, edge, user_target)
 
         # Verify existing attributes are preserved when user provides empty dict
-        retrieved_source = await EntityNode.get_by_uuid(graph_driver, existing_source.uuid)
+        retrieved_source = await graph_driver.entity_node_ops.get_by_uuid(
+            graph_driver, existing_source.uuid
+        )
         # Empty attributes dict should not clear existing attributes
         assert 'age' in retrieved_source.attributes
         assert 'city' in retrieved_source.attributes
@@ -585,7 +595,7 @@ async def test_add_triplet_invalid_target_uuid(
         attributes={'age': 30},
     )
     await existing_source.generate_name_embedding(mock_embedder)
-    await existing_source.save(graph_driver)
+    await graph_driver.entity_node_ops.save(graph_driver, existing_source)
 
     # Create a target node with a UUID that doesn't exist in the database
     invalid_uuid = str(uuid4())
@@ -705,7 +715,7 @@ async def test_add_triplet_edge_uuid_with_different_nodes_creates_new_edge(
         attributes={},
     )
     await alice.generate_name_embedding(mock_embedder)
-    await alice.save(graph_driver)
+    await graph_driver.entity_node_ops.save(graph_driver, alice)
 
     bob = EntityNode(
         name='Bob',
@@ -716,7 +726,7 @@ async def test_add_triplet_edge_uuid_with_different_nodes_creates_new_edge(
         attributes={},
     )
     await bob.generate_name_embedding(mock_embedder)
-    await bob.save(graph_driver)
+    await graph_driver.entity_node_ops.save(graph_driver, bob)
 
     # Create a third node: Charlie
     charlie = EntityNode(
@@ -728,7 +738,7 @@ async def test_add_triplet_edge_uuid_with_different_nodes_creates_new_edge(
         attributes={},
     )
     await charlie.generate_name_embedding(mock_embedder)
-    await charlie.save(graph_driver)
+    await graph_driver.entity_node_ops.save(graph_driver, charlie)
 
     # Create an existing edge between Alice and Bob
     existing_edge = EntityEdge(
@@ -740,7 +750,7 @@ async def test_add_triplet_edge_uuid_with_different_nodes_creates_new_edge(
         created_at=now,
     )
     await existing_edge.generate_embedding(mock_embedder)
-    await existing_edge.save(graph_driver)
+    await graph_driver.entity_edge_ops.save(graph_driver, existing_edge)
 
     # Now try to add a triplet using the existing edge UUID but with different nodes (Alice -> Charlie)
     new_edge_with_same_uuid = EntityEdge(
@@ -764,7 +774,9 @@ async def test_add_triplet_edge_uuid_with_different_nodes_creates_new_edge(
         result = await graphiti.add_triplet(alice, new_edge_with_same_uuid, charlie)
 
         # The original edge (Alice -> Bob) should still exist
-        original_edge = await EntityEdge.get_by_uuid(graph_driver, existing_edge.uuid)
+        original_edge = await graph_driver.entity_edge_ops.get_by_uuid(
+            graph_driver, existing_edge.uuid
+        )
         assert original_edge.source_node_uuid == alice.uuid
         assert original_edge.target_node_uuid == bob.uuid
         assert original_edge.fact == 'Alice knows Bob'
@@ -802,7 +814,7 @@ async def test_add_triplet_edge_uuid_with_same_nodes_updates_edge(
         attributes={},
     )
     await alice.generate_name_embedding(mock_embedder)
-    await alice.save(graph_driver)
+    await graph_driver.entity_node_ops.save(graph_driver, alice)
 
     bob = EntityNode(
         name='Bob',
@@ -813,7 +825,7 @@ async def test_add_triplet_edge_uuid_with_same_nodes_updates_edge(
         attributes={},
     )
     await bob.generate_name_embedding(mock_embedder)
-    await bob.save(graph_driver)
+    await graph_driver.entity_node_ops.save(graph_driver, bob)
 
     # Create an existing edge between Alice and Bob
     existing_edge = EntityEdge(
@@ -825,7 +837,7 @@ async def test_add_triplet_edge_uuid_with_same_nodes_updates_edge(
         created_at=now,
     )
     await existing_edge.generate_embedding(mock_embedder)
-    await existing_edge.save(graph_driver)
+    await graph_driver.entity_edge_ops.save(graph_driver, existing_edge)
 
     # Now update the edge with the same source/target but different fact
     updated_edge = EntityEdge(
@@ -857,6 +869,7 @@ async def test_add_triplet_passes_caller_episode_to_edge_dedupe(
     mock_llm_client, mock_embedder, mock_cross_encoder_client
 ):
     graph_driver = Mock()
+    graph_driver.graph_operations_interface = None
     graph_driver.__class__ = GraphDriver
     graphiti = Graphiti(
         graph_driver=graph_driver,
@@ -904,12 +917,14 @@ async def test_add_triplet_passes_caller_episode_to_edge_dedupe(
     )
 
     with (
-        patch(
-            'graphiti_core.graphiti.EntityNode.get_by_uuid',
+        patch.object(
+            graph_driver.entity_node_ops,
+            'get_by_uuid',
             new=AsyncMock(side_effect=[source, target]),
         ),
-        patch(
-            'graphiti_core.graphiti.EntityEdge.get_by_uuid',
+        patch.object(
+            graph_driver.entity_edge_ops,
+            'get_by_uuid',
             new=AsyncMock(side_effect=EdgeNotFoundError(edge.uuid)),
         ),
         patch(
@@ -943,6 +958,7 @@ async def test_add_triplet_builds_dedupe_episode_when_caller_omits_it(
     mock_llm_client, mock_embedder, mock_cross_encoder_client
 ):
     graph_driver = Mock()
+    graph_driver.graph_operations_interface = None
     graph_driver.__class__ = GraphDriver
     graphiti = Graphiti(
         graph_driver=graph_driver,
@@ -981,12 +997,14 @@ async def test_add_triplet_builds_dedupe_episode_when_caller_omits_it(
     )
 
     with (
-        patch(
-            'graphiti_core.graphiti.EntityNode.get_by_uuid',
+        patch.object(
+            graph_driver.entity_node_ops,
+            'get_by_uuid',
             new=AsyncMock(side_effect=[source, target]),
         ),
-        patch(
-            'graphiti_core.graphiti.EntityEdge.get_by_uuid',
+        patch.object(
+            graph_driver.entity_edge_ops,
+            'get_by_uuid',
             new=AsyncMock(side_effect=EdgeNotFoundError(edge.uuid)),
         ),
         patch(

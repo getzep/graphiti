@@ -29,6 +29,7 @@ from graphiti_core.driver.driver import (
     GraphProvider,
 )
 from graphiti_core.driver.graph_operations.graph_operations import GraphOperationsInterface
+from graphiti_core.driver.operations.episode_node_ops import serialize_episode_metadata
 from graphiti_core.edges import Edge, EntityEdge, EpisodicEdge, create_entity_edge_embeddings
 from graphiti_core.embedder import EmbedderClient
 from graphiti_core.graphiti_types import GraphitiClients, uses_prompt_routing
@@ -343,6 +344,10 @@ async def add_nodes_and_edges_bulk_tx(
         await driver.graph_operations_interface.edge_save_bulk(None, driver, tx, edges)
 
     else:
+        for episode in episodes:
+            episode['episode_metadata'] = serialize_episode_metadata(
+                episode.get('episode_metadata')
+            )
         await tx.run(get_episode_node_save_bulk_query(driver.provider), episodes=episodes)
         await tx.run(
             get_entity_node_save_bulk_query(driver.provider, nodes),
