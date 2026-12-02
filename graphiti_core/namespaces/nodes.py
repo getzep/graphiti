@@ -36,6 +36,7 @@ from graphiti_core.driver.query_executor import Transaction
 from graphiti_core.embedder import EmbedderClient
 from graphiti_core.errors import NodeNotFoundError
 from graphiti_core.helpers import require_group_id, require_group_ids
+from graphiti_core.namespaces.routing import route_grouped_namespace
 from graphiti_core.nodes import (
     NODE_DEDUP_CANDIDATE_LIMIT,
     CommunityNode,
@@ -46,6 +47,7 @@ from graphiti_core.nodes import (
 )
 
 
+@route_grouped_namespace
 class EntityNodeNamespace:
     """Namespace for entity node operations. Accessed as ``graphiti.nodes.entity``."""
 
@@ -165,6 +167,7 @@ class EntityNodeNamespace:
         await self._ops.load_embeddings_bulk(self._driver, nodes, group_id, batch_size)
 
 
+@route_grouped_namespace
 class EpisodeNodeNamespace:
     """Namespace for episode node operations. Accessed as ``graphiti.nodes.episode``."""
 
@@ -279,6 +282,7 @@ class EpisodeNodeNamespace:
         )
 
 
+@route_grouped_namespace
 class CommunityNodeNamespace:
     """Namespace for community node operations. Accessed as ``graphiti.nodes.community``."""
 
@@ -362,6 +366,7 @@ class CommunityNodeNamespace:
         await self._ops.load_name_embedding(self._driver, node, group_id=group_id)
 
 
+@route_grouped_namespace
 class SagaNodeNamespace:
     """Namespace for saga node operations. Accessed as ``graphiti.nodes.saga``."""
 
@@ -434,6 +439,7 @@ class SagaNodeNamespace:
         )
 
 
+@route_grouped_namespace
 class NodeNamespace:
     """Namespace for all node operations. Accessed as ``graphiti.nodes``.
 
@@ -450,6 +456,7 @@ class NodeNamespace:
     _driver_name: str
 
     def __init__(self, driver: GraphDriver, embedder: EmbedderClient):
+        self._driver = driver
         self._driver_name = type(driver).__name__
 
         entity_node_ops = driver.entity_node_ops

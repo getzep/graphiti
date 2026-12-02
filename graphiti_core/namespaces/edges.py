@@ -39,8 +39,10 @@ from graphiti_core.edges import (
 from graphiti_core.embedder import EmbedderClient
 from graphiti_core.errors import EdgeNotFoundError
 from graphiti_core.helpers import require_group_id, require_group_ids
+from graphiti_core.namespaces.routing import route_grouped_namespace
 
 
+@route_grouped_namespace
 class EntityEdgeNamespace:
     """Namespace for entity edge operations. Accessed as ``graphiti.edges.entity``."""
 
@@ -147,6 +149,7 @@ class EntityEdgeNamespace:
         await self._ops.load_embeddings_bulk(self._driver, edges, group_id, batch_size)
 
 
+@route_grouped_namespace
 class EpisodicEdgeNamespace:
     """Namespace for episodic edge operations. Accessed as ``graphiti.edges.episodic``."""
 
@@ -205,6 +208,7 @@ class EpisodicEdgeNamespace:
         )
 
 
+@route_grouped_namespace
 class CommunityEdgeNamespace:
     """Namespace for community edge operations. Accessed as ``graphiti.edges.community``."""
 
@@ -255,6 +259,7 @@ class CommunityEdgeNamespace:
         )
 
 
+@route_grouped_namespace
 class HasEpisodeEdgeNamespace:
     """Namespace for has_episode edge operations. Accessed as ``graphiti.edges.has_episode``."""
 
@@ -315,6 +320,7 @@ class HasEpisodeEdgeNamespace:
         )
 
 
+@route_grouped_namespace
 class NextEpisodeEdgeNamespace:
     """Namespace for next_episode edge operations. Accessed as ``graphiti.edges.next_episode``."""
 
@@ -375,6 +381,7 @@ class NextEpisodeEdgeNamespace:
         )
 
 
+@route_grouped_namespace
 class EdgeNamespace:
     """Namespace for all edge operations. Accessed as ``graphiti.edges``.
 
@@ -392,6 +399,7 @@ class EdgeNamespace:
     _driver_name: str
 
     def __init__(self, driver: GraphDriver, embedder: EmbedderClient):
+        self._driver = driver
         self._driver_name = type(driver).__name__
 
         entity_edge_ops = driver.entity_edge_ops
