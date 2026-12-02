@@ -28,6 +28,9 @@ import graphiti_core.graphiti as graphiti_module
 from graphiti_core.driver.driver import GraphProvider
 from graphiti_core.driver.neo4j.operations.entity_edge_ops import Neo4jEntityEdgeOperations
 from graphiti_core.driver.neo4j.operations.episode_node_ops import Neo4jEpisodeNodeOperations
+from graphiti_core.driver.relate.graph_operations_interface import (
+    RelateGraphOperationsInterface,
+)
 from graphiti_core.driver.operations.episode_node_ops import (
     get_episode_by_uuid,
     get_episodes_by_uuids,
@@ -485,6 +488,68 @@ async def test_add_triplet_rejects_endpoint_uuid_in_another_group(monkeypatch):
         await graphiti.add_triplet(source_node, edge, target_node)
 
     resolve_nodes.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_relate_node_embedding_load_partitions_candidates_by_group():
+    nodes = [
+        EntityNode(uuid='node-a', name='A', group_id='group-a'),
+        EntityNode(uuid='node-b', name='B', group_id='group-b'),
+    ]
+    calls = []
+
+    async def load_embeddings(driver, group_nodes, group_id, batch_size):
+        calls.append((group_id, group_nodes))
+        for node in group_nodes:
+            node.name_embedding = [1.0]
+
+    driver = SimpleNamespace(
+        entity_node_ops=SimpleNamespace(load_embeddings_bulk=AsyncMock(side_effect=load_embeddings))
+    )
+
+    result = await RelateGraphOperationsInterface().node_load_embeddings_bulk(driver, nodes)
+
+    assert [group_id for group_id, _ in calls] == ['group-a', 'group-b']
+    assert result == {'node-a': [1.0], 'node-b': [1.0]}
+
+
+@pytest.mark.asyncio
+async def test_relate_edge_embedding_load_partitions_candidates_by_group():
+    edges = [
+        EntityEdge(
+            uuid='edge-a',
+            source_node_uuid='source-a',
+            target_node_uuid='target-a',
+            name='RELATED_TO',
+            fact='A relates to B',
+            group_id='group-a',
+            created_at=datetime.now(timezone.utc),
+        ),
+        EntityEdge(
+            uuid='edge-b',
+            source_node_uuid='source-b',
+            target_node_uuid='target-b',
+            name='RELATED_TO',
+            fact='C relates to D',
+            group_id='group-b',
+            created_at=datetime.now(timezone.utc),
+        ),
+    ]
+    calls = []
+
+    async def load_embeddings(driver, group_edges, group_id, batch_size):
+        calls.append((group_id, group_edges))
+        for edge in group_edges:
+            edge.fact_embedding = [1.0]
+
+    driver = SimpleNamespace(
+        entity_edge_ops=SimpleNamespace(load_embeddings_bulk=AsyncMock(side_effect=load_embeddings))
+    )
+
+    result = await RelateGraphOperationsInterface().edge_load_embeddings_bulk(driver, edges)
+
+    assert [group_id for group_id, _ in calls] == ['group-a', 'group-b']
+    assert result == {'edge-a': [1.0], 'edge-b': [1.0]}
 
 
 @pytest.mark.asyncio
