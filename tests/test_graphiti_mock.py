@@ -706,6 +706,95 @@ async def test_remove_episode_rebuilds_summary_from_remaining_episodes(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    'rebuild_response',
+    [
+        pytest.param({'summaries': []}, id='model_skips_entity'),
+        pytest.param(
+            {'summaries': [{'name': 'Alicia', 'summary': 'Not the stored name.'}]},
+            id='model_names_unknown_entity',
+        ),
+    ],
+)
+async def test_remove_episode_keeps_summary_when_rebuild_returns_none(
+    graph_driver,
+    mock_llm_client,
+    mock_embedder,
+    mock_cross_encoder_client,
+    rebuild_response,
+):
+    """A rebuild that produces no summary must not empty the stored summary.
+
+    Regression test for #2260: the rebuild prompt permits the model to skip an
+    entity with no existing summary, and the rebuild clears the summary before
+    calling the model, so a skipped (or unknown-named) entity used to be saved
+    with an empty summary.
+    """
+    mock_llm_client.generate_response = AsyncMock(return_value=rebuild_response)
+    graphiti = Graphiti(
+        graph_driver=graph_driver,
+        llm_client=mock_llm_client,
+        embedder=mock_embedder,
+        cross_encoder=mock_cross_encoder_client,
+    )
+    await graphiti.build_indices_and_constraints()
+
+    now = datetime.now()
+    episode1 = EpisodicNode(
+        name='episode1',
+        group_id=group_id,
+        labels=[],
+        created_at=now - timedelta(days=1),
+        source=EpisodeType.message,
+        source_description='conversation message',
+        content='Alice works on the pilot project.',
+        valid_at=now - timedelta(days=1),
+    )
+    episode2 = EpisodicNode(
+        name='episode2',
+        group_id=group_id,
+        labels=[],
+        created_at=now,
+        source=EpisodeType.message,
+        source_description='conversation message',
+        content='Alice still works on the pilot project.',
+        valid_at=now,
+    )
+    alice = EntityNode(
+        name='Alice',
+        group_id=group_id,
+        labels=['Entity', 'Person'],
+        created_at=now,
+        summary='Alice summary',
+    )
+    await alice.generate_name_embedding(mock_embedder)
+
+    mention_edges = [
+        EpisodicEdge(
+            source_node_uuid=episode.uuid,
+            target_node_uuid=alice.uuid,
+            created_at=now,
+            group_id=group_id,
+        )
+        for episode in [episode1, episode2]
+    ]
+
+    await add_nodes_and_edges_bulk(
+        graph_driver,
+        [episode1, episode2],
+        mention_edges,
+        [alice],
+        [],
+        mock_embedder,
+    )
+
+    await graphiti.remove_episode(episode1.uuid)
+
+    retrieved_alice = await EntityNode.get_by_uuid(graph_driver, alice.uuid)
+    assert retrieved_alice.summary == 'Alice summary'
+
+
+@pytest.mark.asyncio
 async def test_remove_episode_rebuilds_summary_in_batches(
     graph_driver,
     mock_llm_client,

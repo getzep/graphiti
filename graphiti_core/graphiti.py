@@ -2766,6 +2766,19 @@ class Graphiti:
                         skip_fact_appending=True,
                         clients=clients,
                     )
+                if not node.summary.strip() and old_summary:
+                    # The rebuild prompt permits the model to skip an entity with
+                    # no existing summary, and the summary was just cleared, so a
+                    # skipped or unknown-named entity would be saved with an empty
+                    # summary. Treat that like a failed rebuild: keep the old
+                    # summary. See #2260.
+                    node.summary = old_summary
+                    logger.warning(
+                        'Summary rebuild for entity %s after removal of episode %s returned no '
+                        'summary; keeping the previous summary',
+                        node.uuid,
+                        episode.uuid,
+                    )
                 await node.load_name_embedding(driver)
                 await node.save(driver)
             except Exception:
