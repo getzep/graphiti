@@ -99,6 +99,7 @@ class TestGeminiEmbedderInitialization:
         embedder = GeminiEmbedder()
 
         assert embedder.config is not None
+        assert DEFAULT_EMBEDDING_MODEL == 'gemini-embedding-2'
         assert embedder.config.embedding_model == DEFAULT_EMBEDDING_MODEL
 
     @patch('google.genai.Client')

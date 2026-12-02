@@ -79,6 +79,7 @@ class TestGeminiClientInitialization:
         config = LLMConfig(api_key='test_api_key', model=DEFAULT_MODEL)
         client = GeminiClient(config=config)
 
+        assert DEFAULT_MODEL == 'gemini-3.6-flash'
         assert client.model == DEFAULT_MODEL
 
     @patch('google.genai.Client')
@@ -455,12 +456,10 @@ class TestGeminiClientGenerateResponse:
 
         # Test data: (model_name, expected_max_tokens)
         test_cases = [
+            ('gemini-3.6-flash', 65536),
             ('gemini-2.5-flash', 65536),
             ('gemini-2.5-pro', 65536),
             ('gemini-2.5-flash-lite', 64000),
-            ('gemini-2.0-flash', 8192),
-            ('gemini-1.5-pro', 8192),
-            ('gemini-1.5-flash', 8192),
             ('unknown-model', 8192),  # Fallback case
         ]
 
