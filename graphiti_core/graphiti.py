@@ -2348,7 +2348,9 @@ class Graphiti:
         query : str
             The query string.
         group_ids : list[str]
-            The graph partitions to search. This parameter must contain at least one non-empty id.
+            The graph partitions to search. Each group ID must be non-empty, and records saved with
+            an empty group ID before version 1.0 must be moved to a named group before search can
+            find them. On FalkorDB, each group ID selects the graph with that name.
         scope : SearchScope | str | Sequence[SearchScope | str], optional
             The scope or scopes to search. The default scope is ``edges``.
         search_methods : Sequence[SearchMethod | str] | None, optional

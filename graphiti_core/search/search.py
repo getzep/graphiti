@@ -102,6 +102,12 @@ async def search(
     query_vector: list[float] | None = None,
     driver: GraphDriver | None = None,
 ) -> SearchResults:
+    """Search graph data across the requested groups.
+
+    Each group ID must be non-empty, and records saved with an empty group ID before version 1.0
+    must be moved to a named group before search can find them. On FalkorDB, each group ID selects
+    the graph with that name.
+    """
     start = time()
     if not group_ids:
         raise GroupIdValidationError('')
