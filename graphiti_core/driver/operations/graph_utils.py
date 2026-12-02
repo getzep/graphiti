@@ -27,7 +27,7 @@ class Neighbor(BaseModel):
 def label_propagation(projection: dict[str, list[Neighbor]]) -> list[list[str]]:
     community_map = {uuid: i for i, uuid in enumerate(projection.keys())}
 
-    for _ in range(len(projection)):
+    while True:
         no_change = True
         new_community_map: dict[str, int] = {}
 
