@@ -77,6 +77,7 @@ class EntityEdgeNamespace:
         attributes: dict[str, Any] | None = None,
         tx: Transaction | None = None,
     ) -> EntityEdge:
+        """The read runs outside `tx`, and concurrent updates to one record use last-writer-wins."""
         group_id = require_group_id(group_id)
         if fact is None and attributes is None:
             raise ValueError('At least one field must be provided')
@@ -87,10 +88,8 @@ class EntityEdgeNamespace:
             edge.fact = fact
         if attributes is not None:
             edge.attributes = attributes
-        if fact_changed:
+        if fact_changed or edge.fact_embedding is None:
             await edge.generate_embedding(self._embedder)
-        elif edge.fact_embedding is None:
-            await self.load_embeddings(edge, group_id)
         await self._ops.save(self._driver, edge, tx=tx)
         return edge
 

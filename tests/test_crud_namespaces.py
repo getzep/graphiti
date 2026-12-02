@@ -34,6 +34,7 @@ def make_entity_node_namespace(node: EntityNode):
     operations = Mock()
     operations.get_by_uuid = AsyncMock(return_value=node)
     operations.save = AsyncMock()
+    operations.load_embeddings = AsyncMock()
     embedder = Mock()
     embedder.create = AsyncMock(return_value=[0.9])
     return EntityNodeNamespace(driver, operations, embedder), driver, operations, embedder
@@ -52,6 +53,7 @@ def make_entity_edge_namespace(edge: EntityEdge):
     operations = Mock()
     operations.get_by_uuid = AsyncMock(return_value=edge)
     operations.save = AsyncMock()
+    operations.load_embeddings = AsyncMock()
     embedder = Mock()
     embedder.create = AsyncMock(return_value=[0.9])
     return EntityEdgeNamespace(driver, operations, embedder), driver, operations, embedder
@@ -108,13 +110,12 @@ async def test_community_edge_save_bulk_validates_and_passes_tx():
     assert operations.save_bulk.await_count == 1
 
 
-async def test_entity_update_replaces_attributes_and_does_not_regenerate_name_embedding():
+async def test_entity_update_generates_embedding_from_unchanged_name_for_attributes_only():
     node = EntityNode(
         name='before',
         group_id='group',
         summary='old summary',
         attributes={'old': True},
-        name_embedding=[0.1],
     )
     namespace, driver, operations, embedder = make_entity_node_namespace(node)
     tx = Mock()
@@ -131,20 +132,22 @@ async def test_entity_update_replaces_attributes_and_does_not_regenerate_name_em
     assert node.name == 'before'
     assert node.summary == 'new summary'
     assert node.attributes == {'new': True}
-    assert node.name_embedding == [0.1]
-    embedder.create.assert_not_awaited()
+    assert node.name_embedding == [0.9]
+    embedder.create.assert_awaited_once_with(input_data=['before'])
+    operations.load_embeddings.assert_not_awaited()
     operations.save.assert_awaited_once_with(driver, node, tx=tx)
 
 
 async def test_entity_update_regenerates_embedding_when_name_changes():
     node = EntityNode(name='before', group_id='group', name_embedding=[0.1])
-    namespace, _, _, embedder = make_entity_node_namespace(node)
+    namespace, _, operations, embedder = make_entity_node_namespace(node)
 
     await namespace.update(node.uuid, group_id='group', name='after')
 
     assert node.name == 'after'
     assert node.name_embedding == [0.9]
     embedder.create.assert_awaited_once_with(input_data=['after'])
+    operations.load_embeddings.assert_not_awaited()
 
 
 async def test_entity_update_propagates_not_found_and_rejects_empty_updates():
@@ -195,7 +198,7 @@ async def test_episode_update_validates_and_propagates_not_found():
         await namespace.update(node.uuid, group_id='group', metadata={})
 
 
-async def test_entity_edge_update_replaces_attributes_without_embedding_work():
+async def test_entity_edge_update_generates_embedding_from_unchanged_fact_for_attributes_only():
     edge = EntityEdge(
         source_node_uuid='source',
         target_node_uuid='target',
@@ -203,7 +206,6 @@ async def test_entity_edge_update_replaces_attributes_without_embedding_work():
         fact='old fact',
         group_id='group',
         created_at=NOW,
-        fact_embedding=[0.1],
         attributes={'old': True},
     )
     namespace, driver, operations, embedder = make_entity_edge_namespace(edge)
@@ -219,8 +221,9 @@ async def test_entity_edge_update_replaces_attributes_without_embedding_work():
     assert updated is edge
     assert edge.fact == 'old fact'
     assert edge.attributes == {'new': True}
-    assert edge.fact_embedding == [0.1]
-    embedder.create.assert_not_awaited()
+    assert edge.fact_embedding == [0.9]
+    embedder.create.assert_awaited_once_with(input_data=['old fact'])
+    operations.load_embeddings.assert_not_awaited()
     operations.save.assert_awaited_once_with(driver, edge, tx=tx)
 
 
@@ -234,13 +237,14 @@ async def test_entity_edge_update_regenerates_embedding_when_fact_changes():
         created_at=NOW,
         fact_embedding=[0.1],
     )
-    namespace, _, _, embedder = make_entity_edge_namespace(edge)
+    namespace, _, operations, embedder = make_entity_edge_namespace(edge)
 
     await namespace.update(edge.uuid, group_id='group', fact='new fact')
 
     assert edge.fact == 'new fact'
     assert edge.fact_embedding == [0.9]
     embedder.create.assert_awaited_once_with(input_data=['new fact'])
+    operations.load_embeddings.assert_not_awaited()
 
 
 async def test_entity_edge_update_propagates_not_found_and_rejects_empty_updates():

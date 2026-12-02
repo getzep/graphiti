@@ -81,6 +81,7 @@ class EntityNodeNamespace:
         attributes: dict[str, Any] | None = None,
         tx: Transaction | None = None,
     ) -> EntityNode:
+        """The read runs outside `tx`, and concurrent updates to one record use last-writer-wins."""
         group_id = require_group_id(group_id)
         if name is None and summary is None and attributes is None:
             raise ValueError('At least one field must be provided')
@@ -93,10 +94,8 @@ class EntityNodeNamespace:
             node.summary = summary
         if attributes is not None:
             node.attributes = attributes
-        if name_changed:
+        if name_changed or node.name_embedding is None:
             await node.generate_name_embedding(self._embedder)
-        elif node.name_embedding is None:
-            await self.load_name_embedding(node, group_id)
         await self._ops.save(self._driver, node, tx=tx)
         return node
 
@@ -221,6 +220,7 @@ class EpisodeNodeNamespace:
         metadata: dict[str, Any] | None = None,
         tx: Transaction | None = None,
     ) -> EpisodicNode:
+        """The read runs outside `tx`, and concurrent updates to one record use last-writer-wins."""
         group_id = require_group_id(group_id)
         if metadata is None:
             raise ValueError('At least one field must be provided')
