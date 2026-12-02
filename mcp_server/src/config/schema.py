@@ -291,31 +291,31 @@ class GraphitiConfig(BaseSettings):
     def apply_cli_overrides(self, args) -> None:
         """Apply CLI argument overrides to configuration."""
         # Override server settings
-        if hasattr(args, 'transport') and args.transport:
+        if getattr(args, 'transport', None):
             self.server.transport = args.transport
-        if hasattr(args, 'host') and args.host:
+        if getattr(args, 'host', None):
             self.server.host = args.host
-        if hasattr(args, 'port') and args.port is not None:
+        if getattr(args, 'port', None) is not None:
             self.server.port = args.port
 
         # Override LLM settings
-        if hasattr(args, 'llm_provider') and args.llm_provider:
+        if getattr(args, 'llm_provider', None):
             self.llm.provider = args.llm_provider
-        if hasattr(args, 'model') and args.model:
+        if getattr(args, 'model', None):
             self.llm.model = args.model
-        if hasattr(args, 'temperature') and args.temperature is not None:
+        if getattr(args, 'temperature', None) is not None:
             self.llm.temperature = args.temperature
 
         # Override embedder settings
-        if hasattr(args, 'embedder_provider') and args.embedder_provider:
+        if getattr(args, 'embedder_provider', None):
             self.embedder.provider = args.embedder_provider
-        if hasattr(args, 'embedder_model') and args.embedder_model:
+        if getattr(args, 'embedder_model', None):
             self.embedder.model = args.embedder_model
 
         # Override database settings
-        if hasattr(args, 'database_provider') and args.database_provider:
+        if getattr(args, 'database_provider', None):
             self.database.provider = args.database_provider
 
         # Override Graphiti settings
-        if hasattr(args, 'group_id') and args.group_id:
+        if getattr(args, 'group_id', None):
             self.graphiti.group_id = args.group_id
