@@ -56,7 +56,7 @@ from graphiti_core.utils.maintenance.dangling_endpoints import (
     prune_unreferenced_materialized_nodes,
 )
 from graphiti_core.utils.maintenance.dedup_helpers import normalize_string_exact
-from graphiti_core.utils.maintenance.extraction_utils import _build_edge_types_context
+from graphiti_core.utils.maintenance.extraction_utils import build_edge_types_context
 from graphiti_core.utils.maintenance.temporal_edge_utils import (
     apply_extracted_timestamps,
     normalize_future_temporal_bounds,
@@ -171,7 +171,7 @@ async def extract_edges(
     extract_edges_max_tokens = 16384
     llm_client = clients.llm_client
 
-    edge_types_context = _build_edge_types_context(edge_types, edge_type_map)
+    edge_types_context = build_edge_types_context(edge_types, edge_type_map)
     if strict_edge_types and not edge_types_context:
         logger.debug('No edge types available for strict edge extraction')
         return [], []

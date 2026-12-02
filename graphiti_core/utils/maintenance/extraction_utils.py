@@ -19,7 +19,7 @@ from typing import Any, cast
 from pydantic import BaseModel
 
 
-def _build_edge_types_context(
+def build_edge_types_context(
     edge_types: dict[str, type[BaseModel]] | None,
     edge_type_map: dict[tuple[str, str], list[str]] | None,
     *,

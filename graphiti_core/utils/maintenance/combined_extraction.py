@@ -31,7 +31,7 @@ from graphiti_core.prompts.extract_nodes_and_edges import CombinedExtraction, Co
 from graphiti_core.utils.datetime_utils import utc_now
 from graphiti_core.utils.maintenance.dangling_endpoints import materialize_dangling_endpoint_node
 from graphiti_core.utils.maintenance.dedup_helpers import normalize_string_exact
-from graphiti_core.utils.maintenance.extraction_utils import _build_edge_types_context
+from graphiti_core.utils.maintenance.extraction_utils import build_edge_types_context
 from graphiti_core.utils.maintenance.node_operations import (
     _build_entity_types_context,
     _collapse_exact_duplicate_extracted_nodes,
@@ -118,7 +118,7 @@ async def extract_nodes_and_edges(
         logger.debug('No entity types available for combined extraction after exclusions')
         return [], [], {}
 
-    edge_types_context = _build_edge_types_context(
+    edge_types_context = build_edge_types_context(
         edge_types,
         edge_type_map,
         require_edge_type_map=True,

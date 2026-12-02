@@ -20,11 +20,10 @@ import logging
 import time
 from collections.abc import Awaitable, Callable
 from datetime import datetime
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any
 from uuid import NAMESPACE_URL, uuid4, uuid5
 
 from pydantic import BaseModel, Field
-from typing_extensions import TypedDict
 
 from graphiti_core.edges import EntityEdge, EpisodicEdge, HasEpisodeEdge, NextEpisodeEdge
 from graphiti_core.errors import (
@@ -99,33 +98,6 @@ logger = logging.getLogger(__name__)
 
 WaitFn = Callable[[], Awaitable[None]]
 
-CommitReport = TypedDict(
-    'CommitReport',
-    {
-        'turn_wait_ms': float,
-        'duration_ms': float,
-        'delta.unit_count': int,
-        'node.checked': int,
-        'node.collided': int,
-        'node.merged': int,
-        'edge.checked': int,
-        'edge.collided': int,
-        'edge.deduplicated': int,
-        'edge.ended': int,
-        'repair.llm_calls': int,
-        'repair.duration_ms': float,
-        'repair.c3.node_merged': int,
-        'repair.c4a.edge_removed': int,
-        'repair.c5.edge_merged': int,
-        'repair.c6.edge_ended': int,
-        'operation.applied': int,
-        'operation.dropped': int,
-        'apply.attempts': int,
-        'recovered.count': int,
-        'retry': int,
-    },
-)
-
 REPORT_KEYS = (
     'turn_wait_ms',
     'duration_ms',
@@ -151,9 +123,9 @@ REPORT_KEYS = (
 )
 
 
-def new_report() -> CommitReport:
+def new_report() -> dict[str, float]:
     """Return a commit report with each count at zero."""
-    return cast(CommitReport, dict.fromkeys(REPORT_KEYS, 0))
+    return dict.fromkeys(REPORT_KEYS, 0)
 
 
 class AdmittedUnit(BaseModel):
@@ -181,7 +153,7 @@ class CommitResult(BaseModel):
 
     change_set: ChangeSet
     edges: list[EntityEdge] = Field(default_factory=list)
-    report: CommitReport = Field(default_factory=lambda: cast(CommitReport, {}))
+    report: dict[str, float] = Field(default_factory=dict)
 
 
 class UnitLease:
@@ -947,7 +919,7 @@ async def _repair_nodes(
     unit: AdmittedUnit,
     entity_types: dict[str, type[BaseModel]] | None,
     identity_properties: dict[str, list[str]] | None,
-    report: CommitReport,
+    report: dict[str, float],
 ) -> None:
     """Step C3: resolve each created node that has a candidate that the analysis did not see."""
     created = list(final.create_nodes)
@@ -1062,7 +1034,7 @@ async def _repair_nodes(
     report['repair.c3.node_merged'] = len(merged)
 
 
-def _remap_edges(final: ChangeSet, report: CommitReport) -> None:
+def _remap_edges(final: ChangeSet, report: dict[str, float]) -> None:
     """Steps C4 and C4a: apply the UUID map to all edges, then remove exact duplicates."""
     if not final.uuid_map:
         return
@@ -1110,7 +1082,7 @@ async def _repair_edges(
     final: ChangeSet,
     delta: Delta,
     unit: AdmittedUnit,
-    report: CommitReport,
+    report: dict[str, float],
 ) -> None:
     """Steps C5 to C7: find and decide the edge duplicates and the edge contradictions."""
     edges = list(final.create_edges)
@@ -1245,7 +1217,7 @@ async def rebase_change_set(
     reader: GraphReader | None = None,
     entity_types: dict[str, type[BaseModel]] | None = None,
     identity_properties: dict[str, list[str]] | None = None,
-    report: CommitReport | None = None,
+    report: dict[str, float] | None = None,
 ) -> ChangeSet:
     """Repair a change set against the graph and the delta (steps C2a to C7).
 
@@ -1440,7 +1412,7 @@ async def _apply_with_retries(
     final: ChangeSet,
     write_budget: Callable[[], float],
     max_attempts: int,
-    report: CommitReport,
+    report: dict[str, float],
     reader: GraphReader,
     check_turn: Callable[[], Awaitable[None]],
 ) -> list[EntityEdge]:
@@ -1497,7 +1469,7 @@ async def _recover_unit(
     call_started_at: float,
     clock: Callable[[], float],
     turns: dict[int, int],
-    report: CommitReport,
+    report: dict[str, float],
     reader: GraphReader,
 ) -> None:
     """Apply the stored final change set of an earlier unit that stopped, and record its commit.

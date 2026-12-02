@@ -1520,7 +1520,11 @@ class Graphiti:
     def _resolve_request_scope(
         self, group_id: str | None
     ) -> tuple[str, GraphDriver, GraphitiClients]:
-        """Return the effective group and a request-scoped driver and client bundle."""
+        """Return the effective group and a request-scoped driver and client bundle.
+
+        It does not reassign the shared `self.driver`, because a concurrent call for a
+        different `group_id` could then write to the wrong database (issue #1676).
+        """
         if group_id is None:
             # Use the provider's default group id and the preset database name.
             return get_default_group_id(self.driver.provider), self.driver, self.clients
