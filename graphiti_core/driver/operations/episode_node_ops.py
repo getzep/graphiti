@@ -16,7 +16,6 @@ limitations under the License.
 
 from abc import ABC, abstractmethod
 from datetime import datetime
-from typing import Any
 
 from graphiti_core.driver.driver import GraphDriver
 from graphiti_core.driver.query_executor import QueryExecutor, Transaction
