@@ -15,6 +15,7 @@ from graphiti_core.llm_client.openai_generic_client import OpenAIGenericClient
 
 from config.schema import (
     AzureOpenAIProviderConfig,
+    GroqProviderConfig,
     LLMConfig,
     LLMProvidersConfig,
     OpenAIProviderConfig,
@@ -90,6 +91,18 @@ class TestLLMClientFactoryRouting:
     def test_generic_client_uses_configured_structured_output_mode(self):
         config = self._config('http://localhost:11434/v1')
         config.structured_output_mode = 'json_object'
+
+        client = LLMClientFactory.create(config)
+
+        assert isinstance(client, OpenAIGenericClient)
+        assert client.structured_output_mode == 'json_object'
+
+    def test_groq_uses_generic_client_with_json_object(self):
+        config = LLMConfig(
+            provider='groq',
+            model='llama-3.3-70b-versatile',
+            providers=LLMProvidersConfig(groq=GroqProviderConfig(api_key='test-key')),
+        )
 
         client = LLMClientFactory.create(config)
 

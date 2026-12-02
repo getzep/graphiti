@@ -66,14 +66,6 @@ try:
 except ImportError:
     HAS_GEMINI = False
 
-try:
-    from graphiti_core.llm_client.groq_client import GroqClient
-
-    HAS_GROQ = True
-except ImportError:
-    HAS_GROQ = False
-
-
 def _validate_api_key(provider_name: str, api_key: str | None, logger) -> str:
     """Validate API key is present.
 
@@ -283,8 +275,6 @@ class LLMClientFactory:
                 return GeminiClient(config=llm_config)
 
             case 'groq':
-                if not HAS_GROQ:
-                    raise ValueError('Groq client not available in current graphiti-core version')
                 if not config.providers.groq:
                     raise ValueError('Groq provider configuration not found')
 
@@ -300,7 +290,11 @@ class LLMClientFactory:
                     temperature=config.temperature,  # type: ignore[arg-type]
                     max_tokens=config.max_tokens,
                 )
-                return GroqClient(config=llm_config)
+                return OpenAIGenericClient(
+                    config=llm_config,
+                    max_tokens=config.max_tokens,
+                    structured_output_mode='json_object',
+                )
 
             case _:
                 raise ValueError(f'Unsupported LLM provider: {provider}')

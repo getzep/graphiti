@@ -490,8 +490,6 @@ class Graphiti:
             return 'crossencoder'
         elif 'gemini' in class_name:
             return 'gemini'
-        elif 'groq' in class_name:
-            return 'groq'
         # Database providers
         elif 'neo4j' in class_name:
             return 'neo4j'

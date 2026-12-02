@@ -241,20 +241,20 @@ driver = RelateDriver('/path/to/graph.relate')
 graphiti = Graphiti(graph_driver=driver)
 ```
 
-### You can also install optional LLM providers as extras:
+### Optional LLM providers
+
+Use `OpenAIGenericClient` with `base_url="https://api.groq.com/openai/v1"` to use Groq.
+The OpenAI-compatible client does not need a Groq extra.
 
 ```bash
 # Install with Anthropic support
 pip install graphiti-core[anthropic]
 
-# Install with Groq support
-pip install graphiti-core[groq]
-
 # Install with Google Gemini support
 pip install graphiti-core[google-genai]
 
 # Install with multiple providers
-pip install graphiti-core[anthropic,groq,google-genai]
+pip install graphiti-core[anthropic,google-genai]
 
 # Install with FalkorDB and LLM providers
 pip install graphiti-core[falkordb,anthropic,google-genai]
@@ -278,8 +278,8 @@ If your LLM provider allows higher throughput, set a higher `max_coroutines` val
 > [!IMPORTANT]
 > Graphiti defaults to using OpenAI for LLM inference and embedding. Ensure that an `OPENAI_API_KEY` is set in your
 > environment.
-> Support for Anthropic, Gemini, and Groq is available, too. Other LLM providers — both hosted OpenAI-compatible APIs
-> (DeepSeek, Together, OpenRouter, …) and local servers (Ollama, vLLM, llama.cpp, LM Studio) — may be used via their
+> Support for Anthropic and Gemini is available, too. Other LLM providers — including Groq, DeepSeek, Together,
+> OpenRouter, and local servers such as Ollama, vLLM, llama.cpp, and LM Studio — may be used via their
 > OpenAI-compatible endpoints; see
 > [Using Graphiti with OpenAI-compatible providers and local LLMs](#using-graphiti-with-openai-compatible-providers-and-local-llms).
 

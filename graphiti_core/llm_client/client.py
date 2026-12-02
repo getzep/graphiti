@@ -249,8 +249,6 @@ class LLMClient(ABC):
             return 'anthropic'
         elif 'gemini' in class_name:
             return 'gemini'
-        elif 'groq' in class_name:
-            return 'groq'
         else:
             return 'unknown'
 

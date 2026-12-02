@@ -17,7 +17,6 @@ dependencies = [
 providers = [
     "google-genai>=2.8.0",
     "anthropic>=0.107.1",
-    "groq>=1.2.0",
     "voyageai>=0.2.3",
     "sentence-transformers>=3.2.1",
 ]
