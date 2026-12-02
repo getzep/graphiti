@@ -16,13 +16,14 @@ limitations under the License.
 
 import json
 import logging
-from typing import Any, ClassVar
+from typing import Any
 
 from openai import AsyncAzureOpenAI, AsyncOpenAI
 from openai.types.chat import ChatCompletionMessageParam
 from pydantic import BaseModel
 
 from .config import DEFAULT_MAX_TOKENS, LLMConfig
+from .errors import RefusalError
 from .openai_base_client import BaseOpenAIClient
 
 logger = logging.getLogger(__name__)
@@ -33,9 +34,6 @@ class AzureOpenAILLMClient(BaseOpenAIClient):
 
     Supports both AsyncAzureOpenAI and AsyncOpenAI (with Azure v1 API endpoint).
     """
-
-    # Class-level constants
-    MAX_RETRIES: ClassVar[int] = 2
 
     def __init__(
         self,
@@ -68,7 +66,7 @@ class AzureOpenAILLMClient(BaseOpenAIClient):
         For reasoning models (GPT-5, o1, o3): uses responses.parse API
         For regular models (GPT-4o, etc): uses chat.completions with response_format
         """
-        supports_reasoning = self._supports_reasoning_features(model)
+        supports_reasoning = self._is_reasoning_model(model)
 
         if supports_reasoning:
             # Use responses.parse for reasoning models (o1, o3, gpt-5)
@@ -112,7 +110,7 @@ class AzureOpenAILLMClient(BaseOpenAIClient):
         response_model: type[BaseModel] | None = None,  # noqa: ARG002 - inherited from abstract method
     ):
         """Create a regular completion with JSON format using Azure OpenAI."""
-        supports_reasoning = self._supports_reasoning_features(model)
+        supports_reasoning = self._is_reasoning_model(model)
 
         request_kwargs = {
             'model': model,
@@ -141,8 +139,6 @@ class AzureOpenAILLMClient(BaseOpenAIClient):
                 # The parsed object is already a Pydantic model, convert to dict
                 return message.parsed.model_dump()
             elif hasattr(message, 'refusal') and message.refusal:
-                from graphiti_core.llm_client.errors import RefusalError
-
                 raise RefusalError(message.refusal)
             else:
                 raise Exception(f'Invalid response from LLM: {response.model_dump()}')
@@ -152,15 +148,8 @@ class AzureOpenAILLMClient(BaseOpenAIClient):
             if response_object:
                 return json.loads(response_object)
             elif hasattr(response, 'refusal') and response.refusal:
-                from graphiti_core.llm_client.errors import RefusalError
-
                 raise RefusalError(response.refusal)
             else:
                 raise Exception(f'Invalid response from LLM: {response.model_dump()}')
         else:
             raise Exception(f'Unknown response format: {type(response)}')
-
-    @staticmethod
-    def _supports_reasoning_features(model: str) -> bool:
-        """Return True when the Azure model supports reasoning/verbosity options."""
-        return BaseOpenAIClient._is_reasoning_model(model)
