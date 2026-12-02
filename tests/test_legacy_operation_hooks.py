@@ -14,7 +14,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 """
 
-from datetime import datetime, timezone
+from datetime import datetime, timezone, UTC
 from inspect import signature
 from types import SimpleNamespace
 from typing import cast
@@ -617,7 +617,7 @@ async def test_legacy_save_hooks_run_before_operations():
         name='RELATES_TO',
         fact='fact',
         group_id='group',
-        created_at=datetime(2026, 1, 1, tzinfo=timezone.utc),
+        created_at=datetime(2026, 1, 1, tzinfo=UTC),
     )
 
     await require_saga_node_ops(driver).save(driver, saga)

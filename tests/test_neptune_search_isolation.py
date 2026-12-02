@@ -223,8 +223,8 @@ def test_neptune_parameter_sanitizer_keeps_iso_datetime_group_ids_bound():
 def test_neptune_parameter_sanitizer_inlines_datetime_list_once():
     driver = NeptuneDriver.__new__(NeptuneDriver)
     values = [
-        datetime.datetime(2026, 1, 1, tzinfo=datetime.timezone.utc),
-        datetime.datetime(2026, 1, 2, tzinfo=datetime.timezone.utc),
+        datetime.datetime(2026, 1, 1, tzinfo=datetime.UTC),
+        datetime.datetime(2026, 1, 2, tzinfo=datetime.UTC),
     ]
     query = 'MATCH (n) WHERE n.created_at IN $created_at RETURN n'
     params = {'created_at': values.copy()}

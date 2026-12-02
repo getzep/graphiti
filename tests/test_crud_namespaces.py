@@ -1,4 +1,4 @@
-from datetime import datetime, timezone
+from datetime import datetime, timezone, UTC
 from unittest.mock import AsyncMock, Mock
 
 import pytest
@@ -15,7 +15,7 @@ from graphiti_core.namespaces.edges import (
 from graphiti_core.namespaces.nodes import EntityNodeNamespace, EpisodeNodeNamespace
 from graphiti_core.nodes import EntityNode, EpisodeType, EpisodicNode
 
-NOW = datetime(2026, 1, 1, tzinfo=timezone.utc)
+NOW = datetime(2026, 1, 1, tzinfo=UTC)
 
 
 def make_episode() -> EpisodicNode:

@@ -1,6 +1,6 @@
 """Tests for graphiti_core.utils.text_utils."""
 
-from datetime import datetime, timezone
+from datetime import datetime, timezone, UTC
 from unittest.mock import MagicMock
 
 from graphiti_core.utils.text_utils import concatenate_episodes, concatenate_timeline
@@ -9,7 +9,7 @@ from graphiti_core.utils.text_utils import concatenate_episodes, concatenate_tim
 def _make_episode(content: str, valid_at: datetime | None = None) -> MagicMock:
     ep = MagicMock()
     ep.content = content
-    ep.valid_at = valid_at or datetime(2025, 1, 1, 12, 0, 0, tzinfo=timezone.utc)
+    ep.valid_at = valid_at or datetime(2025, 1, 1, 12, 0, 0, tzinfo=UTC)
     return ep
 
 
@@ -20,9 +20,9 @@ class TestConcatenateEpisodes:
 
     def test_multiple_episodes_adds_headers_with_timestamps(self):
         eps = [
-            _make_episode('First', datetime(2025, 1, 1, 10, 0, 0, tzinfo=timezone.utc)),
-            _make_episode('Second', datetime(2025, 1, 1, 10, 5, 0, tzinfo=timezone.utc)),
-            _make_episode('Third', datetime(2025, 1, 1, 10, 10, 0, tzinfo=timezone.utc)),
+            _make_episode('First', datetime(2025, 1, 1, 10, 0, 0, tzinfo=UTC)),
+            _make_episode('Second', datetime(2025, 1, 1, 10, 5, 0, tzinfo=UTC)),
+            _make_episode('Third', datetime(2025, 1, 1, 10, 10, 0, tzinfo=UTC)),
         ]
         result = concatenate_episodes(eps)
         assert '[Episode 0] (timestamp: 2025-01-01T10:00:00+00:00)\nFirst' in result
@@ -30,7 +30,7 @@ class TestConcatenateEpisodes:
         assert '[Episode 2] (timestamp: 2025-01-01T10:10:00+00:00)\nThird' in result
 
     def test_multiple_episodes_separated_by_blank_line(self):
-        ts = datetime(2025, 6, 15, 8, 0, 0, tzinfo=timezone.utc)
+        ts = datetime(2025, 6, 15, 8, 0, 0, tzinfo=UTC)
         eps = [_make_episode('A', ts), _make_episode('B', ts)]
         result = concatenate_episodes(eps)
         ts_str = ts.isoformat()
@@ -44,7 +44,7 @@ class TestConcatenateEpisodes:
         assert '[Episode' not in result
 
     def test_multiple_episodes_with_none_valid_at(self):
-        ts = datetime(2025, 1, 1, 10, 0, 0, tzinfo=timezone.utc)
+        ts = datetime(2025, 1, 1, 10, 0, 0, tzinfo=UTC)
         eps = [_make_episode('A', ts), _make_episode('B')]
         eps[1].valid_at = None
         result = concatenate_episodes(eps)
@@ -54,11 +54,11 @@ class TestConcatenateEpisodes:
 
 class TestConcatenateTimeline:
     def test_numbers_extraction_targets_and_marks_context_turns(self):
-        a = _make_episode('user says hi', datetime(2025, 1, 1, 10, 0, 0, tzinfo=timezone.utc))
+        a = _make_episode('user says hi', datetime(2025, 1, 1, 10, 0, 0, tzinfo=UTC))
         a.uuid = 'a'
-        b = _make_episode('assistant replies', datetime(2025, 1, 1, 10, 1, 0, tzinfo=timezone.utc))
+        b = _make_episode('assistant replies', datetime(2025, 1, 1, 10, 1, 0, tzinfo=UTC))
         b.uuid = 'b'
-        c = _make_episode('user follows up', datetime(2025, 1, 1, 10, 2, 0, tzinfo=timezone.utc))
+        c = _make_episode('user follows up', datetime(2025, 1, 1, 10, 2, 0, tzinfo=UTC))
         c.uuid = 'c'
 
         result = concatenate_timeline([a, c], [a, b, c])

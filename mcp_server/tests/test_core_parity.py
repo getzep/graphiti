@@ -8,7 +8,7 @@ default (non-integration) suite.
 
 import inspect
 import sys
-from datetime import datetime, timezone
+from datetime import datetime, timezone, UTC
 from pathlib import Path
 from unittest.mock import AsyncMock
 
@@ -46,18 +46,18 @@ class TestParseReferenceTime:
     def test_naive_value_is_coerced_to_utc(self):
         result = parse_reference_time('2025-01-15T10:30:00')
         assert result is not None
-        assert result.tzinfo is timezone.utc
-        assert result == datetime(2025, 1, 15, 10, 30, tzinfo=timezone.utc)
+        assert result.tzinfo is UTC
+        assert result == datetime(2025, 1, 15, 10, 30, tzinfo=UTC)
 
     def test_trailing_z_is_treated_as_utc(self):
         result = parse_reference_time('2025-01-15T10:30:00Z')
-        assert result == datetime(2025, 1, 15, 10, 30, tzinfo=timezone.utc)
+        assert result == datetime(2025, 1, 15, 10, 30, tzinfo=UTC)
 
     def test_explicit_offset_is_converted_to_utc(self):
         result = parse_reference_time('2025-01-15T10:30:00+02:00')
         assert result is not None
-        assert result.tzinfo is timezone.utc
-        assert result == datetime(2025, 1, 15, 8, 30, tzinfo=timezone.utc)
+        assert result.tzinfo is UTC
+        assert result == datetime(2025, 1, 15, 8, 30, tzinfo=UTC)
 
     def test_invalid_string_raises_value_error(self):
         with pytest.raises(ValueError):
@@ -161,7 +161,7 @@ class TestQueueServiceThreading:
         service = QueueService()
         await service.initialize(client)
 
-        ref_time = datetime(2024, 6, 1, tzinfo=timezone.utc)
+        ref_time = datetime(2024, 6, 1, tzinfo=UTC)
         edge_types = {'WorksFor': EDGE_TYPES['WorksFor']}
         edge_type_map = {('Entity', 'Entity'): ['WorksFor']}
 
@@ -206,7 +206,7 @@ class TestQueueServiceThreading:
         service = QueueService()
         await service.initialize(client)
 
-        before = datetime.now(timezone.utc)
+        before = datetime.now(UTC)
         await service.add_episode(
             group_id='g2',
             name='ep',
@@ -217,7 +217,7 @@ class TestQueueServiceThreading:
             uuid=None,
         )
         await service._episode_queues['g2'].join()
-        after = datetime.now(timezone.utc)
+        after = datetime.now(UTC)
 
         kwargs = client.add_episode.await_args.kwargs
         assert before <= kwargs['reference_time'] <= after
@@ -262,7 +262,7 @@ class TestCoreSignatureCompatibility:
 
     def test_triplet_objects_construct(self):
         """The shapes add_triplet builds must satisfy EntityNode/EntityEdge."""
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         source = EntityNode(uuid='s', name='Alice', group_id='g', created_at=now)
         target = EntityNode(uuid='t', name='Acme', group_id='g', created_at=now)
         edge = EntityEdge(

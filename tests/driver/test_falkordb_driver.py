@@ -16,7 +16,7 @@ limitations under the License.
 
 import os
 import unittest
-from datetime import datetime, timezone
+from datetime import datetime, timezone, UTC
 from unittest.mock import AsyncMock, MagicMock, call, patch
 
 import pytest
@@ -205,7 +205,7 @@ class TestFalkorDriver:
         mock_graph.query = AsyncMock(return_value=mock_result)
         self.mock_client.select_graph.return_value = mock_graph
 
-        test_datetime = datetime(2024, 1, 1, 12, 0, 0, tzinfo=timezone.utc)
+        test_datetime = datetime(2024, 1, 1, 12, 0, 0, tzinfo=UTC)
 
         await self.driver.execute_query(
             'CREATE (n:Node) SET n.created_at = $created_at', created_at=test_datetime
@@ -362,7 +362,7 @@ class TestFalkorDriverSession:
     async def test_run_converts_datetime_objects_to_iso_strings(self):
         """Test that datetime objects are converted to ISO strings."""
         self.mock_graph.query = AsyncMock()
-        test_datetime = datetime(2024, 1, 1, 12, 0, 0, tzinfo=timezone.utc)
+        test_datetime = datetime(2024, 1, 1, 12, 0, 0, tzinfo=UTC)
 
         await self.session.run(
             'CREATE (n:Node) SET n.created_at = $created_at', created_at=test_datetime
@@ -400,7 +400,7 @@ class TestDatetimeConversion:
         """Test datetime conversion in nested dictionary."""
         from graphiti_core.driver.falkordb_driver import convert_datetimes_to_strings
 
-        test_datetime = datetime(2024, 1, 1, 12, 0, 0, tzinfo=timezone.utc)
+        test_datetime = datetime(2024, 1, 1, 12, 0, 0, tzinfo=UTC)
         input_dict = {
             'string_val': 'test',
             'datetime_val': test_datetime,
@@ -419,7 +419,7 @@ class TestDatetimeConversion:
         """Test datetime conversion in lists and tuples."""
         from graphiti_core.driver.falkordb_driver import convert_datetimes_to_strings
 
-        test_datetime = datetime(2024, 1, 1, 12, 0, 0, tzinfo=timezone.utc)
+        test_datetime = datetime(2024, 1, 1, 12, 0, 0, tzinfo=UTC)
 
         # Test list
         input_list = ['test', test_datetime, ['nested', test_datetime]]
@@ -440,7 +440,7 @@ class TestDatetimeConversion:
         """Test datetime conversion for single datetime object."""
         from graphiti_core.driver.falkordb_driver import convert_datetimes_to_strings
 
-        test_datetime = datetime(2024, 1, 1, 12, 0, 0, tzinfo=timezone.utc)
+        test_datetime = datetime(2024, 1, 1, 12, 0, 0, tzinfo=UTC)
         result = convert_datetimes_to_strings(test_datetime)
         assert result == test_datetime.isoformat()
 
@@ -637,7 +637,7 @@ class TestFalkorDriverIntegration:
             )
             await driver.episode_node_ops.save(driver, episode)
 
-            reference = datetime(2024, 1, 1, 10, 30, tzinfo=timezone.utc)
+            reference = datetime(2024, 1, 1, 10, 30, tzinfo=UTC)
             episodes = await driver.episode_node_ops.retrieve_episodes(
                 driver, reference, last_n=5, group_ids=['tz_group']
             )

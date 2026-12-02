@@ -1,4 +1,4 @@
-from datetime import datetime, timezone
+from datetime import datetime, timezone, UTC
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import AsyncMock
@@ -18,7 +18,7 @@ from graphiti_core.utils.text_utils import SAGA_SUMMARY_MAX_CHARS
 
 
 def _dt(minute: int) -> datetime:
-    return datetime(2026, 1, 1, 0, minute, tzinfo=timezone.utc)
+    return datetime(2026, 1, 1, 0, minute, tzinfo=UTC)
 
 
 def test_saga_summary_budget_constants():

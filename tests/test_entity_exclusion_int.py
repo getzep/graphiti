@@ -14,7 +14,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 """
 
-from datetime import datetime, timezone
+from datetime import datetime, timezone, UTC
 
 import pytest
 from pydantic import BaseModel, Field
@@ -83,7 +83,7 @@ async def test_exclude_default_entity_type(driver):
             name='Business Meeting',
             episode_body=episode_content,
             source_description='Meeting notes',
-            reference_time=datetime.now(timezone.utc),
+            reference_time=datetime.now(UTC),
             entity_types=entity_types,
             excluded_entity_types=['Entity'],  # Exclude default type
             group_id='test_exclude_default',
@@ -143,7 +143,7 @@ async def test_exclude_specific_custom_types(driver):
             name='Office Visit',
             episode_body=episode_content,
             source_description='Visit report',
-            reference_time=datetime.now(timezone.utc),
+            reference_time=datetime.now(UTC),
             entity_types=entity_types,
             excluded_entity_types=['Organization', 'Location'],  # Exclude these types
             group_id='test_exclude_custom',
@@ -202,7 +202,7 @@ async def test_exclude_all_types(driver):
             name='No Entities',
             episode_body='This text mentions John and Microsoft but no entities should be created.',
             source_description='Test content',
-            reference_time=datetime.now(timezone.utc),
+            reference_time=datetime.now(UTC),
             entity_types=entity_types,
             excluded_entity_types=['Entity', 'Person', 'Organization'],  # Exclude everything
             group_id='test_exclude_all',
@@ -252,7 +252,7 @@ async def test_exclude_no_types(driver):
             name='Normal Behavior',
             episode_body='Alice Smith works at TechCorp.',
             source_description='Normal test',
-            reference_time=datetime.now(timezone.utc),
+            reference_time=datetime.now(UTC),
             entity_types=entity_types,
             excluded_entity_types=None,  # No exclusions
             group_id='test_exclude_none',
@@ -334,7 +334,7 @@ async def test_excluded_types_parameter_validation_in_add_episode(driver):
                 name='Invalid Test',
                 episode_body='Test content',
                 source_description='Test',
-                reference_time=datetime.now(timezone.utc),
+                reference_time=datetime.now(UTC),
                 entity_types=entity_types,
                 excluded_entity_types=['NonExistentType'],
                 group_id='test_validation',

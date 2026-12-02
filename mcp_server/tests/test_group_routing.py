@@ -7,7 +7,7 @@ route their reads and writes through a driver bound to the requested group.
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import datetime, timezone, UTC
 from types import SimpleNamespace
 
 import pytest
@@ -149,9 +149,9 @@ async def test_get_episodes_queries_each_group_with_its_own_driver(monkeypatch):
             group_id='g',
         )
 
-    old = datetime(2024, 1, 1, tzinfo=timezone.utc)
-    mid = datetime(2024, 6, 1, tzinfo=timezone.utc)
-    new = datetime(2025, 1, 1, tzinfo=timezone.utc)
+    old = datetime(2024, 1, 1, tzinfo=UTC)
+    mid = datetime(2024, 6, 1, tzinfo=UTC)
+    new = datetime(2025, 1, 1, tzinfo=UTC)
     replies = {
         'g1': [episode('old', old)],
         'g2': [episode('new', new), episode('mid', mid)],

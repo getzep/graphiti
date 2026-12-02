@@ -89,7 +89,7 @@ class GraphitiTestClient:
             success = True
             details = {'result': content, 'tool': tool_name}
 
-        except asyncio.TimeoutError:
+        except TimeoutError:
             content = None
             success = False
             details = {'error': f'Timeout after {timeout}s', 'tool': tool_name}

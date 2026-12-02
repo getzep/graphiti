@@ -3,7 +3,7 @@
 import asyncio
 import logging
 from collections.abc import Awaitable, Callable
-from datetime import datetime, timezone
+from datetime import datetime, timezone, UTC
 
 from graphiti_core.graphiti import Graphiti
 from graphiti_core.nodes import EpisodeType
@@ -148,7 +148,7 @@ class QueueService:
                     source_description=source_description,
                     source=episode_type,
                     group_id=group_id,
-                    reference_time=reference_time or datetime.now(timezone.utc),
+                    reference_time=reference_time or datetime.now(UTC),
                     entity_types=entity_types,
                     edge_types=edge_types,
                     edge_type_map=edge_type_map,

@@ -16,7 +16,7 @@ limitations under the License.
 
 # Regression coverage for group-scoped episode UUID resolution.
 
-from datetime import datetime, timezone
+from datetime import datetime, timezone, UTC
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import AsyncMock, Mock
@@ -47,7 +47,7 @@ from graphiti_core.utils.maintenance.graph_data_operations import clear_data
 
 
 def episode_record(uuid: str = 'episode-a', group_id: str = 'group-a') -> dict[str, Any]:
-    now = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    now = datetime(2026, 1, 1, tzinfo=UTC)
     return {
         'uuid': uuid,
         'name': 'episode',
@@ -62,7 +62,7 @@ def episode_record(uuid: str = 'episode-a', group_id: str = 'group-a') -> dict[s
 
 
 def entity_edge_record(uuid: str = 'edge-a', group_id: str = 'group-a') -> dict[str, Any]:
-    now = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    now = datetime(2026, 1, 1, tzinfo=UTC)
     return {
         'uuid': uuid,
         'source_node_uuid': 'source-a',
@@ -139,7 +139,7 @@ async def test_custom_episode_lookup_rejects_foreign_result():
             source=EpisodeType.text,
             source_description='test',
             content='foreign content',
-            valid_at=datetime(2026, 1, 1, tzinfo=timezone.utc),
+            valid_at=datetime(2026, 1, 1, tzinfo=UTC),
         )
     )
 
@@ -198,7 +198,7 @@ async def test_concurrent_ingestion_rejects_foreign_uuid_before_scheduler():
             name='episode',
             episode_body='caller content',
             source_description='test',
-            reference_time=datetime(2026, 1, 1, tzinfo=timezone.utc),
+            reference_time=datetime(2026, 1, 1, tzinfo=UTC),
             group_id='group-a',
             uuid='episode-b',
         )
@@ -215,7 +215,7 @@ def test_saga_edge_queries_bind_both_endpoints():
 
 @pytest.mark.asyncio
 async def test_triplet_rejects_mismatched_group_before_processing():
-    now = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    now = datetime(2026, 1, 1, tzinfo=UTC)
     source = EntityNode(name='source', group_id='group-b')
     target = EntityNode(name='target', group_id='group-a')
     edge = EntityEdge(
@@ -310,7 +310,7 @@ async def test_episode_provenance_forwards_group_to_entity_edge_lookup(monkeypat
         source=EpisodeType.text,
         source_description='test',
         content='content',
-        valid_at=datetime(2026, 1, 1, tzinfo=timezone.utc),
+        valid_at=datetime(2026, 1, 1, tzinfo=UTC),
         entity_edges=['edge-a'],
     )
     edge_group_ids = []
@@ -352,7 +352,7 @@ async def test_remove_episode_forwards_group_to_entity_edge_lookup(monkeypatch):
         source=EpisodeType.text,
         source_description='test',
         content='content',
-        valid_at=datetime(2026, 1, 1, tzinfo=timezone.utc),
+        valid_at=datetime(2026, 1, 1, tzinfo=UTC),
         entity_edges=['edge-a'],
     )
     edge_group_ids = []
@@ -462,7 +462,7 @@ async def test_add_triplet_rejects_endpoint_uuid_in_another_group(monkeypatch):
         name='RELATED_TO',
         fact='source relates to target',
         group_id='group-a',
-        created_at=datetime.now(timezone.utc),
+        created_at=datetime.now(UTC),
         fact_embedding=[0.0],
     )
     graphiti = Graphiti.__new__(Graphiti)
@@ -521,7 +521,7 @@ async def test_relate_edge_embedding_load_partitions_candidates_by_group():
             name='RELATED_TO',
             fact='A relates to B',
             group_id='group-a',
-            created_at=datetime.now(timezone.utc),
+            created_at=datetime.now(UTC),
         ),
         EntityEdge(
             uuid='edge-b',
@@ -530,7 +530,7 @@ async def test_relate_edge_embedding_load_partitions_candidates_by_group():
             name='RELATED_TO',
             fact='C relates to D',
             group_id='group-b',
-            created_at=datetime.now(timezone.utc),
+            created_at=datetime.now(UTC),
         ),
     ]
     calls = []
@@ -556,7 +556,7 @@ async def test_relate_edge_embedding_load_partitions_candidates_by_group():
 async def test_summarize_saga_excludes_legacy_foreign_group_episode(graph_driver):
     group_a = f'saga-summary-a-{uuid4()}'
     group_b = f'saga-summary-b-{uuid4()}'
-    created_at = datetime.now(timezone.utc)
+    created_at = datetime.now(UTC)
     saga = SagaNode(
         uuid=str(uuid4()),
         name='saga summary group test',
@@ -647,7 +647,7 @@ async def test_summarize_saga_excludes_legacy_foreign_group_episode(graph_driver
 
 @pytest.mark.asyncio
 async def test_add_triplet_rejects_foreign_edge_uuid_without_saving(monkeypatch):
-    now = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    now = datetime(2026, 1, 1, tzinfo=UTC)
     source = EntityNode(name='source', group_id='group-a', name_embedding=[0.1])
     target = EntityNode(name='target', group_id='group-a', name_embedding=[0.1])
     edge = EntityEdge(

@@ -38,7 +38,7 @@ import asyncio
 import json
 import logging
 import os
-from datetime import datetime, timezone
+from datetime import datetime, timezone, UTC
 from logging import INFO
 
 from dotenv import load_dotenv
@@ -252,7 +252,7 @@ async def main():
             episode_body=NORMAL_EPISODE_CONTENT,
             source=EpisodeType.text,
             source_description='Meeting transcript',
-            reference_time=datetime.now(timezone.utc),
+            reference_time=datetime.now(UTC),
             group_id=group_id,
         )
         print('Successfully added normal episode\n')
@@ -279,7 +279,7 @@ async def main():
             episode_body=dense_json,
             source=EpisodeType.json,
             source_description='AWS cost breakdown by service',
-            reference_time=datetime.now(timezone.utc),
+            reference_time=datetime.now(UTC),
             group_id=group_id,
         )
         print('Successfully added dense episode\n')
@@ -304,7 +304,7 @@ async def main():
             episode_body=MESSAGE_EPISODE_CONTENT,
             source=EpisodeType.message,
             source_description='Support conversation',
-            reference_time=datetime.now(timezone.utc),
+            reference_time=datetime.now(UTC),
             group_id=group_id,
         )
         print('Successfully added message episode\n')

@@ -1,4 +1,4 @@
-from datetime import datetime, timezone
+from datetime import datetime, timezone, UTC
 
 from pydantic import BaseModel, Field, field_serializer
 
@@ -29,7 +29,7 @@ class FactResult(BaseModel):
     def serialize_datetime(self, value: datetime | None) -> str | None:
         if value is None:
             return None
-        return value.astimezone(timezone.utc).isoformat()
+        return value.astimezone(UTC).isoformat()
 
 
 class SearchResults(BaseModel):

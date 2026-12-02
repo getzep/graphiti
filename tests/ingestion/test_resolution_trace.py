@@ -17,7 +17,7 @@ limitations under the License.
 # Tests for the resolution refactors: the new parameters keep the behavior of today
 # at their defaults, and `ResolutionTrace` records what the resolution saw and changed.
 
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta, timezone, UTC
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 
@@ -41,7 +41,7 @@ from graphiti_core.utils.maintenance.node_operations import (
     resolve_extracted_nodes,
 )
 
-T0 = datetime(2026, 1, 1, tzinfo=timezone.utc)
+T0 = datetime(2026, 1, 1, tzinfo=UTC)
 T1 = T0 + timedelta(days=10)
 
 

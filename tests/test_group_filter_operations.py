@@ -4,7 +4,7 @@ import importlib
 import inspect
 import pkgutil
 from contextlib import suppress
-from datetime import datetime, timezone
+from datetime import datetime, timezone, UTC
 from pathlib import Path
 from typing import Any
 
@@ -133,7 +133,7 @@ def _parameter_value(
             name='RELATES_TO',
             fact='record fact',
             group_id=GROUP_ID,
-            created_at=datetime(2025, 1, 1, tzinfo=timezone.utc),
+            created_at=datetime(2025, 1, 1, tzinfo=UTC),
         )
     if name == 'edges':
         return [
@@ -143,11 +143,11 @@ def _parameter_value(
                 name='RELATES_TO',
                 fact='record fact',
                 group_id=GROUP_ID,
-                created_at=datetime(2025, 1, 1, tzinfo=timezone.utc),
+                created_at=datetime(2025, 1, 1, tzinfo=UTC),
             )
         ]
     if name == 'reference_time':
-        return datetime(2025, 1, 1, tzinfo=timezone.utc)
+        return datetime(2025, 1, 1, tzinfo=UTC)
     if name == 'search_filter':
         return SearchFilters()
     if name == 'search_vector':
