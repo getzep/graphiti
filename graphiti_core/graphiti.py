@@ -1629,7 +1629,7 @@ class Graphiti:
         preserving existing behaviour for the common single-database deployment.
         """
         group_id = require_group_id(group_id)
-        if group_id == self.driver._database:
+        if group_id == getattr(self.driver, '_database', self.driver.default_group_id):
             return group_id, self.driver, self.clients
 
         driver = self.driver.clone(database=group_id)
