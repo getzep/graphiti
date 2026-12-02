@@ -517,7 +517,9 @@ async def test_legacy_save_hook_receives_supported_transaction():
     assert received == [(node, driver, tx)]
 
 
-@pytest.mark.parametrize(('operation_name', 'hook_name'), [('save', 'node_save'), ('delete', 'node_delete')])
+@pytest.mark.parametrize(
+    ('operation_name', 'hook_name'), [('save', 'node_save'), ('delete', 'node_delete')]
+)
 @pytest.mark.asyncio
 async def test_legacy_write_hook_without_transaction_uses_operation(operation_name, hook_name):
     tx = object()
@@ -554,7 +556,9 @@ async def test_legacy_write_hook_without_transaction_uses_operation(operation_na
     ],
 )
 @pytest.mark.asyncio
-async def test_relate_group_hooks_forward_embedding_requests(require_operations, operations_attribute):
+async def test_relate_group_hooks_forward_embedding_requests(
+    require_operations, operations_attribute
+):
     operations = SimpleNamespace(get_by_group_ids=AsyncMock(return_value=[]))
     driver = SimpleNamespace(
         graph_operations_interface=RelateGraphOperationsInterface(),
@@ -568,6 +572,7 @@ async def test_relate_group_hooks_forward_embedding_requests(require_operations,
     )
 
     operations.get_by_group_ids.assert_awaited_once_with(driver, ['group'], None, None, True)
+
 
 _OPERATION_ARGUMENTS = {
     'group_id': 'group-a',
