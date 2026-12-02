@@ -2,7 +2,7 @@ from datetime import UTC, datetime
 from unittest.mock import AsyncMock
 
 import pytest
-from pydantic import BaseModel, create_model
+from pydantic import BaseModel, ConfigDict, Field, create_model
 
 from graphiti_core.graphiti_types import GraphitiClients
 from graphiti_core.nodes import EntityNode, EpisodeType, EpisodicNode
@@ -87,7 +87,9 @@ def test_attribute_identity_and_dedup_use_the_most_specific_type():
         labels=['Entity', 'Person', 'Employee'],
     )
 
-    assert _entity_type_for_node(employee, entity_types) is entity_types['Employee']
+    response_model = _entity_type_for_node(employee, entity_types)
+    assert response_model is not None
+    assert issubclass(response_model, entity_types['Employee'])
     assert _get_entity_type_description(employee.labels, entity_types) == 'An employee.'
     assert (
         _identity_type_for_node(
@@ -141,7 +143,9 @@ async def test_attribute_extraction_uses_the_most_specific_type(monkeypatch):
     )
 
     args, kwargs = generate_prompt.await_args
-    assert kwargs['response_model'] is employee_type
+    response_model = kwargs['response_model']
+    assert issubclass(response_model, employee_type)
+    assert set(response_model.model_fields) == {'title'}
     assert args[3]['node']['entity_types'] == ['Employee']
     assert node.attributes == {'title': 'Engineer'}
 
@@ -184,6 +188,39 @@ async def test_subtype_attribute_extraction_includes_parent_identity_fields(monk
         'Person',
         (('email', 'mira@example.com'),),
     )
+
+
+def test_subtype_extraction_model_preserves_parent_validation_settings():
+    person_type = create_model(
+        'Person',
+        email=(str, Field(alias='emailAddress')),
+        level=(str | None, None),
+        __config__=ConfigDict(populate_by_name=True),
+    )
+    employee_type = create_model(
+        'Employee',
+        level=(int | None, None),
+        role=(str, 'engineer'),
+    )
+    setattr(employee_type, hierarchy.PARENT_ENTITY_TYPE_ATTR, 'Person')
+    node = EntityNode(
+        name='Mira',
+        group_id='hierarchy-test',
+        labels=['Entity', 'Person', 'Employee'],
+    )
+
+    response_model = _entity_type_for_node(
+        node,
+        {'Person': person_type, 'Employee': employee_type},
+    )
+    assert response_model is not None
+
+    result = response_model.model_validate({'email': 'mira@example.com', 'level': 2})
+
+    assert result.email == 'mira@example.com'
+    assert result.level == 2
+    assert result.role == 'engineer'
+    assert response_model.model_fields['email'].alias == 'emailAddress'
 
 
 @pytest.mark.asyncio

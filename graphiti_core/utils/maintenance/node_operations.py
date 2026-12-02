@@ -1041,18 +1041,17 @@ def _entity_type_for_node(
         parent_types.append(parent)
         current = parent
 
-    inherited_fields = {}
-    for parent_type in reversed(parent_types):
-        for field_name, field_info in entity_types[parent_type].model_fields.items():
-            if field_name not in entity_type.model_fields:
-                inherited_fields[field_name] = (field_info.annotation, field_info)
+    base_types: list[type[BaseModel]] = [entity_type]
+    for parent_type in parent_types:
+        parent_model = entity_types[parent_type]
+        if parent_model not in entity_type.__mro__ and parent_model not in base_types:
+            base_types.append(parent_model)
 
-    if not inherited_fields:
+    if len(base_types) == 1:
         return entity_type
     return create_model(
         f'{type_name}WithAncestors',
-        __base__=entity_type,
-        **inherited_fields,
+        __base__=tuple(base_types),
     )
 
 
