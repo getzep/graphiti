@@ -52,6 +52,8 @@ async def get_community_clusters(
 
         group_ids = group_id_values[0]['group_ids'] if group_id_values else []
 
+    group_ids = group_ids or []
+
     for group_id in group_ids:
         projection: dict[str, list[Neighbor]] = {}
         nodes = await EntityNode.get_by_group_ids(driver, [group_id])

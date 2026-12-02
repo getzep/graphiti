@@ -27,29 +27,34 @@ def _validate_entity_labels(labels: str | list[str]) -> list[str]:
     return filtered_labels
 
 
-def get_episode_node_save_query(provider: GraphProvider) -> str:
+def get_episode_node_save_query(
+    provider: GraphProvider, *, include_episode_metadata: bool = False
+) -> str:
     match provider:
         case GraphProvider.NEPTUNE:
-            return """
+            query = """
                 MERGE (n:Episodic {uuid: $uuid})
                 SET n = {uuid: $uuid, name: $name, group_id: $group_id, source_description: $source_description, source: $source, content: $content,
-                entity_edges: join([x IN coalesce($entity_edges, []) | toString(x) ], '|'), created_at: $created_at, valid_at: $valid_at}
+                entity_edges: join([x IN coalesce($entity_edges, []) | toString(x) ], '|'), created_at: $created_at, valid_at: $valid_at, episode_metadata: $episode_metadata}
                 RETURN n.uuid AS uuid
             """
         case GraphProvider.FALKORDB:
-            return """
+            query = """
                 MERGE (n:Episodic {uuid: $uuid})
                 SET n = {uuid: $uuid, name: $name, group_id: $group_id, source_description: $source_description, source: $source, content: $content,
-                entity_edges: $entity_edges, created_at: $created_at, valid_at: $valid_at}
+                entity_edges: $entity_edges, created_at: $created_at, valid_at: $valid_at, episode_metadata: $episode_metadata}
                 RETURN n.uuid AS uuid
             """
         case _:  # Neo4j
-            return """
+            query = """
                 MERGE (n:Episodic {uuid: $uuid})
                 SET n = {uuid: $uuid, name: $name, group_id: $group_id, source_description: $source_description, source: $source, content: $content,
-                entity_edges: $entity_edges, created_at: $created_at, valid_at: $valid_at}
+                entity_edges: $entity_edges, created_at: $created_at, valid_at: $valid_at, episode_metadata: $episode_metadata}
                 RETURN n.uuid AS uuid
             """
+    if not include_episode_metadata:
+        query = query.replace(', episode_metadata: $episode_metadata', '')
+    return query
 
 
 def get_episode_node_save_bulk_query(provider: GraphProvider) -> str:
@@ -60,7 +65,7 @@ def get_episode_node_save_bulk_query(provider: GraphProvider) -> str:
                 MERGE (n:Episodic {uuid: episode.uuid})
                 SET n = {uuid: episode.uuid, name: episode.name, group_id: episode.group_id, source_description: episode.source_description,
                     source: episode.source, content: episode.content,
-                entity_edges: join([x IN coalesce(episode.entity_edges, []) | toString(x) ], '|'), created_at: episode.created_at, valid_at: episode.valid_at}
+                entity_edges: join([x IN coalesce(episode.entity_edges, []) | toString(x) ], '|'), created_at: episode.created_at, valid_at: episode.valid_at, episode_metadata: episode.episode_metadata}
                 RETURN n.uuid AS uuid
             """
         case GraphProvider.FALKORDB:
@@ -68,7 +73,7 @@ def get_episode_node_save_bulk_query(provider: GraphProvider) -> str:
                 UNWIND $episodes AS episode
                 MERGE (n:Episodic {uuid: episode.uuid})
                 SET n = {uuid: episode.uuid, name: episode.name, group_id: episode.group_id, source_description: episode.source_description, source: episode.source, content: episode.content, 
-                entity_edges: episode.entity_edges, created_at: episode.created_at, valid_at: episode.valid_at}
+                entity_edges: episode.entity_edges, created_at: episode.created_at, valid_at: episode.valid_at, episode_metadata: episode.episode_metadata}
                 RETURN n.uuid AS uuid
             """
         case _:  # Neo4j
@@ -76,7 +81,7 @@ def get_episode_node_save_bulk_query(provider: GraphProvider) -> str:
                 UNWIND $episodes AS episode
                 MERGE (n:Episodic {uuid: episode.uuid})
                 SET n = {uuid: episode.uuid, name: episode.name, group_id: episode.group_id, source_description: episode.source_description, source: episode.source, content: episode.content, 
-                entity_edges: episode.entity_edges, created_at: episode.created_at, valid_at: episode.valid_at}
+                entity_edges: episode.entity_edges, created_at: episode.created_at, valid_at: episode.valid_at, episode_metadata: episode.episode_metadata}
                 RETURN n.uuid AS uuid
             """
 
@@ -90,7 +95,8 @@ EPISODIC_NODE_RETURN = """
     e.source_description AS source_description,
     e.content AS content,
     e.valid_at AS valid_at,
-    e.entity_edges AS entity_edges
+    e.entity_edges AS entity_edges,
+    e.episode_metadata AS episode_metadata
 """
 
 EPISODIC_NODE_RETURN_NEPTUNE = """
@@ -102,7 +108,8 @@ EPISODIC_NODE_RETURN_NEPTUNE = """
     e.group_id AS group_id,
     e.source_description AS source_description,
     e.source AS source,
-    split(e.entity_edges, ",") AS entity_edges
+    split(e.entity_edges, ",") AS entity_edges,
+    e.episode_metadata AS episode_metadata
 """
 
 
@@ -282,6 +289,38 @@ def get_community_node_save_query(provider: GraphProvider) -> str:
             """
 
 
+def get_community_node_save_bulk_query(provider: GraphProvider) -> str:
+    match provider:
+        case GraphProvider.FALKORDB:
+            return """
+                UNWIND $communities AS community
+                MERGE (n:Community {uuid: community.uuid})
+                SET n = {uuid: community.uuid, name: community.name, group_id: community.group_id,
+                    summary: community.summary, created_at: community.created_at,
+                    name_embedding: vecf32(community.name_embedding)}
+                RETURN n.uuid AS uuid
+            """
+        case GraphProvider.NEPTUNE:
+            return """
+                UNWIND $communities AS community
+                MERGE (n:Community {uuid: community.uuid})
+                SET n = {uuid: community.uuid, name: community.name, group_id: community.group_id,
+                    summary: community.summary, created_at: community.created_at}
+                RETURN n.uuid AS uuid
+            """
+        case _:
+            return """
+                UNWIND $communities AS community
+                MERGE (n:Community {uuid: community.uuid})
+                SET n = {uuid: community.uuid, name: community.name, group_id: community.group_id,
+                    summary: community.summary, created_at: community.created_at}
+                WITH n CALL db.create.setNodeVectorProperty(
+                    n, "name_embedding", community.name_embedding
+                )
+                RETURN n.uuid AS uuid
+            """
+
+
 COMMUNITY_NODE_RETURN = """
     c.uuid AS uuid,
     c.name AS name,
@@ -309,6 +348,25 @@ def get_saga_node_save_query(provider: GraphProvider) -> str:
                 SET n = {uuid: $uuid, name: $name, group_id: $group_id, created_at: $created_at, summary: $summary, first_episode_uuid: $first_episode_uuid, last_episode_uuid: $last_episode_uuid, last_summarized_at: $last_summarized_at, last_summarized_episode_valid_at: $last_summarized_episode_valid_at}
                 RETURN n.uuid AS uuid
             """
+
+
+def get_saga_node_save_bulk_query() -> str:
+    return """
+        UNWIND $sagas AS saga
+        MERGE (n:Saga {uuid: saga.uuid})
+        SET n = {
+            uuid: saga.uuid,
+            name: saga.name,
+            group_id: saga.group_id,
+            created_at: saga.created_at,
+            summary: saga.summary,
+            first_episode_uuid: saga.first_episode_uuid,
+            last_episode_uuid: saga.last_episode_uuid,
+            last_summarized_at: saga.last_summarized_at,
+            last_summarized_episode_valid_at: saga.last_summarized_episode_valid_at
+        }
+        RETURN n.uuid AS uuid
+    """
 
 
 SAGA_NODE_RETURN = """

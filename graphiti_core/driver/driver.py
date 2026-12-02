@@ -19,7 +19,7 @@ from __future__ import annotations
 import copy
 import logging
 from abc import ABC, abstractmethod
-from collections.abc import AsyncIterator, Coroutine
+from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from enum import Enum
 from typing import TYPE_CHECKING, Any
@@ -59,7 +59,6 @@ class GraphDriverSession(ABC):
 
     @abstractmethod
     async def __aexit__(self, exc_type, exc, tb):
-        # No cleanup needed for Falkor, but method must exist
         pass
 
     @abstractmethod
@@ -76,7 +75,6 @@ class GraphDriverSession(ABC):
 
 
 class GraphDriver(QueryExecutor, ABC):
-    RELATE = GraphProvider.RELATE
     provider: GraphProvider
     fulltext_syntax: str = (
         ''  # Neo4j (default) syntax does not require a prefix for fulltext queries
@@ -88,7 +86,7 @@ class GraphDriver(QueryExecutor, ABC):
     graph_operations_interface: GraphOperationsInterface | None = None
 
     @abstractmethod
-    def execute_query(self, cypher_query_: str, **kwargs: Any) -> Coroutine:
+    async def execute_query(self, cypher_query_: str, **kwargs: Any) -> Any:
         raise NotImplementedError()
 
     @abstractmethod
@@ -96,30 +94,22 @@ class GraphDriver(QueryExecutor, ABC):
         raise NotImplementedError()
 
     @abstractmethod
-    def close(self):
+    async def close(self) -> None:
         raise NotImplementedError()
 
     @abstractmethod
-    def delete_all_indexes(self) -> Coroutine:
+    async def delete_all_indexes(self) -> None:
         raise NotImplementedError()
-
-    def with_database(self, database: str) -> GraphDriver:
-        """
-        Returns a shallow copy of this driver with a different default database.
-        Reuses the same connection (e.g. FalkorDB, Neo4j).
-        """
-        cloned = copy.copy(self)
-        cloned._database = database
-
-        return cloned
 
     @abstractmethod
     async def build_indices_and_constraints(self, delete_existing: bool = False):
         raise NotImplementedError()
 
     def clone(self, database: str) -> GraphDriver:
-        """Clone the driver with a different database or graph name."""
-        return self
+        """Return a shallow copy of this driver with a different database or graph name."""
+        cloned = copy.copy(self)
+        cloned._database = database
+        return cloned
 
     def build_fulltext_query(
         self, query: str, group_ids: list[str] | None = None, max_query_length: int = 128
@@ -141,9 +131,8 @@ class GraphDriver(QueryExecutor, ABC):
             async with driver.transaction() as tx:
                 await ops.save(driver, node, tx=tx)
 
-        Drivers with real transaction support (e.g., Neo4j) commit on clean exit
-        and roll back on exception. Drivers without native transactions return a
-        thin wrapper where queries execute immediately.
+        Neo4j and Relate commit on clean exit and roll back on exception.
+        FalkorDB and Neptune run queries immediately without native transactions.
 
         The base implementation provides a no-op wrapper using the session. Drivers
         should override this to provide real transaction semantics where supported.

@@ -25,7 +25,7 @@ import pytest
 
 relate = pytest.importorskip('relate')
 
-from graphiti_core.driver.driver import GraphDriver, GraphProvider  # noqa: E402
+from graphiti_core.driver.driver import GraphProvider  # noqa: E402
 from graphiti_core.driver.operations import (  # noqa: E402
     CommunityEdgeOperations,
     CommunityNodeOperations,
@@ -141,9 +141,8 @@ def test_vendored_session_exports_and_revision():
 
 
 async def test_provider_identity_and_operations(driver: RelateDriver):
-    assert GraphDriver.RELATE == GraphProvider.RELATE
     assert GraphProvider.RELATE.value == 'relate'
-    assert driver.provider == GraphDriver.RELATE
+    assert driver.provider == GraphProvider.RELATE
     assert driver.default_group_id == ''
     assert driver.fulltext_syntax == ''
 

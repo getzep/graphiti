@@ -269,16 +269,10 @@ class NeptuneDriver(GraphDriver):
             return query
 
     async def execute_query(
-        self, cypher_query_, **kwargs: Any
+        self, cypher_query_: str, **kwargs: Any
     ) -> tuple[list[dict[str, Any]], None, None]:
         params = dict(kwargs)
-        if isinstance(cypher_query_, list):
-            result: list[dict[str, Any]] = []
-            for q in cypher_query_:
-                result, _, _ = self._run_query(q[0], q[1])
-            return result, None, None
-        else:
-            return self._run_query(cypher_query_, params)
+        return self._run_query(cypher_query_, params)
 
     def _run_query(self, cypher_query_, params):
         cypher_query_ = str(self._sanitize_parameters(cypher_query_, params))
@@ -292,7 +286,7 @@ class NeptuneDriver(GraphDriver):
 
         return result, None, None
 
-    def session(self, database: str | None = None) -> GraphDriverSession:
+    def session(self) -> GraphDriverSession:
         return NeptuneDriverSession(driver=self)
 
     async def close(self) -> None:
@@ -378,9 +372,11 @@ class NeptuneDriverSession(GraphDriverSession):
 
     async def run(self, query: str | list, **kwargs: Any) -> Any:
         if isinstance(query, list):
-            res = None
-            for q in query:
-                res = await self.driver.execute_query(q, **kwargs)
-            return res
-        else:
-            return await self.driver.execute_query(str(query), **kwargs)
+            for item in query:
+                if isinstance(item, tuple):
+                    cypher, params = item
+                    await self.driver.execute_query(str(cypher), **params)
+                else:
+                    await self.driver.execute_query(str(item), **kwargs)
+            return None
+        return await self.driver.execute_query(str(query), **kwargs)

@@ -169,7 +169,7 @@ class RelateGraphOperationsInterface(GraphOperationsInterface):
         episodic_edges: list[Any],
         batch_size: int = 100,
     ) -> None:
-        await driver.episodic_edge_ops.save_bulk_records(driver, episodic_edges, transaction)
+        await driver.episodic_edge_ops.save_bulk(driver, episodic_edges, transaction, batch_size)
 
     async def episodic_node_get_by_uuid(self, _cls: Any, driver: Any, uuid: str) -> Any:
         return await driver.episode_node_ops.get_by_uuid(driver, uuid)

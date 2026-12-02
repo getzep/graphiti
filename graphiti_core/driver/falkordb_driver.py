@@ -353,9 +353,8 @@ class FalkorDriver(GraphDriver):
         """Check FalkorDB connectivity by running a simple query."""
         try:
             await self.execute_query('MATCH (n) RETURN 1 LIMIT 1')
-            return None
         except Exception as e:
-            print(f'FalkorDB health check failed: {e}')
+            logger.error('FalkorDB health check failed: %s', e)
             raise
 
     def build_fulltext_query(

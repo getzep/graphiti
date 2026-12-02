@@ -21,7 +21,10 @@ from typing import Any
 from graphiti_core.driver.driver import GraphProvider
 from graphiti_core.driver.operations.episode_node_ops import EpisodeNodeOperations
 from graphiti_core.driver.query_executor import QueryExecutor, Transaction
-from graphiti_core.driver.record_parsers import episodic_node_from_record
+from graphiti_core.driver.record_parsers import (
+    episode_metadata_to_json,
+    episodic_node_from_record,
+)
 from graphiti_core.errors import NodeNotFoundError
 from graphiti_core.models.nodes.node_db_queries import (
     EPISODIC_NODE_RETURN,
@@ -40,7 +43,7 @@ class Neo4jEpisodeNodeOperations(EpisodeNodeOperations):
         node: EpisodicNode,
         tx: Transaction | None = None,
     ) -> None:
-        query = get_episode_node_save_query(GraphProvider.NEO4J)
+        query = get_episode_node_save_query(GraphProvider.NEO4J, include_episode_metadata=True)
         params: dict[str, Any] = {
             'uuid': node.uuid,
             'name': node.name,
@@ -51,6 +54,7 @@ class Neo4jEpisodeNodeOperations(EpisodeNodeOperations):
             'created_at': node.created_at,
             'valid_at': node.valid_at,
             'source': node.source.value,
+            'episode_metadata': episode_metadata_to_json(node.episode_metadata),
         }
         if tx is not None:
             await tx.run(query, **params)
@@ -70,6 +74,7 @@ class Neo4jEpisodeNodeOperations(EpisodeNodeOperations):
         for node in nodes:
             ep = dict(node)
             ep['source'] = str(ep['source'].value)
+            ep['episode_metadata'] = episode_metadata_to_json(ep['episode_metadata'])
             ep.pop('labels', None)
             episodes.append(ep)
 

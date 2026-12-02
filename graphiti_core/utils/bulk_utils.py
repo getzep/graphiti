@@ -15,6 +15,7 @@ limitations under the License.
 """
 
 import asyncio
+import json
 import logging
 import typing
 from datetime import datetime
@@ -329,6 +330,8 @@ async def add_nodes_and_edges_bulk_tx(
     episodes = [dict(episode) for episode in episodic_nodes]
     for episode in episodes:
         episode['source'] = str(episode['source'].value)
+        if episode['episode_metadata'] is not None:
+            episode['episode_metadata'] = json.dumps(episode['episode_metadata'])
         episode.pop('labels', None)
 
     nodes = [await _entity_node_record(node, embedder) for node in entity_nodes]
@@ -338,7 +341,7 @@ async def add_nodes_and_edges_bulk_tx(
         await driver.graph_operations_interface.episodic_node_save_bulk(None, driver, tx, episodes)
         await driver.graph_operations_interface.node_save_bulk(None, driver, tx, nodes)
         await driver.graph_operations_interface.episodic_edge_save_bulk(
-            None, driver, tx, [edge.model_dump() for edge in episodic_edges]
+            None, driver, tx, episodic_edges
         )
         await driver.graph_operations_interface.edge_save_bulk(None, driver, tx, edges)
 
