@@ -25,7 +25,6 @@ from dotenv import load_dotenv
 
 from graphiti_core import Graphiti
 from graphiti_core.driver.falkordb_driver import FalkorDriver
-from graphiti_core.edges import EntityEdge
 from graphiti_core.llm_client import (
     LLMRuntime,
     LLMTransport,
@@ -34,7 +33,7 @@ from graphiti_core.llm_client import (
     PromptRoutes,
     openai_decisions_prompt_overrides,
 )
-from graphiti_core.nodes import EntityNode, EpisodeType
+from graphiti_core.nodes import EpisodeType
 
 #################################################
 # CONFIGURATION
@@ -166,8 +165,8 @@ async def main(falkor_driver: FalkorDriver, group_id: str):
         # GROUP RESULTS
         #################################################
 
-        edges = await EntityEdge.get_by_group_ids(graphiti.driver, [group_id])
-        nodes = await EntityNode.get_by_group_ids(graphiti.driver, [group_id])
+        edges = await graphiti.driver.entity_edge_ops.get_by_group_ids(graphiti.driver, [group_id])
+        nodes = await graphiti.driver.entity_node_ops.get_by_group_ids(graphiti.driver, [group_id])
 
         print('\nAll entity facts:')
         for edge in edges:

@@ -78,13 +78,13 @@ class RelateHasEpisodeEdgeOperations(HasEpisodeEdgeOperations):
         tx: Transaction | None = None,
     ) -> None:
         query = """
-            MATCH (n:Saga)-[e:HAS_EPISODE {uuid: $uuid}]->(m:Episodic)
+            MATCH (n:Saga)-[e:HAS_EPISODE {uuid: $uuid, group_id: $group_id}]->(m:Episodic)
             DELETE e
         """
         if tx is not None:
-            await tx.run(query, uuid=edge.uuid)
+            await tx.run(query, uuid=edge.uuid, group_id=edge.group_id)
         else:
-            await executor.execute_query(query, uuid=edge.uuid)
+            await executor.execute_query(query, uuid=edge.uuid, group_id=edge.group_id)
 
         logger.debug(f'Deleted Edge: {edge.uuid}')
 
@@ -92,33 +92,52 @@ class RelateHasEpisodeEdgeOperations(HasEpisodeEdgeOperations):
         self,
         executor: QueryExecutor,
         uuids: list[str],
+        group_id: str,
         tx: Transaction | None = None,
     ) -> None:
         if not uuids:
             return
         query = """
             MATCH (n:Saga)-[e:HAS_EPISODE]->(m:Episodic)
-            WHERE e.uuid IN $uuids
+            WHERE e.uuid IN $uuids AND e.group_id = $group_id
             DELETE e
         """
         if tx is not None:
-            await tx.run(query, uuids=uuids)
+            await tx.run(query, uuids=uuids, group_id=group_id)
         else:
-            await executor.execute_query(query, uuids=uuids)
+            await executor.execute_query(query, uuids=uuids, group_id=group_id)
+
+    async def delete_by_group_id(
+        self,
+        executor: QueryExecutor,
+        group_id: str,
+        tx: Transaction | None = None,
+        batch_size: int = 100,  # noqa: ARG002
+    ) -> None:
+        query = """
+            MATCH (:Saga)-[r:HAS_EPISODE]->(:Episodic)
+            WHERE r.group_id = $group_id
+            DELETE r
+        """
+        if tx is not None:
+            await tx.run(query, group_id=group_id)
+        else:
+            await executor.execute_query(query, group_id=group_id)
 
     async def get_by_uuid(
         self,
         executor: QueryExecutor,
         uuid: str,
+        group_id: str,
     ) -> HasEpisodeEdge:
         query = (
             """
-            MATCH (n:Saga)-[e:HAS_EPISODE {uuid: $uuid}]->(m:Episodic)
+            MATCH (n:Saga)-[e:HAS_EPISODE {uuid: $uuid, group_id: $group_id}]->(m:Episodic)
             RETURN
             """
             + HAS_EPISODE_EDGE_RETURN
         )
-        records, _, _ = await executor.execute_query(query, uuid=uuid)
+        records, _, _ = await executor.execute_query(query, uuid=uuid, group_id=group_id)
         edges = [_has_episode_edge_from_record(r) for r in records]
         if len(edges) == 0:
             raise EdgeNotFoundError(uuid)
@@ -128,18 +147,19 @@ class RelateHasEpisodeEdgeOperations(HasEpisodeEdgeOperations):
         self,
         executor: QueryExecutor,
         uuids: list[str],
+        group_id: str,
     ) -> list[HasEpisodeEdge]:
         if not uuids:
             return []
         query = (
             """
             MATCH (n:Saga)-[e:HAS_EPISODE]->(m:Episodic)
-            WHERE e.uuid IN $uuids
+            WHERE e.uuid IN $uuids AND e.group_id = $group_id
             RETURN
             """
             + HAS_EPISODE_EDGE_RETURN
         )
-        records, _, _ = await executor.execute_query(query, uuids=uuids)
+        records, _, _ = await executor.execute_query(query, uuids=uuids, group_id=group_id)
         return [_has_episode_edge_from_record(r) for r in records]
 
     async def get_by_group_ids(

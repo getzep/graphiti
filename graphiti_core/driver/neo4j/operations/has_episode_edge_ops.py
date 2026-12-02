@@ -17,6 +17,7 @@ limitations under the License.
 import logging
 from typing import Any
 
+from graphiti_core.driver.neo4j.operations.utils import execute_batched_relationship_delete
 from graphiti_core.driver.operations.has_episode_edge_ops import HasEpisodeEdgeOperations
 from graphiti_core.driver.query_executor import QueryExecutor, Transaction
 from graphiti_core.edges import HasEpisodeEdge
@@ -78,13 +79,13 @@ class Neo4jHasEpisodeEdgeOperations(HasEpisodeEdgeOperations):
         tx: Transaction | None = None,
     ) -> None:
         query = """
-            MATCH (n:Saga)-[e:HAS_EPISODE {uuid: $uuid}]->(m:Episodic)
+            MATCH (n:Saga)-[e:HAS_EPISODE {uuid: $uuid, group_id: $group_id}]->(m:Episodic)
             DELETE e
         """
         if tx is not None:
-            await tx.run(query, uuid=edge.uuid)
+            await tx.run(query, uuid=edge.uuid, group_id=edge.group_id)
         else:
-            await executor.execute_query(query, uuid=edge.uuid)
+            await executor.execute_query(query, uuid=edge.uuid, group_id=edge.group_id)
 
         logger.debug(f'Deleted Edge: {edge.uuid}')
 
@@ -92,31 +93,50 @@ class Neo4jHasEpisodeEdgeOperations(HasEpisodeEdgeOperations):
         self,
         executor: QueryExecutor,
         uuids: list[str],
+        group_id: str,
         tx: Transaction | None = None,
     ) -> None:
         query = """
             MATCH (n:Saga)-[e:HAS_EPISODE]->(m:Episodic)
-            WHERE e.uuid IN $uuids
+            WHERE e.uuid IN $uuids AND e.group_id = $group_id
             DELETE e
         """
         if tx is not None:
-            await tx.run(query, uuids=uuids)
+            await tx.run(query, uuids=uuids, group_id=group_id)
         else:
-            await executor.execute_query(query, uuids=uuids)
+            await executor.execute_query(query, uuids=uuids, group_id=group_id)
+
+    async def delete_by_group_id(
+        self,
+        executor: QueryExecutor,
+        group_id: str,
+        tx: Transaction | None = None,
+        batch_size: int = 100,
+    ) -> None:
+        match_query = """
+            MATCH (:Saga)-[r:HAS_EPISODE]->(:Episodic)
+            WHERE r.group_id = $group_id
+        """
+        await execute_batched_relationship_delete(
+            executor, tx, match_query, batch_size, group_id=group_id
+        )
 
     async def get_by_uuid(
         self,
         executor: QueryExecutor,
         uuid: str,
+        group_id: str,
     ) -> HasEpisodeEdge:
         query = (
             """
-            MATCH (n:Saga)-[e:HAS_EPISODE {uuid: $uuid}]->(m:Episodic)
+            MATCH (n:Saga)-[e:HAS_EPISODE {uuid: $uuid, group_id: $group_id}]->(m:Episodic)
             RETURN
             """
             + HAS_EPISODE_EDGE_RETURN
         )
-        records, _, _ = await executor.execute_query(query, uuid=uuid, routing_='r')
+        records, _, _ = await executor.execute_query(
+            query, uuid=uuid, group_id=group_id, routing_='r'
+        )
         edges = [_has_episode_edge_from_record(r) for r in records]
         if len(edges) == 0:
             raise EdgeNotFoundError(uuid)
@@ -126,16 +146,19 @@ class Neo4jHasEpisodeEdgeOperations(HasEpisodeEdgeOperations):
         self,
         executor: QueryExecutor,
         uuids: list[str],
+        group_id: str,
     ) -> list[HasEpisodeEdge]:
         query = (
             """
             MATCH (n:Saga)-[e:HAS_EPISODE]->(m:Episodic)
-            WHERE e.uuid IN $uuids
+            WHERE e.uuid IN $uuids AND e.group_id = $group_id
             RETURN
             """
             + HAS_EPISODE_EDGE_RETURN
         )
-        records, _, _ = await executor.execute_query(query, uuids=uuids, routing_='r')
+        records, _, _ = await executor.execute_query(
+            query, uuids=uuids, group_id=group_id, routing_='r'
+        )
         return [_has_episode_edge_from_record(r) for r in records]
 
     async def get_by_group_ids(

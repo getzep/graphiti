@@ -22,6 +22,7 @@ from typing import TYPE_CHECKING, Any
 
 from pydantic import BaseModel
 
+from graphiti_core.driver.operation_utils import require_entity_node_ops
 from graphiti_core.edges import EntityEdge
 from graphiti_core.graphiti_types import GraphitiClients, generate_prompt_response
 from graphiti_core.helpers import semaphore_gather
@@ -530,7 +531,7 @@ async def _collect_identity_property_candidate_nodes(
 
         _, identity_values = identity_key
         try:
-            return await EntityNode.get_by_attribute_values(
+            return await require_entity_node_ops(clients.driver).get_by_attribute_values(
                 clients.driver,
                 node.group_id,
                 dict(identity_values),
@@ -573,7 +574,9 @@ async def _collect_exact_name_candidate_nodes(
         return [[] for _ in extracted_nodes]
 
     try:
-        candidate_nodes = await EntityNode.get_by_names(clients.driver, names, group_ids)
+        candidate_nodes = await require_entity_node_ops(clients.driver).get_by_names(
+            clients.driver, names, group_ids
+        )
     except Exception:
         logger.warning(
             'Exact-name node candidate lookup failed; falling back to semantic search',

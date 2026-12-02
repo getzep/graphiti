@@ -1,0 +1,228 @@
+from __future__ import annotations
+
+import importlib
+import inspect
+import pkgutil
+from contextlib import suppress
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from graphiti_core.edges import EntityEdge
+from graphiti_core.errors import EdgeNotFoundError, NodeNotFoundError
+from graphiti_core.graphiti import Graphiti
+from graphiti_core.nodes import CommunityNode, EntityNode
+from graphiti_core.search.search_filters import SearchFilters
+
+GROUP_ID = 'query-filter-test'
+GROUP_IDS = [GROUP_ID]
+
+
+class RecordingExecutor:
+    def __init__(self) -> None:
+        self.calls: list[tuple[str, dict[str, Any]]] = []
+
+    async def execute_query(
+        self, cypher_query: str, **params: Any
+    ) -> tuple[list[Any], None, list[str]]:
+        self.calls.append((cypher_query, params))
+        return [], None, []
+
+    def clone(self, **_kwargs: Any) -> RecordingExecutor:
+        return self
+
+    def session(self) -> RecordingSession:
+        return RecordingSession(self)
+
+
+class RecordingSession:
+    def __init__(self, executor: RecordingExecutor) -> None:
+        self.executor = executor
+
+    async def __aenter__(self) -> RecordingSession:
+        return self
+
+    async def __aexit__(self, *_args: Any) -> None:
+        return None
+
+    async def run(self, query: str, **params: Any) -> RecordingResult:
+        self.executor.calls.append((query, params))
+        return RecordingResult()
+
+
+class RecordingResult:
+    async def consume(self) -> None:
+        return None
+
+
+class RecordingSearchDriver:
+    def run_aoss_query(self, _index: str, _query: str, limit: int = 10) -> dict[str, Any]:
+        return {
+            'hits': {
+                'total': {'value': 1},
+                'hits': [
+                    {
+                        '_source': {'uuid': 'record-uuid'},
+                        '_score': 1.0,
+                    }
+                ][:limit],
+            }
+        }
+
+
+def _group_operation_methods() -> list[tuple[type[Any], str]]:
+    cases: list[tuple[type[Any], str]] = []
+    root = Path(__file__).parents[1] / 'graphiti_core' / 'driver'
+    for provider in ('neo4j', 'falkordb', 'neptune', 'relate'):
+        operations_path = root / provider / 'operations'
+        for module_info in pkgutil.iter_modules([str(operations_path)]):
+            module_name = f'graphiti_core.driver.{provider}.operations.{module_info.name}'
+            module = importlib.import_module(module_name)
+            for _, operations_class in inspect.getmembers(module, inspect.isclass):
+                if (
+                    operations_class.__module__ != module.__name__
+                    or not operations_class.__name__.endswith('Operations')
+                ):
+                    continue
+
+                for method_name, method in inspect.getmembers(operations_class, inspect.isfunction):
+                    if method.__module__ != module.__name__:
+                        continue
+                    if not {'group_id', 'group_ids'}.intersection(
+                        inspect.signature(method).parameters
+                    ):
+                        continue
+                    if inspect.iscoroutinefunction(method):
+                        cases.append((operations_class, method_name))
+    return cases
+
+
+def _parameter_value(
+    name: str,
+    operations_class: type[Any],
+    executor: RecordingExecutor,
+) -> Any:
+    if name in {'executor', 'driver'}:
+        return executor
+    if name == 'group_id':
+        return GROUP_ID
+    if name == 'group_ids':
+        return GROUP_IDS
+    if name in {'uuid', 'entity_node_uuid', 'node_uuid', 'source_node_uuid', 'target_node_uuid'}:
+        return 'record-uuid'
+    if name in {'uuids', 'origin_uuids'}:
+        return ['record-uuid']
+    if name == 'node':
+        node_class = CommunityNode if 'Community' in operations_class.__name__ else EntityNode
+        return node_class(name='record', group_id=GROUP_ID)
+    if name == 'nodes':
+        return [EntityNode(name='record', group_id=GROUP_ID)]
+    if name == 'edge':
+        return EntityEdge(
+            source_node_uuid='source-uuid',
+            target_node_uuid='target-uuid',
+            name='RELATES_TO',
+            fact='record fact',
+            group_id=GROUP_ID,
+            created_at=datetime(2025, 1, 1, tzinfo=timezone.utc),
+        )
+    if name == 'edges':
+        return [
+            EntityEdge(
+                source_node_uuid='source-uuid',
+                target_node_uuid='target-uuid',
+                name='RELATES_TO',
+                fact='record fact',
+                group_id=GROUP_ID,
+                created_at=datetime(2025, 1, 1, tzinfo=timezone.utc),
+            )
+        ]
+    if name == 'reference_time':
+        return datetime(2025, 1, 1, tzinfo=timezone.utc)
+    if name == 'search_filter':
+        return SearchFilters()
+    if name == 'search_vector':
+        return [0.1, 0.2]
+    if name == 'query':
+        return 'record query'
+    if name == 'attributes':
+        return {'name': 'record'}
+    if name == 'max_depth':
+        return 1
+    raise AssertionError(f'Add a test value for required operation parameter {name!r}')
+
+
+GROUP_OPERATION_METHODS = _group_operation_methods()
+
+
+def test_add_episode_bulk_group_id_is_keyword_only() -> None:
+    group_id_parameter = inspect.signature(Graphiti.add_episode_bulk).parameters['group_id']
+
+    assert group_id_parameter.kind is inspect.Parameter.KEYWORD_ONLY
+
+
+def test_group_filter_guard_includes_edge_group_deletes() -> None:
+    expected = {
+        (f'{provider}{edge_type}Operations', 'delete_by_group_id')
+        for provider in ('Neo4j', 'Falkor', 'Neptune', 'Relate')
+        for edge_type in (
+            'EntityEdge',
+            'EpisodicEdge',
+            'CommunityEdge',
+            'HasEpisodeEdge',
+            'NextEpisodeEdge',
+        )
+    }
+    guarded = {
+        (operations_class.__name__, method) for operations_class, method in GROUP_OPERATION_METHODS
+    }
+
+    assert expected <= guarded
+
+
+@pytest.mark.parametrize(
+    ('operations_class', 'method_name'),
+    GROUP_OPERATION_METHODS,
+    ids=[
+        f'{operations_class.__name__}.{method_name}'
+        for operations_class, method_name in GROUP_OPERATION_METHODS
+    ],
+)
+@pytest.mark.asyncio
+async def test_group_operation_queries_filter_and_pass_group(
+    operations_class: type[Any],
+    method_name: str,
+) -> None:
+    if operations_class.__name__ == 'NeptuneSearchOperations':
+        operation = operations_class(driver=RecordingSearchDriver())
+    else:
+        operation = operations_class()
+    method = getattr(operation, method_name)
+    signature = inspect.signature(method)
+    executor = RecordingExecutor()
+    kwargs: dict[str, Any] = {}
+    group_parameters: dict[str, Any] = {}
+
+    for name, parameter in signature.parameters.items():
+        if name in {'group_id', 'group_ids'}:
+            value = GROUP_ID if name == 'group_id' else GROUP_IDS
+            kwargs[name] = value
+            group_parameters[name] = value
+        elif parameter.default is inspect.Parameter.empty:
+            kwargs[name] = _parameter_value(name, operations_class, executor)
+
+    with suppress(EdgeNotFoundError, NodeNotFoundError):
+        await method(**kwargs)
+
+    assert executor.calls, f'{operations_class.__name__}.{method_name} did not execute a query'
+    for query, params in executor.calls:
+        query_text = str(query)
+        for name, value in group_parameters.items():
+            assert f'${name}' in query_text, (
+                f'{operations_class.__name__}.{method_name} query omits ${name}: {query_text}'
+            )
+            assert params.get(name) == value, (
+                f'{operations_class.__name__}.{method_name} did not pass {name}={value!r}'
+            )

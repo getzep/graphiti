@@ -95,14 +95,14 @@ class NeptuneEntityNodeOperations(EntityNodeOperations):
         tx: Transaction | None = None,
     ) -> None:
         query = """
-            MATCH (n {uuid: $uuid})
-            WHERE n:Entity OR n:Episodic OR n:Community
+            MATCH (n {uuid: $uuid, group_id: $group_id})
+            WHERE (n:Entity OR n:Episodic OR n:Community) AND n.group_id = $group_id
             DETACH DELETE n
         """
         if tx is not None:
-            await tx.run(query, uuid=node.uuid)
+            await tx.run(query, uuid=node.uuid, group_id=node.group_id)
         else:
-            await executor.execute_query(query, uuid=node.uuid)
+            await executor.execute_query(query, uuid=node.uuid, group_id=node.group_id)
 
         logger.debug(f'Deleted Node: {node.uuid}')
 
@@ -126,29 +126,31 @@ class NeptuneEntityNodeOperations(EntityNodeOperations):
         self,
         executor: QueryExecutor,
         uuids: list[str],
+        group_id: str,
         tx: Transaction | None = None,
         batch_size: int = 100,
     ) -> None:
         query = """
             MATCH (n:Entity)
-            WHERE n.uuid IN $uuids
+            WHERE n.uuid IN $uuids AND n.group_id = $group_id
             DETACH DELETE n
         """
         if tx is not None:
-            await tx.run(query, uuids=uuids)
+            await tx.run(query, uuids=uuids, group_id=group_id)
         else:
-            await executor.execute_query(query, uuids=uuids)
+            await executor.execute_query(query, uuids=uuids, group_id=group_id)
 
     async def get_by_uuid(
         self,
         executor: QueryExecutor,
         uuid: str,
+        group_id: str,
     ) -> EntityNode:
         query = """
-            MATCH (n:Entity {uuid: $uuid})
+            MATCH (n:Entity {uuid: $uuid, group_id: $group_id})
             RETURN
             """ + get_entity_node_return_query(GraphProvider.NEPTUNE)
-        records, _, _ = await executor.execute_query(query, uuid=uuid)
+        records, _, _ = await executor.execute_query(query, uuid=uuid, group_id=group_id)
         nodes = [entity_node_from_record(r) for r in records]
         if len(nodes) == 0:
             raise NodeNotFoundError(uuid)
@@ -158,13 +160,15 @@ class NeptuneEntityNodeOperations(EntityNodeOperations):
         self,
         executor: QueryExecutor,
         uuids: list[str],
+        group_id: str,
     ) -> list[EntityNode]:
+        _ = group_id
         query = """
             MATCH (n:Entity)
-            WHERE n.uuid IN $uuids
+            WHERE n.uuid IN $uuids AND n.group_id = $group_id
             RETURN
             """ + get_entity_node_return_query(GraphProvider.NEPTUNE)
-        records, _, _ = await executor.execute_query(query, uuids=uuids)
+        records, _, _ = await executor.execute_query(query, uuids=uuids, group_id=group_id)
         return [entity_node_from_record(r) for r in records]
 
     async def get_by_group_ids(
@@ -173,9 +177,17 @@ class NeptuneEntityNodeOperations(EntityNodeOperations):
         group_ids: list[str],
         limit: int | None = None,
         uuid_cursor: str | None = None,
+        with_embeddings: bool = False,
     ) -> list[EntityNode]:
         cursor_clause = 'AND n.uuid < $uuid' if uuid_cursor else ''
         limit_clause = 'LIMIT $limit' if limit is not None else ''
+        with_embeddings_clause = (
+            """,
+            n.name_embedding AS name_embedding
+            """
+            if with_embeddings
+            else ''
+        )
         query = (
             """
             MATCH (n:Entity)
@@ -186,6 +198,7 @@ class NeptuneEntityNodeOperations(EntityNodeOperations):
             RETURN
             """
             + get_entity_node_return_query(GraphProvider.NEPTUNE)
+            + with_embeddings_clause
             + """
             ORDER BY n.uuid DESC
             """
@@ -197,18 +210,24 @@ class NeptuneEntityNodeOperations(EntityNodeOperations):
             uuid=uuid_cursor,
             limit=limit,
         )
+        if with_embeddings:
+            for record in records:
+                embedding = record.get('name_embedding')
+                if isinstance(embedding, str):
+                    record['name_embedding'] = list(map(float, embedding.split(',')))
         return [entity_node_from_record(r) for r in records]
 
     async def load_embeddings(
         self,
         executor: QueryExecutor,
         node: EntityNode,
+        group_id: str,
     ) -> None:
         query = """
-            MATCH (n:Entity {uuid: $uuid})
+            MATCH (n:Entity {uuid: $uuid, group_id: $group_id})
             RETURN [x IN split(n.name_embedding, ",") | toFloat(x)] AS name_embedding
         """
-        records, _, _ = await executor.execute_query(query, uuid=node.uuid)
+        records, _, _ = await executor.execute_query(query, uuid=node.uuid, group_id=group_id)
         if len(records) == 0:
             raise NodeNotFoundError(node.uuid)
         node.name_embedding = records[0]['name_embedding']
@@ -217,15 +236,16 @@ class NeptuneEntityNodeOperations(EntityNodeOperations):
         self,
         executor: QueryExecutor,
         nodes: list[EntityNode],
+        group_id: str,
         batch_size: int = 100,
     ) -> None:
         uuids = [n.uuid for n in nodes]
         query = """
             MATCH (n:Entity)
-            WHERE n.uuid IN $uuids
+            WHERE n.uuid IN $uuids AND n.group_id = $group_id
             RETURN DISTINCT n.uuid AS uuid, [x IN split(n.name_embedding, ",") | toFloat(x)] AS name_embedding
         """
-        records, _, _ = await executor.execute_query(query, uuids=uuids)
+        records, _, _ = await executor.execute_query(query, uuids=uuids, group_id=group_id)
         embedding_map = {r['uuid']: r['name_embedding'] for r in records}
         for node in nodes:
             if node.uuid in embedding_map:
