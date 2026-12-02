@@ -22,7 +22,7 @@ import os
 import re
 import sys
 import uuid
-from datetime import datetime, timezone, UTC
+from datetime import UTC, datetime
 from typing import Any
 
 from pydantic import BaseModel

@@ -12,7 +12,7 @@ unit-tested without a live database or LLM:
   ``dict[tuple[str, str], list[str]]`` shape expected by ``Graphiti.add_episode``.
 """
 
-from datetime import datetime, timezone, UTC
+from datetime import UTC, datetime
 
 from graphiti_core.search.search_filters import (
     ComparisonOperator,

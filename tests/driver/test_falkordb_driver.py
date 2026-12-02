@@ -16,7 +16,7 @@ limitations under the License.
 
 import os
 import unittest
-from datetime import datetime, timezone, UTC
+from datetime import UTC, datetime, timezone
 from unittest.mock import AsyncMock, MagicMock, call, patch
 
 import pytest

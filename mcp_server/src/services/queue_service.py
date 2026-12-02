@@ -3,7 +3,7 @@
 import asyncio
 import logging
 from collections.abc import Awaitable, Callable
-from datetime import datetime, timezone, UTC
+from datetime import UTC, datetime
 
 from graphiti_core.graphiti import Graphiti
 from graphiti_core.nodes import EpisodeType

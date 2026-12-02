@@ -7,7 +7,7 @@ route their reads and writes through a driver bound to the requested group.
 
 from __future__ import annotations
 
-from datetime import datetime, timezone, UTC
+from datetime import UTC, datetime
 from types import SimpleNamespace
 
 import pytest

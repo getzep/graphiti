@@ -17,7 +17,7 @@ limitations under the License.
 import asyncio
 import logging
 import os
-from datetime import datetime, timezone, UTC
+from datetime import UTC, datetime
 from logging import INFO
 from uuid import uuid4
 

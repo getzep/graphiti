@@ -4,7 +4,7 @@ import importlib
 import inspect
 import pkgutil
 from contextlib import suppress
-from datetime import datetime, timezone, UTC
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 

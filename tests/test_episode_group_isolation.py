@@ -16,7 +16,7 @@ limitations under the License.
 
 # Regression coverage for group-scoped episode UUID resolution.
 
-from datetime import datetime, timezone, UTC
+from datetime import UTC, datetime
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import AsyncMock, Mock

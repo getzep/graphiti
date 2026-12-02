@@ -1,6 +1,6 @@
 """Tests for graphiti_core.utils.text_utils."""
 
-from datetime import datetime, timezone, UTC
+from datetime import UTC, datetime
 from unittest.mock import MagicMock
 
 from graphiti_core.utils.text_utils import concatenate_episodes, concatenate_timeline

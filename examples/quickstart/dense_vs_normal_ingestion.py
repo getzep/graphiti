@@ -38,7 +38,7 @@ import asyncio
 import json
 import logging
 import os
-from datetime import datetime, timezone, UTC
+from datetime import UTC, datetime
 from logging import INFO
 
 from dotenv import load_dotenv
