@@ -298,6 +298,15 @@ class _LegacyOperations:
                 else:
                     if not iscoroutinefunction(legacy_method):
                         return await operation(*args, **kwargs)
+                    if values.get('tx') is not None:
+                        legacy_parameters = signature(legacy_method).parameters
+                        accepts_tx = 'tx' in legacy_parameters or any(
+                            parameter.kind == parameter.VAR_KEYWORD
+                            for parameter in legacy_parameters.values()
+                        )
+                        if not accepts_tx:
+                            return await operation(*args, **kwargs)
+                        hook_kwargs['tx'] = values['tx']
                     try:
                         return await legacy_method(
                             *(values[argument] for argument in hook.arguments), **hook_kwargs
