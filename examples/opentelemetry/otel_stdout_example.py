@@ -99,11 +99,14 @@ async def main():
                 source=episode['type'],
                 source_description=episode['description'],
                 reference_time=datetime.now(timezone.utc),
+                group_id='default',
             )
             print(f'Added episode: Episode {i} ({episode["type"].value})')
 
         print("\nSearching for: 'Who was the California Attorney General?'\n")
-        results = await graphiti.search('Who was the California Attorney General?')
+        results = await graphiti.search(
+            'Who was the California Attorney General?', group_ids=['default']
+        )
 
         print('Search Results:')
         for idx, result in enumerate(results[:3]):
@@ -113,7 +116,9 @@ async def main():
                 print(f'  Valid from: {result.valid_at}')
 
         print("\nSearching for: 'What positions has Gavin Newsom held?'\n")
-        results = await graphiti.search('What positions has Gavin Newsom held?')
+        results = await graphiti.search(
+            'What positions has Gavin Newsom held?', group_ids=['default']
+        )
 
         print('Search Results:')
         for idx, result in enumerate(results[:3]):

@@ -43,7 +43,7 @@ from graphiti_core.ingestion import (  # noqa: E402
     scheduler,
 )
 from graphiti_core.ingestion.phases import commit_unit, enrich_unit  # noqa: E402
-from graphiti_core.nodes import EntityNode, EpisodeType, EpisodicNode  # noqa: E402
+from graphiti_core.nodes import EntityNode, EpisodeType  # noqa: E402
 from graphiti_core.utils.bulk_utils import (  # noqa: E402
     add_nodes_and_edges_bulk,
     execute_write_with_timeout,
@@ -178,7 +178,7 @@ async def test_two_units_of_one_window_merge_a_node_and_an_edge(graphiti):
     unit_1 = await admit(graphiti, 'episode-1')
     unit_2 = await admit(graphiti, 'episode-2')
     # The episode nodes are visible after admission, with no entity edges.
-    stored_episode = await EpisodicNode.get_by_uuid(driver, unit_2.episodes[0].uuid)
+    stored_episode = await driver.episode_node_ops.get_by_uuid(driver, unit_2.episodes[0].uuid)
     assert stored_episode.entity_edges == []
 
     change_set_1 = await analyze(
@@ -206,17 +206,17 @@ async def test_two_units_of_one_window_merge_a_node_and_an_edge(graphiti):
     assert result_2.report['repair.c5.edge_merged'] == 1
     assert result_2.report['repair.llm_calls'] == 0
 
-    nodes = await EntityNode.get_by_group_ids(driver, [GROUP])
+    nodes = await driver.entity_node_ops.get_by_group_ids(driver, [GROUP])
     assert sorted(item.uuid for item in nodes) == ['a1', 'b1']
-    edges = await EntityEdge.get_by_group_ids(driver, [GROUP])
+    edges = await driver.entity_edge_ops.get_by_group_ids(driver, [GROUP])
     assert [item.uuid for item in edges] == ['e1']
     assert edges[0].episodes == [unit_1.episodes[0].uuid, unit_2.episodes[0].uuid]
-    stored_episode = await EpisodicNode.get_by_uuid(driver, unit_2.episodes[0].uuid)
+    stored_episode = await driver.episode_node_ops.get_by_uuid(driver, unit_2.episodes[0].uuid)
     assert stored_episode.entity_edges == ['e1']
 
     await enrich(graphiti, unit_1, result_1)
     await enrich(graphiti, unit_2, result_2)
-    (company,) = await EntityNode.get_by_uuids(driver, ['a1'])
+    (company,) = await driver.entity_node_ops.get_by_uuids(driver, ['a1'])
     assert company.summary == '+episode-1+episode-2'
     assert set(company.labels) == {'Entity', 'Company'}
 
@@ -236,12 +236,12 @@ async def test_update_queries_do_not_create_a_deleted_record(graphiti):
     await execute_write_with_timeout(
         driver, 30.0, update_entity_nodes_tx, [stored_nodes[0]], embedder, driver=driver
     )
-    assert (await EntityEdge.get_by_uuids(driver, ['e0']))[0].episodes == ['ep-x']
-    assert (await EntityNode.get_by_uuids(driver, ['s1']))[0].summary == 'changed'
+    assert (await driver.entity_edge_ops.get_by_uuids(driver, ['e0']))[0].episodes == ['ep-x']
+    assert (await driver.entity_node_ops.get_by_uuids(driver, ['s1']))[0].summary == 'changed'
 
     # After a delete, the same update writes nothing.
-    await stored_edge.delete(driver)
-    await stored_nodes[1].delete(driver)
+    await driver.entity_edge_ops.delete(driver, stored_edge)
+    await driver.entity_node_ops.delete(driver, stored_nodes[1])
     await execute_write_with_timeout(
         driver, 30.0, update_entity_edges_tx, [stored_edge], embedder, driver=driver
     )
@@ -274,14 +274,14 @@ async def test_commit_drops_an_operation_on_a_deleted_edge(graphiti):
         ],
         node_uuids=['s1'],
     )
-    await stored_edge.delete(driver)
+    await driver.entity_edge_ops.delete(driver, stored_edge)
 
     result = await commit(graphiti, unit, change_set)
     await enrich(graphiti, unit, result)
 
     assert result.report['operation.dropped'] == 1
     assert await GraphReader(graphiti.clients).edges_by_uuids(['e0']) == []
-    (person,) = await EntityNode.get_by_uuids(driver, ['s1'])
+    (person,) = await driver.entity_node_ops.get_by_uuids(driver, ['s1'])
     assert set(person.labels) == {'Entity', 'Person'}
     assert person.summary == '+episode-1'
 
@@ -324,14 +324,14 @@ async def test_scheduler_runs_many_units_on_one_graph(graphiti, monkeypatch):
 
     assert [seq_by_episode[name] for name in episode_names] == list(range(1, 25))
     driver = graphiti.driver
-    nodes = await EntityNode.get_by_group_ids(driver, [GROUP])
+    nodes = await driver.entity_node_ops.get_by_group_ids(driver, [GROUP])
     by_name: dict[str, list[EntityNode]] = {}
     for item in nodes:
         by_name.setdefault(item.name, []).append(item)
     # Each company exists one time. Each person exists one time.
     assert all(len(items) == 1 for items in by_name.values()), by_name.keys()
     assert len(nodes) == len(names) + 24
-    edges = await EntityEdge.get_by_group_ids(driver, [GROUP])
+    edges = await driver.entity_edge_ops.get_by_group_ids(driver, [GROUP])
     assert len(edges) == 24
     company_uuids = {by_name[name][0].uuid for name in names}
     assert {item.target_node_uuid for item in edges} == company_uuids

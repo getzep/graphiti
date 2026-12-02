@@ -26,14 +26,23 @@ import pytest
 
 import graphiti_core.graphiti as graphiti_module
 from graphiti_core.driver.driver import GraphProvider
+from graphiti_core.driver.neo4j.operations.entity_edge_ops import Neo4jEntityEdgeOperations
+from graphiti_core.driver.neo4j.operations.episode_node_ops import Neo4jEpisodeNodeOperations
+from graphiti_core.driver.operations.episode_node_ops import (
+    get_episode_by_uuid,
+    get_episodes_by_uuids,
+)
+from graphiti_core.driver.relate.graph_operations_interface import (
+    RelateGraphOperationsInterface,
+)
 from graphiti_core.edges import EntityEdge, HasEpisodeEdge
-from graphiti_core.errors import EdgeNotFoundError, NodeNotFoundError
+from graphiti_core.errors import EdgeNotFoundError, GroupIdValidationError, NodeNotFoundError
 from graphiti_core.graphiti import Graphiti
 from graphiti_core.models.edges.edge_db_queries import (
     HAS_EPISODE_EDGE_SAVE,
     NEXT_EPISODE_EDGE_SAVE,
 )
-from graphiti_core.nodes import EntityNode, EpisodeType, EpisodicNode, Node, SagaNode
+from graphiti_core.nodes import EntityNode, EpisodeType, EpisodicNode, SagaNode
 from graphiti_core.utils.maintenance.graph_data_operations import clear_data
 
 
@@ -77,6 +86,14 @@ class StubDriver:
 
     def __init__(self, records: list[dict[str, Any]] | None = None):
         self.graph_operations_interface: Any = None
+        self.entity_edge_ops = Neo4jEntityEdgeOperations()
+        self.episode_node_ops = Neo4jEpisodeNodeOperations()
+        self.entity_node_ops = Mock()
+        self.entity_node_ops.get_by_uuid = AsyncMock()
+        self.entity_node_ops.delete_by_uuids = AsyncMock()
+        self.saga_node_ops = Mock()
+        self.saga_node_ops.get_by_uuid = AsyncMock()
+        self.saga_node_ops.save = AsyncMock()
         self.records = records or []
         self.calls: list[tuple[str, dict[str, Any]]] = []
 
@@ -85,41 +102,14 @@ class StubDriver:
         return self.records, None, None
 
 
-class ForeignEpisodeOperations:
-    async def episodic_node_get_by_uuid(self, cls, driver, uuid):
-        return EpisodicNode(
-            uuid=uuid,
-            name='foreign',
-            group_id='group-b',
-            source=EpisodeType.text,
-            source_description='test',
-            content='foreign content',
-            valid_at=datetime(2026, 1, 1, tzinfo=timezone.utc),
-        )
-
-
-class EntityEdgeOperations:
-    def __init__(self, edge, edges=None):
-        self.edge = edge
-        self.edges = edges or [edge]
-
-    async def edge_get_by_uuid(self, cls, driver, uuid):
-        return self.edge
-
-    async def edge_get_by_uuids(self, cls, driver, uuids):
-        return self.edges
-
-
 @pytest.mark.asyncio
 async def test_episode_uuid_query_binds_requested_group():
     driver = StubDriver([episode_record()])
 
-    episode = await EpisodicNode.get_by_uuid(  # type: ignore[arg-type]
-        driver, 'episode-a', group_id='group-a'
-    )
+    episode = await get_episode_by_uuid(driver, 'episode-a', group_id='group-a')
 
     query, params = driver.calls[0]
-    assert 'WHERE e.group_id = $group_id' in query
+    assert 'group_id: $group_id' in query
     assert params['group_id'] == 'group-a'
     assert episode.group_id == 'group-a'
 
@@ -129,11 +119,8 @@ async def test_predecessor_list_rejects_missing_scoped_uuid():
     driver = StubDriver([episode_record(), episode_record(uuid='episode-b', group_id='group-b')])
 
     with pytest.raises(NodeNotFoundError, match='episode-b'):
-        await EpisodicNode.get_by_uuids(  # type: ignore[arg-type]
-            driver,
-            ['episode-a', 'episode-b'],
-            group_id='group-a',
-            require_all=True,
+        await get_episodes_by_uuids(
+            driver, ['episode-a', 'episode-b'], group_id='group-a', require_all=True
         )
 
     query, params = driver.calls[0]
@@ -144,24 +131,33 @@ async def test_predecessor_list_rejects_missing_scoped_uuid():
 @pytest.mark.asyncio
 async def test_custom_episode_lookup_rejects_foreign_result():
     driver = StubDriver()
-    driver.graph_operations_interface = ForeignEpisodeOperations()
+    driver.episode_node_ops.get_by_uuid = AsyncMock(
+        return_value=EpisodicNode(
+            uuid='episode-b',
+            name='foreign',
+            group_id='group-b',
+            source=EpisodeType.text,
+            source_description='test',
+            content='foreign content',
+            valid_at=datetime(2026, 1, 1, tzinfo=timezone.utc),
+        )
+    )
 
     with pytest.raises(NodeNotFoundError, match='episode-b'):
-        await EpisodicNode.get_by_uuid(  # type: ignore[arg-type]
-            driver, 'episode-b', group_id='group-a'
-        )
+        await get_episode_by_uuid(driver, 'episode-b', group_id='group-a')
 
     assert driver.calls == []
 
 
 @pytest.mark.asyncio
-async def test_unscoped_episode_lookup_remains_supported():
+async def test_episode_lookup_requires_group_filter():
     driver = StubDriver([episode_record()])
 
-    episode = await EpisodicNode.get_by_uuid(driver, 'episode-a')  # type: ignore[arg-type]
+    episode = await driver.episode_node_ops.get_by_uuid(driver, 'episode-a', group_id='group-a')
 
-    query, _ = driver.calls[0]
-    assert 'WHERE e.group_id = $group_id' not in query
+    query, params = driver.calls[0]
+    assert 'group_id: $group_id' in query
+    assert params['group_id'] == 'group-a'
     assert episode.uuid == 'episode-a'
 
 
@@ -231,7 +227,7 @@ async def test_triplet_rejects_mismatched_group_before_processing():
         created_at=now,
     )
 
-    with pytest.raises(ValueError, match='does not belong to group group-a'):
+    with pytest.raises(ValueError, match='same group'):
         await Graphiti.__new__(Graphiti).add_triplet(source, edge, target)
 
 
@@ -239,12 +235,10 @@ async def test_triplet_rejects_mismatched_group_before_processing():
 async def test_entity_edge_uuid_lookup_filters_requested_group():
     driver = StubDriver([entity_edge_record()])
 
-    edge = await EntityEdge.get_by_uuid(  # type: ignore[arg-type]
-        driver, 'edge-a', group_id='group-a'
-    )
+    edge = await driver.entity_edge_ops.get_by_uuid(driver, 'edge-a', group_id='group-a')
 
     query, params = driver.calls[0]
-    assert 'WHERE e.group_id = $group_id' in query
+    assert 'group_id: $group_id' in query
     assert params['group_id'] == 'group-a'
     assert edge.group_id == 'group-a'
 
@@ -254,21 +248,19 @@ async def test_entity_edge_uuid_lookup_rejects_foreign_query_result():
     driver = StubDriver([entity_edge_record(group_id='group-b')])
 
     with pytest.raises(EdgeNotFoundError, match='edge-a'):
-        await EntityEdge.get_by_uuid(  # type: ignore[arg-type]
-            driver, 'edge-a', group_id='group-a'
-        )
+        await driver.entity_edge_ops.get_by_uuid(driver, 'edge-a', group_id='group-a')
 
 
 @pytest.mark.asyncio
-async def test_entity_edge_uuid_lookup_keeps_unscoped_behavior():
+async def test_entity_edge_uuid_lookup_requires_group_filter():
     driver = StubDriver([entity_edge_record(group_id='group-b')])
 
-    edge = await EntityEdge.get_by_uuid(driver, 'edge-a')  # type: ignore[arg-type]
+    with pytest.raises(EdgeNotFoundError, match='edge-a'):
+        await driver.entity_edge_ops.get_by_uuid(driver, 'edge-a', group_id='group-a')
 
     query, params = driver.calls[0]
-    assert 'WHERE e.group_id = $group_id' not in query
-    assert params['group_id'] is None
-    assert edge.group_id == 'group-b'
+    assert 'group_id: $group_id' in query
+    assert params['group_id'] == 'group-a'
 
 
 @pytest.mark.asyncio
@@ -277,7 +269,7 @@ async def test_entity_edge_bulk_lookup_filters_foreign_edges():
         [entity_edge_record(), entity_edge_record(uuid='edge-b', group_id='group-b')]
     )
 
-    edges = await EntityEdge.get_by_uuids(  # type: ignore[arg-type]
+    edges = await driver.entity_edge_ops.get_by_uuids(
         driver, ['edge-a', 'edge-b'], group_id='group-a'
     )
 
@@ -288,59 +280,24 @@ async def test_entity_edge_bulk_lookup_filters_foreign_edges():
 
 
 @pytest.mark.asyncio
-async def test_entity_edge_uuid_lookup_filters_graph_operations_result():
-    edge = EntityEdge(
-        uuid='edge-b',
-        group_id='group-b',
-        source_node_uuid='source-b',
-        target_node_uuid='target-b',
-        created_at=datetime(2026, 1, 1, tzinfo=timezone.utc),
-        name='RELATED_TO',
-        fact='source relates to target',
-    )
-    driver = StubDriver()
-    driver.graph_operations_interface = EntityEdgeOperations(edge)
+async def test_entity_edge_uuid_lookup_filters_operation_result():
+    driver = StubDriver([entity_edge_record(uuid='edge-b', group_id='group-b')])
 
     with pytest.raises(EdgeNotFoundError, match='edge-b'):
-        await EntityEdge.get_by_uuid(  # type: ignore[arg-type]
-            driver, 'edge-b', group_id='group-a'
-        )
-
-    assert driver.calls == []
+        await driver.entity_edge_ops.get_by_uuid(driver, 'edge-b', group_id='group-a')
 
 
 @pytest.mark.asyncio
-async def test_entity_edge_bulk_lookup_filters_graph_operations_result():
-    now = datetime(2026, 1, 1, tzinfo=timezone.utc)
-    edges = [
-        EntityEdge(
-            uuid='edge-a',
-            group_id='group-a',
-            source_node_uuid='source-a',
-            target_node_uuid='target-a',
-            created_at=now,
-            name='RELATED_TO',
-            fact='source relates to target',
-        ),
-        EntityEdge(
-            uuid='edge-b',
-            group_id='group-b',
-            source_node_uuid='source-b',
-            target_node_uuid='target-b',
-            created_at=now,
-            name='RELATED_TO',
-            fact='source relates to target',
-        ),
-    ]
-    driver = StubDriver()
-    driver.graph_operations_interface = EntityEdgeOperations(edges[0], edges)
+async def test_entity_edge_bulk_lookup_filters_operation_result():
+    driver = StubDriver(
+        [entity_edge_record(), entity_edge_record(uuid='edge-b', group_id='group-b')]
+    )
 
-    result = await EntityEdge.get_by_uuids(  # type: ignore[arg-type]
+    result = await driver.entity_edge_ops.get_by_uuids(
         driver, ['edge-a', 'edge-b'], group_id='group-a'
     )
 
     assert [edge.uuid for edge in result] == ['edge-a']
-    assert driver.calls == []
 
 
 @pytest.mark.asyncio
@@ -358,7 +315,7 @@ async def test_episode_provenance_forwards_group_to_entity_edge_lookup(monkeypat
     )
     edge_group_ids = []
 
-    async def get_episodes(driver, uuids, group_id=None, require_all=False):
+    async def get_episodes(driver, uuids, group_id=None):
         return [episode]
 
     async def get_edges(driver, uuids, group_id=None):
@@ -368,8 +325,8 @@ async def test_episode_provenance_forwards_group_to_entity_edge_lookup(monkeypat
     async def get_nodes(driver, episodes):
         return []
 
-    monkeypatch.setattr(EpisodicNode, 'get_by_uuids', staticmethod(get_episodes))
-    monkeypatch.setattr(EntityEdge, 'get_by_uuids', staticmethod(get_edges))
+    monkeypatch.setattr(driver.episode_node_ops, 'get_by_uuids', get_episodes)
+    monkeypatch.setattr(driver.entity_edge_ops, 'get_by_uuids', get_edges)
     monkeypatch.setattr(graphiti_module, 'get_mentioned_nodes', get_nodes)
     graphiti = Graphiti.__new__(Graphiti)
     graphiti.driver = driver
@@ -410,10 +367,10 @@ async def test_remove_episode_forwards_group_to_entity_edge_lookup(monkeypatch):
     async def get_nodes(driver, episodes):
         return []
 
-    monkeypatch.setattr(EpisodicNode, 'get_by_uuid', staticmethod(get_episode))
-    monkeypatch.setattr(EntityEdge, 'get_by_uuids', staticmethod(get_edges))
-    monkeypatch.setattr(EpisodicNode, 'delete', AsyncMock())
-    monkeypatch.setattr(Node, 'delete_by_uuids', AsyncMock())
+    monkeypatch.setattr(driver.episode_node_ops, 'get_by_uuid', get_episode)
+    monkeypatch.setattr(driver.entity_edge_ops, 'get_by_uuids', get_edges)
+    monkeypatch.setattr(driver.episode_node_ops, 'delete', AsyncMock())
+    monkeypatch.setattr(driver.entity_node_ops, 'delete_by_uuids', AsyncMock())
     monkeypatch.setattr(graphiti_module, 'get_mentioned_nodes', get_nodes)
     graphiti = Graphiti.__new__(Graphiti)
     graphiti.driver = driver
@@ -436,16 +393,16 @@ async def test_summarize_saga_rejects_foreign_group_before_llm_or_write(monkeypa
     saga = SagaNode(uuid='saga-b', name='saga', group_id='group-b')
     saga_lookup_drivers = []
 
-    async def get_saga(driver, uuid):
+    async def get_saga(driver, uuid, group_id):
         saga_lookup_drivers.append(driver)
         return saga
 
-    monkeypatch.setattr(SagaNode, 'get_by_uuid', staticmethod(get_saga))
+    monkeypatch.setattr(driver.saga_node_ops, 'get_by_uuid', get_saga)
     summary_fetch = AsyncMock()
     llm_call = AsyncMock()
     save_call = AsyncMock()
     monkeypatch.setattr(graphiti_module, 'generate_prompt_response', llm_call)
-    monkeypatch.setattr(SagaNode, 'save', save_call)
+    monkeypatch.setattr(driver.saga_node_ops, 'save', save_call)
     graphiti = Graphiti.__new__(Graphiti)
     graphiti.driver = StubDriver()
     graphiti.clients = SimpleNamespace()
@@ -463,6 +420,134 @@ async def test_summarize_saga_rejects_foreign_group_before_llm_or_write(monkeypa
     summary_fetch.assert_not_awaited()
     llm_call.assert_not_awaited()
     save_call.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_saga_uuid_in_another_group_is_rejected(monkeypatch):
+    driver = StubDriver([{'group_id': 'group-b'}])
+    saga = SagaNode(uuid='saga-a', name='saga', group_id='group-a')
+
+    async def get_saga(driver, uuid, group_id):
+        raise NodeNotFoundError(uuid)
+
+    monkeypatch.setattr(driver.saga_node_ops, 'get_by_uuid', get_saga)
+
+    with pytest.raises(GroupIdValidationError):
+        await graphiti_module._validate_saga_scope(saga, 'group-a', driver)
+
+    query, params = driver.calls[0]
+    assert 'MATCH (n:Saga {uuid: $uuid})' in query
+    assert params == {'uuid': 'saga-a'}
+
+
+@pytest.mark.asyncio
+async def test_add_triplet_rejects_endpoint_uuid_in_another_group(monkeypatch):
+    driver = StubDriver([{'group_id': 'group-b'}])
+
+    async def node_not_found(driver, uuid, group_id):
+        raise NodeNotFoundError(uuid)
+
+    driver.entity_node_ops.get_by_uuid = AsyncMock(side_effect=node_not_found)
+    driver.entity_edge_ops.get_by_uuid = AsyncMock(side_effect=EdgeNotFoundError('edge-a'))
+    source_node = EntityNode(
+        uuid='source-a', name='source', group_id='group-a', name_embedding=[0.0]
+    )
+    target_node = EntityNode(
+        uuid='target-a', name='target', group_id='group-a', name_embedding=[0.0]
+    )
+    edge = EntityEdge(
+        uuid='edge-a',
+        source_node_uuid=source_node.uuid,
+        target_node_uuid=target_node.uuid,
+        name='RELATED_TO',
+        fact='source relates to target',
+        group_id='group-a',
+        created_at=datetime.now(timezone.utc),
+        fact_embedding=[0.0],
+    )
+    graphiti = Graphiti.__new__(Graphiti)
+    graphiti.driver = driver
+    graphiti.clients = SimpleNamespace()
+    graphiti.embedder = object()
+    graphiti.llm_client = object()
+    resolve_nodes = AsyncMock(return_value=([source_node], [], []))
+    monkeypatch.setattr(graphiti_module, 'resolve_extracted_nodes', resolve_nodes)
+    monkeypatch.setattr(
+        graphiti_module, 'search', AsyncMock(return_value=SimpleNamespace(edges=[]))
+    )
+    monkeypatch.setattr(
+        graphiti_module, 'resolve_extracted_edge', AsyncMock(return_value=(edge, [], []))
+    )
+    monkeypatch.setattr(graphiti_module, 'create_entity_edge_embeddings', AsyncMock())
+    monkeypatch.setattr(graphiti_module, 'create_entity_node_embeddings', AsyncMock())
+    monkeypatch.setattr(graphiti_module, 'add_nodes_and_edges_bulk', AsyncMock())
+
+    with pytest.raises(GroupIdValidationError):
+        await graphiti.add_triplet(source_node, edge, target_node)
+
+    resolve_nodes.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_relate_node_embedding_load_partitions_candidates_by_group():
+    nodes = [
+        EntityNode(uuid='node-a', name='A', group_id='group-a'),
+        EntityNode(uuid='node-b', name='B', group_id='group-b'),
+    ]
+    calls = []
+
+    async def load_embeddings(driver, group_nodes, group_id, batch_size):
+        calls.append((group_id, group_nodes))
+        for node in group_nodes:
+            node.name_embedding = [1.0]
+
+    driver = SimpleNamespace(
+        entity_node_ops=SimpleNamespace(load_embeddings_bulk=AsyncMock(side_effect=load_embeddings))
+    )
+
+    result = await RelateGraphOperationsInterface().node_load_embeddings_bulk(driver, nodes)
+
+    assert [group_id for group_id, _ in calls] == ['group-a', 'group-b']
+    assert result == {'node-a': [1.0], 'node-b': [1.0]}
+
+
+@pytest.mark.asyncio
+async def test_relate_edge_embedding_load_partitions_candidates_by_group():
+    edges = [
+        EntityEdge(
+            uuid='edge-a',
+            source_node_uuid='source-a',
+            target_node_uuid='target-a',
+            name='RELATED_TO',
+            fact='A relates to B',
+            group_id='group-a',
+            created_at=datetime.now(timezone.utc),
+        ),
+        EntityEdge(
+            uuid='edge-b',
+            source_node_uuid='source-b',
+            target_node_uuid='target-b',
+            name='RELATED_TO',
+            fact='C relates to D',
+            group_id='group-b',
+            created_at=datetime.now(timezone.utc),
+        ),
+    ]
+    calls = []
+
+    async def load_embeddings(driver, group_edges, group_id, batch_size):
+        calls.append((group_id, group_edges))
+        for edge in group_edges:
+            edge.fact_embedding = [1.0]
+
+    driver = SimpleNamespace(
+        entity_edge_ops=SimpleNamespace(load_embeddings_bulk=AsyncMock(side_effect=load_embeddings))
+    )
+
+    result = await RelateGraphOperationsInterface().edge_load_embeddings_bulk(driver, edges)
+
+    assert [group_id for group_id, _ in calls] == ['group-a', 'group-b']
+    assert result == {'edge-a': [1.0], 'edge-b': [1.0]}
 
 
 @pytest.mark.asyncio
@@ -517,9 +602,9 @@ async def test_summarize_saga_excludes_legacy_foreign_group_episode(graph_driver
     )
 
     try:
-        await saga.save(graph_driver)
-        await episode_a.save(graph_driver)
-        await episode_b.save(graph_driver)
+        await graph_driver.saga_node_ops.save(graph_driver, saga)
+        await graph_driver.episode_node_ops.save(graph_driver, episode_a)
+        await graph_driver.episode_node_ops.save(graph_driver, episode_b)
         await HasEpisodeEdge(
             source_node_uuid=saga.uuid,
             target_node_uuid=episode_a.uuid,
@@ -552,7 +637,7 @@ async def test_summarize_saga_excludes_legacy_foreign_group_episode(graph_driver
             """,
             saga_uuid=saga.uuid,
         )
-        await graphiti.summarize_saga(saga.uuid)
+        await graphiti.summarize_saga(saga.uuid, group_id=group_a)
         unscoped_prompt = '\n'.join(message.content for message in captured_messages[-1])
         assert 'alphamarker group A episode content' in unscoped_prompt
         assert 'betamarker' not in unscoped_prompt
@@ -586,24 +671,25 @@ async def test_add_triplet_rejects_foreign_edge_uuid_without_saving(monkeypatch)
     )
     edge_lookup_calls = []
 
-    async def get_node(driver, uuid):
+    async def get_node(driver, uuid, group_id):
         return source if uuid == source.uuid else target
 
     async def get_edge(driver, uuid, *args, **kwargs):
-        edge_lookup_calls.append((uuid, kwargs))
+        edge_lookup_calls.append((uuid, args, kwargs))
         return foreign_edge
 
     persist = AsyncMock()
-    monkeypatch.setattr(EntityNode, 'get_by_uuid', staticmethod(get_node))
-    monkeypatch.setattr(EntityEdge, 'get_by_uuid', staticmethod(get_edge))
+    graph_driver = StubDriver()
+    monkeypatch.setattr(graph_driver.entity_node_ops, 'get_by_uuid', get_node)
+    monkeypatch.setattr(graph_driver.entity_edge_ops, 'get_by_uuid', get_edge)
     monkeypatch.setattr(graphiti_module, 'add_nodes_and_edges_bulk', persist)
     graphiti = Graphiti.__new__(Graphiti)
-    graphiti.driver = StubDriver()
+    graphiti.driver = graph_driver
     graphiti.clients = SimpleNamespace()
     graphiti.embedder = object()
 
     with pytest.raises(EdgeNotFoundError, match='edge-b'):
         await graphiti.add_triplet(source, edge, target)
 
-    assert edge_lookup_calls == [('edge-b', {})]
+    assert edge_lookup_calls == [('edge-b', ('group-a',), {})]
     persist.assert_not_awaited()

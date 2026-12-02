@@ -51,7 +51,17 @@ class EntityEdgeOperations(ABC):
         self,
         executor: QueryExecutor,
         uuids: list[str],
+        group_id: str,
         tx: Transaction | None = None,
+    ) -> None: ...
+
+    @abstractmethod
+    async def delete_by_group_id(
+        self,
+        executor: QueryExecutor,
+        group_id: str,
+        tx: Transaction | None = None,
+        batch_size: int = 100,
     ) -> None: ...
 
     @abstractmethod
@@ -59,6 +69,7 @@ class EntityEdgeOperations(ABC):
         self,
         executor: QueryExecutor,
         uuid: str,
+        group_id: str,
     ) -> EntityEdge: ...
 
     @abstractmethod
@@ -66,6 +77,7 @@ class EntityEdgeOperations(ABC):
         self,
         executor: QueryExecutor,
         uuids: list[str],
+        group_id: str,
     ) -> list[EntityEdge]: ...
 
     @abstractmethod
@@ -75,6 +87,7 @@ class EntityEdgeOperations(ABC):
         group_ids: list[str],
         limit: int | None = None,
         uuid_cursor: str | None = None,
+        with_embeddings: bool = False,
     ) -> list[EntityEdge]: ...
 
     @abstractmethod
@@ -83,6 +96,7 @@ class EntityEdgeOperations(ABC):
         executor: QueryExecutor,
         source_node_uuid: str,
         target_node_uuid: str,
+        group_id: str,
     ) -> list[EntityEdge]: ...
 
     @abstractmethod
@@ -90,6 +104,7 @@ class EntityEdgeOperations(ABC):
         self,
         executor: QueryExecutor,
         node_uuid: str,
+        group_id: str,
     ) -> list[EntityEdge]: ...
 
     @abstractmethod
@@ -97,6 +112,7 @@ class EntityEdgeOperations(ABC):
         self,
         executor: QueryExecutor,
         edge: EntityEdge,
+        group_id: str,
     ) -> None: ...
 
     @abstractmethod
@@ -104,5 +120,6 @@ class EntityEdgeOperations(ABC):
         self,
         executor: QueryExecutor,
         edges: list[EntityEdge],
+        group_id: str,
         batch_size: int = 100,
     ) -> None: ...

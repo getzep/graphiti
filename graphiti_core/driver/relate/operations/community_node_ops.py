@@ -71,17 +71,17 @@ class RelateCommunityNodeOperations(CommunityNodeOperations):
         tx: Transaction | None = None,
     ) -> None:
         query = """
-            MATCH (n {uuid: $uuid})
-            WHERE n:Entity OR n:Episodic OR n:Community
+            MATCH (n {uuid: $uuid, group_id: $group_id})
+            WHERE (n:Entity OR n:Episodic OR n:Community) AND n.group_id = $group_id
             OPTIONAL MATCH (n)-[r]-()
             WITH collect(r.uuid) AS edge_uuids, n
             DETACH DELETE n
             RETURN edge_uuids
         """
         if tx is not None:
-            await tx.run(query, uuid=node.uuid)
+            await tx.run(query, uuid=node.uuid, group_id=node.group_id)
         else:
-            await executor.execute_query(query, uuid=node.uuid)
+            await executor.execute_query(query, uuid=node.uuid, group_id=node.group_id)
 
         logger.debug(f'Deleted Node: {node.uuid}')
 
@@ -105,6 +105,7 @@ class RelateCommunityNodeOperations(CommunityNodeOperations):
         self,
         executor: QueryExecutor,
         uuids: list[str],
+        group_id: str,
         tx: Transaction | None = None,
         batch_size: int = 100,  # noqa: ARG002
     ) -> None:
@@ -112,27 +113,28 @@ class RelateCommunityNodeOperations(CommunityNodeOperations):
             return
         query = """
             MATCH (n:Community)
-            WHERE n.uuid IN $uuids
+            WHERE n.uuid IN $uuids AND n.group_id = $group_id
             DETACH DELETE n
         """
         if tx is not None:
-            await tx.run(query, uuids=uuids)
+            await tx.run(query, uuids=uuids, group_id=group_id)
         else:
-            await executor.execute_query(query, uuids=uuids)
+            await executor.execute_query(query, uuids=uuids, group_id=group_id)
 
     async def get_by_uuid(
         self,
         executor: QueryExecutor,
         uuid: str,
+        group_id: str,
     ) -> CommunityNode:
         query = (
             """
-            MATCH (c:Community {uuid: $uuid})
+            MATCH (c:Community {uuid: $uuid, group_id: $group_id})
             RETURN
             """
             + COMMUNITY_NODE_RETURN
         )
-        records, _, _ = await executor.execute_query(query, uuid=uuid)
+        records, _, _ = await executor.execute_query(query, uuid=uuid, group_id=group_id)
         nodes = [community_node_from_record(r) for r in records]
         if len(nodes) == 0:
             raise NodeNotFoundError(uuid)
@@ -142,18 +144,19 @@ class RelateCommunityNodeOperations(CommunityNodeOperations):
         self,
         executor: QueryExecutor,
         uuids: list[str],
+        group_id: str,
     ) -> list[CommunityNode]:
         if not uuids:
             return []
         query = (
             """
             MATCH (c:Community)
-            WHERE c.uuid IN $uuids
+            WHERE c.uuid IN $uuids AND c.group_id = $group_id
             RETURN
             """
             + COMMUNITY_NODE_RETURN
         )
-        records, _, _ = await executor.execute_query(query, uuids=uuids)
+        records, _, _ = await executor.execute_query(query, uuids=uuids, group_id=group_id)
         return [community_node_from_record(r) for r in records]
 
     async def get_by_group_ids(
@@ -192,12 +195,13 @@ class RelateCommunityNodeOperations(CommunityNodeOperations):
         self,
         executor: QueryExecutor,
         node: CommunityNode,
+        group_id: str,
     ) -> None:
         query = """
-            MATCH (c:Community {uuid: $uuid})
+            MATCH (c:Community {uuid: $uuid, group_id: $group_id})
             RETURN c.name_embedding AS name_embedding
         """
-        records, _, _ = await executor.execute_query(query, uuid=node.uuid)
+        records, _, _ = await executor.execute_query(query, uuid=node.uuid, group_id=group_id)
         if len(records) == 0:
             raise NodeNotFoundError(node.uuid)
         node.name_embedding = records[0]['name_embedding']

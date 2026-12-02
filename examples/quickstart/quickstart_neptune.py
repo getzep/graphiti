@@ -134,10 +134,11 @@ async def main():
                 source=episode['type'],
                 source_description=episode['description'],
                 reference_time=datetime.now(timezone.utc),
+                group_id='default',
             )
             print(f'Added episode: Freakonomics Radio {i} ({episode["type"].value})')
 
-        await graphiti.build_communities()
+        await graphiti.build_communities(group_ids=['default'])
 
         #################################################
         # BASIC SEARCH
@@ -150,7 +151,9 @@ async def main():
 
         # Perform a hybrid search combining semantic similarity and BM25 retrieval
         print("\nSearching for: 'Who was the California Attorney General?'")
-        results = await graphiti.search('Who was the California Attorney General?')
+        results = await graphiti.search(
+            'Who was the California Attorney General?', group_ids=['default']
+        )
 
         # Print search results
         print('\nSearch Results:')
@@ -180,7 +183,9 @@ async def main():
             print(f'Using center node UUID: {center_node_uuid}')
 
             reranked_results = await graphiti.search(
-                'Who was the California Attorney General?', center_node_uuid=center_node_uuid
+                'Who was the California Attorney General?',
+                center_node_uuid=center_node_uuid,
+                group_ids=['default'],
             )
 
             # Print reranked search results
@@ -218,6 +223,7 @@ async def main():
         node_search_results = await graphiti._search(
             query='California Governor',
             config=node_search_config,
+            group_ids=['default'],
         )
 
         # Print node search results
