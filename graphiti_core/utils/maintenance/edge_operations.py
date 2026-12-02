@@ -59,6 +59,7 @@ from graphiti_core.utils.maintenance.dangling_endpoints import (
 from graphiti_core.utils.maintenance.dedup_helpers import _normalize_string_exact
 from graphiti_core.utils.maintenance.edge_type_hierarchy import (
     classify_edge_subtypes,
+    is_strict_ancestor,
     top_level_edge_types,
 )
 from graphiti_core.utils.maintenance.temporal_edge_utils import (
@@ -516,12 +517,18 @@ async def resolve_extracted_edges(
             custom_extraction_instructions,
         )
         edge_types_lst = []
+        signed_edge_types = {name for names in edge_type_map.values() for name in names}
         for edge in extracted_edges:
             matching_types = _edge_types_for_endpoints(
                 edge, uuid_entity_map, edge_types, edge_type_map
             )
             if edge.name in edge_types:
                 matching_types[edge.name] = edge_types[edge.name]
+            for candidate_name, candidate_model in edge_types.items():
+                if is_strict_ancestor(edge.name, candidate_name, edge_types) and (
+                    candidate_name not in signed_edge_types or candidate_name in matching_types
+                ):
+                    matching_types[candidate_name] = candidate_model
             edge_types_lst.append(matching_types)
 
     # Fast path: deduplicate same-direction and same-type reverse-direction matches
