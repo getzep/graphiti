@@ -4,7 +4,7 @@ import pytest
 
 from graphiti_core.errors import NodeNotFoundError
 from graphiti_core.namespaces.nodes import EntityNodeNamespace, NodeNamespace
-from graphiti_core.nodes import NODE_DEDUP_CANDIDATE_LIMIT, EntityNode
+from graphiti_core.nodes import NODE_DEDUP_CANDIDATE_LIMIT, EntityNode, SagaNode
 
 
 @pytest.mark.asyncio
@@ -115,6 +115,23 @@ async def test_node_namespace_get_by_uuids_combines_typed_results():
     result = await namespace.get_by_uuids(['uuid'])
 
     assert result == [entity, episode, community]
+
+
+@pytest.mark.asyncio
+async def test_node_namespace_gets_saga_nodes():
+    driver, operations, _ = make_node_namespace()
+    saga = SagaNode(name='Saga', group_id='group')
+    saga_operations = Mock()
+    saga_operations.get_by_uuid = AsyncMock(return_value=saga)
+    saga_operations.get_by_uuids = AsyncMock(return_value=[saga])
+    driver.saga_node_ops = saga_operations
+    namespace = NodeNamespace(driver, Mock())
+
+    for ops in operations.values():
+        ops.get_by_uuid.side_effect = NodeNotFoundError(saga.uuid)
+
+    assert await namespace.get_by_uuid(saga.uuid) is saga
+    assert await namespace.get_by_uuids([saga.uuid]) == [saga]
 
 
 @pytest.mark.asyncio

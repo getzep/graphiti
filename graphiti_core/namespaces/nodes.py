@@ -442,6 +442,11 @@ class NodeNamespace:
                 return await namespace.get_by_uuid(uuid)
             except NodeNotFoundError:
                 continue
+        if 'saga' in self.__dict__:
+            try:
+                return await self.saga.get_by_uuid(uuid)
+            except NodeNotFoundError:
+                pass
         raise NodeNotFoundError(uuid)
 
     async def get_by_uuids(self, uuids: list[str]) -> list[Node]:
@@ -449,6 +454,8 @@ class NodeNamespace:
         nodes.extend(await self.entity.get_by_uuids(uuids))
         nodes.extend(await self.episode.get_by_uuids(uuids))
         nodes.extend(await self.community.get_by_uuids(uuids))
+        if 'saga' in self.__dict__:
+            nodes.extend(await self.saga.get_by_uuids(uuids))
         return nodes
 
     async def delete_by_group_id(self, group_id: str, batch_size: int = 100) -> None:
