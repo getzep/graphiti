@@ -293,7 +293,7 @@ The quickstart demonstrates:
 3. Adding episodes to the graph (both text and structured JSON)
 4. Searching for relationships (edges) using hybrid search
 5. Reranking search results using graph distance
-6. Searching for nodes using predefined search recipes
+6. Searching for nodes with the simplified search interface
 
 The example is fully documented with clear explanations of each functionality and includes a comprehensive README with
 setup instructions and next steps.

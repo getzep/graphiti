@@ -29,6 +29,7 @@ from graphiti_core.embedder.azure_openai import AzureOpenAIEmbedderClient
 from graphiti_core.llm_client.azure_openai_client import AzureOpenAILLMClient
 from graphiti_core.llm_client.config import LLMConfig
 from graphiti_core.nodes import EpisodeType
+from graphiti_core.search.search_config import Reranker
 
 #################################################
 # CONFIGURATION
@@ -97,6 +98,7 @@ async def main():
         llm_client=llm_client,
         embedder=embedder_client,
     )
+    group_id = 'azure-openai-example'
 
     try:
         #################################################
@@ -147,7 +149,7 @@ async def main():
                 source=episode['type'],
                 source_description=episode['description'],
                 reference_time=datetime.now(timezone.utc),
-                group_id='default',
+                group_id=group_id,
             )
             print(f'Added episode: California Politics {i} ({episode["type"].value})')
 
@@ -163,12 +165,12 @@ async def main():
         # Perform a hybrid search combining semantic similarity and BM25 retrieval
         print("\nSearching for: 'Who was the California Attorney General?'")
         results = await graphiti.search(
-            'Who was the California Attorney General?', group_ids=['default']
+            'Who was the California Attorney General?', group_ids=[group_id]
         )
 
         # Print search results
         print('\nSearch Results:')
-        for result in results:
+        for result in results.edges:
             print(f'UUID: {result.uuid}')
             print(f'Fact: {result.fact}')
             if hasattr(result, 'valid_at') and result.valid_at:
@@ -186,22 +188,23 @@ async def main():
         #################################################
 
         # Use the top search result's UUID as the center node for reranking
-        if results and len(results) > 0:
+        if results.edges:
             # Get the source node UUID from the top result
-            center_node_uuid = results[0].source_node_uuid
+            center_node_uuid = results.edges[0].source_node_uuid
 
             print('\nReranking search results based on graph distance:')
             print(f'Using center node UUID: {center_node_uuid}')
 
             reranked_results = await graphiti.search(
                 'Who was the California Attorney General?',
+                group_ids=[group_id],
                 center_node_uuid=center_node_uuid,
-                group_ids=['default'],
+                reranker=Reranker.node_distance,
             )
 
             # Print reranked search results
             print('\nReranked Search Results:')
-            for result in reranked_results:
+            for result in reranked_results.edges:
                 print(f'UUID: {result.uuid}')
                 print(f'Fact: {result.fact}')
                 if hasattr(result, 'valid_at') and result.valid_at:
