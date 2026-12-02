@@ -1,5 +1,4 @@
 from types import SimpleNamespace
-from unittest.mock import MagicMock
 
 import pytest
 from pydantic import ValidationError
@@ -27,9 +26,7 @@ def test_search_filters_reject_unsafe_node_labels():
 def test_node_search_filter_constructor_keeps_valid_label_expression():
     filters = SearchFilters(node_labels=['Person', 'Organization'])
 
-    filter_queries, filter_params = node_search_filter_query_constructor(
-        filters, GraphProvider.NEO4J
-    )
+    filter_queries, filter_params = node_search_filter_query_constructor(filters)
 
     assert filter_queries == ['n:Person|Organization']
     assert filter_params == {}
@@ -41,7 +38,7 @@ def test_node_search_filter_constructor_rejects_unsafe_labels_bypassing_pydantic
     with pytest.raises(
         NodeLabelValidationError, match='node_labels must start with a letter or underscore'
     ):
-        node_search_filter_query_constructor(filters, GraphProvider.NEO4J)
+        node_search_filter_query_constructor(filters)
 
 
 def test_edge_search_filter_constructor_rejects_unsafe_labels_bypassing_pydantic():
@@ -50,7 +47,7 @@ def test_edge_search_filter_constructor_rejects_unsafe_labels_bypassing_pydantic
     with pytest.raises(
         NodeLabelValidationError, match='node_labels must start with a letter or underscore'
     ):
-        edge_search_filter_query_constructor(filters, GraphProvider.NEO4J)
+        edge_search_filter_query_constructor(filters)
 
 
 def test_fulltext_query_rejects_invalid_group_ids():
@@ -66,14 +63,8 @@ def test_build_neo4j_fulltext_query_rejects_invalid_group_ids():
 
 
 def test_falkordb_fulltext_query_rejects_invalid_group_ids():
-    # Import inside the test so collection still works when FalkorDB extras are unavailable.
-    from graphiti_core.driver.falkordb_driver import FalkorDriver
-
-    driver = MagicMock(spec=FalkorDriver)
-    driver.sanitize.return_value = 'test'
-
     with pytest.raises(GroupIdValidationError, match='must contain only alphanumeric'):
-        FalkorDriver.build_fulltext_query(driver, 'test', ['bad"group'])
+        build_falkor_fulltext_query('test', ['bad"group'])
 
 
 def test_falkordb_fulltext_query_strips_backticks():
@@ -93,29 +84,6 @@ def test_falkordb_fulltext_query_returns_empty_on_stopwords_only():
 def test_falkordb_fulltext_query_returns_empty_on_punctuation_only():
     """When input is all special characters, return empty string."""
     result = build_falkor_fulltext_query('!!!...???', ['group1'])
-    assert result == ''
-
-
-def test_falkordb_driver_build_fulltext_query_strips_backticks():
-    """FalkorDriver.build_fulltext_query should also strip backticks."""
-    from graphiti_core.driver.falkordb_driver import FalkorDriver
-
-    driver = MagicMock(spec=FalkorDriver)
-    driver.sanitize = FalkorDriver.sanitize.__get__(driver, FalkorDriver)
-
-    result = FalkorDriver.build_fulltext_query(driver, '`add_episode`', ['group1'])
-    assert '`' not in result
-    assert result != ''
-
-
-def test_falkordb_driver_build_fulltext_query_returns_empty_on_stopwords_only():
-    """FalkorDriver.build_fulltext_query returns empty on stopword-only input."""
-    from graphiti_core.driver.falkordb_driver import FalkorDriver
-
-    driver = MagicMock(spec=FalkorDriver)
-    driver.sanitize = FalkorDriver.sanitize.__get__(driver, FalkorDriver)
-
-    result = FalkorDriver.build_fulltext_query(driver, 'the and is', ['group1'])
     assert result == ''
 
 

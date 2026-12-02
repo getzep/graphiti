@@ -1067,8 +1067,6 @@ async def extract_attributes_from_nodes(
     should_summarize_node: NodeSummaryFilter | None = None,
     edges: list[EntityEdge] | None = None,
     skip_fact_appending: bool = False,
-    include_type_descriptions: bool = False,
-    skip_attribute_extraction: bool = False,
 ) -> list[EntityNode]:
     llm_client = clients.llm_client
     embedder = clients.embedder
@@ -1076,14 +1074,13 @@ async def extract_attributes_from_nodes(
     # Pre-build edges lookup for O(E + N) instead of O(N * E)
     edges_by_node = _build_edges_by_node(edges)
 
-    if not skip_attribute_extraction:
-        await extract_attributes_only_from_nodes(
-            clients,
-            nodes,
-            episode,
-            previous_episodes,
-            entity_types,
-        )
+    await extract_attributes_only_from_nodes(
+        clients,
+        nodes,
+        episode,
+        previous_episodes,
+        entity_types,
+    )
 
     # Extract summaries in batch
     await _extract_entity_summaries_batch(
@@ -1094,7 +1091,7 @@ async def extract_attributes_from_nodes(
         should_summarize_node,
         edges_by_node,
         skip_fact_appending=skip_fact_appending,
-        entity_types=entity_types if include_type_descriptions else None,
+        entity_types=None,
         clients=clients,
         max_coroutines=getattr(clients, 'max_coroutines', None),
     )

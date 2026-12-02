@@ -43,7 +43,6 @@ jobs:
             --ignore=tests/test_entity_exclusion_int.py \
             --ignore=tests/driver/ \
             --ignore=tests/llm_client/test_anthropic_client_int.py \
-            --ignore=tests/utils/maintenance/test_temporal_operations_int.py \
             --ignore=tests/cross_encoder/test_bge_reranker_client_int.py \
             --ignore=tests/evals/
 

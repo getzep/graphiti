@@ -1391,13 +1391,6 @@ class Graphiti:
             nodes_by_episode_unique[episode_uuid] = updated_nodes
 
         if identity_properties:
-            episodes_by_uuid = {episode.uuid: episode for episode, _ in episode_context}
-            episode_context_indices = {
-                episode.uuid: index for index, (episode, _) in enumerate(episode_context)
-            }
-            previous_episodes_by_uuid = {
-                episode.uuid: previous_episodes for episode, previous_episodes in episode_context
-            }
             mentioning_episodes_by_node_uuid: dict[str, list[EpisodicNode]] = {}
             for episode, _ in episode_context:
                 episode_node_uuids: set[str] = set()
@@ -2126,9 +2119,7 @@ class Graphiti:
                     clients,
                     extracted_edges_bulk_updated,
                     episode_context,
-                    [],
                     edge_types or {},
-                    edge_type_map or edge_type_map_default,
                 )
 
                 # Resolve nodes and edges against the existing graph

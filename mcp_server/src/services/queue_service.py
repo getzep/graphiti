@@ -4,7 +4,10 @@ import asyncio
 import logging
 from collections.abc import Awaitable, Callable
 from datetime import datetime, timezone
-from typing import Any
+
+from graphiti_core.graphiti import Graphiti
+from graphiti_core.nodes import EpisodeType
+from pydantic import BaseModel
 
 logger = logging.getLogger(__name__)
 
@@ -15,23 +18,21 @@ class QueueService:
     def __init__(self):
         """Initialize the queue service."""
         # Dictionary to store queues for each group_id
-        self._episode_queues: dict[str, asyncio.Queue] = {}
+        self._episode_queues: dict[str, asyncio.Queue[Callable[[], Awaitable[None]]]] = {}
         # Dictionary to track if a worker is running for each group_id
         self._queue_workers: dict[str, bool] = {}
         # Store the graphiti client after initialization
-        self._graphiti_client: Any = None
+        self._graphiti_client: Graphiti | None = None
 
     async def add_episode_task(
         self, group_id: str, process_func: Callable[[], Awaitable[None]]
-    ) -> int:
+    ) -> None:
         """Add an episode processing task to the queue.
 
         Args:
             group_id: The group ID for the episode
             process_func: The async function to process the episode
 
-        Returns:
-            The position in the queue
         """
         # Initialize queue for this group_id if it doesn't exist
         if group_id not in self._episode_queues:
@@ -43,8 +44,6 @@ class QueueService:
         # Start a worker for this queue if one isn't already running
         if not self._queue_workers.get(group_id, False):
             asyncio.create_task(self._process_episode_queue(group_id))
-
-        return self._episode_queues[group_id].qsize()
 
     async def _process_episode_queue(self, group_id: str) -> None:
         """Process episodes for a specific group_id sequentially.
@@ -79,17 +78,7 @@ class QueueService:
             self._queue_workers[group_id] = False
             logger.info(f'Stopped episode queue worker for group_id: {group_id}')
 
-    def get_queue_size(self, group_id: str) -> int:
-        """Get the current queue size for a group_id."""
-        if group_id not in self._episode_queues:
-            return 0
-        return self._episode_queues[group_id].qsize()
-
-    def is_worker_running(self, group_id: str) -> bool:
-        """Check if a worker is running for a group_id."""
-        return self._queue_workers.get(group_id, False)
-
-    async def initialize(self, graphiti_client: Any) -> None:
+    def initialize(self, graphiti_client: Graphiti) -> None:
         """Initialize the queue service with a graphiti client.
 
         Args:
@@ -104,19 +93,19 @@ class QueueService:
         name: str,
         content: str,
         source_description: str,
-        episode_type: Any,
-        entity_types: Any,
+        episode_type: EpisodeType,
+        entity_types: dict[str, type[BaseModel]] | None,
         uuid: str | None,
         reference_time: datetime | None = None,
-        edge_types: Any = None,
-        edge_type_map: Any = None,
+        edge_types: dict[str, type[BaseModel]] | None = None,
+        edge_type_map: dict[tuple[str, str], list[str]] | None = None,
         excluded_entity_types: list[str] | None = None,
         previous_episode_uuids: list[str] | None = None,
         custom_extraction_instructions: str | None = None,
         update_communities: bool = False,
         saga: str | None = None,
         saga_previous_episode_uuid: str | None = None,
-    ) -> int:
+    ) -> None:
         """Add an episode for processing.
 
         Args:
@@ -143,8 +132,6 @@ class QueueService:
             saga: Optional saga name/id to attach this episode to
             saga_previous_episode_uuid: Optional UUID of the prior episode in the saga
 
-        Returns:
-            The position in the queue
         """
         if self._graphiti_client is None:
             raise RuntimeError('Queue service not initialized. Call initialize() first.')
@@ -181,4 +168,4 @@ class QueueService:
                 raise
 
         # Use the existing add_episode_task method to queue the processing
-        return await self.add_episode_task(group_id, process_episode)
+        await self.add_episode_task(group_id, process_episode)

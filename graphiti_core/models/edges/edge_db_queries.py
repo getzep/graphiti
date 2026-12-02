@@ -49,7 +49,7 @@ EPISODIC_EDGE_RETURN = """
 """
 
 
-def get_entity_edge_save_query(provider: GraphProvider, has_aoss: bool = False) -> str:
+def get_entity_edge_save_query(provider: GraphProvider) -> str:
     match provider:
         case GraphProvider.FALKORDB:
             return """
@@ -79,28 +79,19 @@ def get_entity_edge_save_query(provider: GraphProvider, has_aoss: bool = False) 
                 RETURN e.uuid AS uuid
             """
         case _:  # Neo4j
-            save_embedding_query = (
-                """WITH e CALL db.create.setRelationshipVectorProperty(e, "fact_embedding", $edge_data.fact_embedding)"""
-                if not has_aoss
-                else ''
-            )
-            return (
-                (
-                    """
-                        MATCH (source:Entity {uuid: $edge_data.source_uuid})
-                        MATCH (target:Entity {uuid: $edge_data.target_uuid})
-                        MERGE (source)-[e:RELATES_TO {uuid: $edge_data.uuid}]->(target)
-                        SET e = $edge_data
-                        """
-                    + save_embedding_query
+            return """
+                MATCH (source:Entity {uuid: $edge_data.source_uuid})
+                MATCH (target:Entity {uuid: $edge_data.target_uuid})
+                MERGE (source)-[e:RELATES_TO {uuid: $edge_data.uuid}]->(target)
+                SET e = $edge_data
+                WITH e CALL db.create.setRelationshipVectorProperty(
+                    e, "fact_embedding", $edge_data.fact_embedding
                 )
-                + """
                 RETURN e.uuid AS uuid
-                """
-            )
+            """
 
 
-def get_entity_edge_save_bulk_query(provider: GraphProvider, has_aoss: bool = False) -> str:
+def get_entity_edge_save_bulk_query(provider: GraphProvider) -> str:
     match provider:
         case GraphProvider.FALKORDB:
             return """
@@ -134,34 +125,25 @@ def get_entity_edge_save_bulk_query(provider: GraphProvider, has_aoss: bool = Fa
                 RETURN edge.uuid AS uuid
             """
         case _:
-            save_embedding_query = (
-                'WITH e, edge CALL db.create.setRelationshipVectorProperty(e, "fact_embedding", edge.fact_embedding)'
-                if not has_aoss
-                else ''
-            )
-            return (
-                """
+            return """
                     UNWIND $entity_edges AS edge
                     MATCH (source:Entity {uuid: edge.source_node_uuid})
                     MATCH (target:Entity {uuid: edge.target_node_uuid})
                     MERGE (source)-[e:RELATES_TO {uuid: edge.uuid}]->(target)
                     SET e = edge
-                    """
-                + save_embedding_query
-                + """
+                    WITH e, edge CALL db.create.setRelationshipVectorProperty(e, "fact_embedding", edge.fact_embedding)
                 RETURN edge.uuid AS uuid
             """
-            )
 
 
-def get_entity_edge_update_bulk_query(provider: GraphProvider, has_aoss: bool = False) -> str:
+def get_entity_edge_update_bulk_query(provider: GraphProvider) -> str:
     """Return the bulk save query of the provider, with `MATCH` in the place of `MERGE`.
 
     The query changes an edge that exists and creates nothing. Concurrent ingestion
     uses it to update a stored edge, so that an edge that a different writer deleted
     is not created again.
     """
-    query = get_entity_edge_save_bulk_query(provider, has_aoss)
+    query = get_entity_edge_save_bulk_query(provider)
     if query.count('MERGE (source)-[') != 1:
         raise ValueError(f'no update query for the entity edge save query of {provider}')
     return query.replace('MERGE (source)-[', 'MATCH (source)-[')

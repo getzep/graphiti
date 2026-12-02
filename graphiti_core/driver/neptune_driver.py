@@ -58,8 +58,6 @@ from graphiti_core.driver.operations.saga_node_ops import SagaNodeOperations
 from graphiti_core.driver.operations.search_ops import SearchOperations
 
 logger = logging.getLogger(__name__)
-DEFAULT_SIZE = 10
-
 aoss_indices = [
     {
         'index_name': 'node_name_and_summary',
@@ -75,7 +73,6 @@ aoss_indices = [
         },
         'query': {
             'query': {'multi_match': {'query': '', 'fields': ['name', 'summary', 'group_id']}},
-            'size': DEFAULT_SIZE,
         },
     },
     {
@@ -91,7 +88,6 @@ aoss_indices = [
         },
         'query': {
             'query': {'multi_match': {'query': '', 'fields': ['name', 'group_id']}},
-            'size': DEFAULT_SIZE,
         },
     },
     {
@@ -114,7 +110,6 @@ aoss_indices = [
                     'fields': ['content', 'source', 'source_description', 'group_id'],
                 }
             },
-            'size': DEFAULT_SIZE,
         },
     },
     {
@@ -131,7 +126,6 @@ aoss_indices = [
         },
         'query': {
             'query': {'multi_match': {'query': '', 'fields': ['name', 'fact', 'group_id']}},
-            'size': DEFAULT_SIZE,
         },
     },
 ]
@@ -340,8 +334,8 @@ class NeptuneDriver(GraphDriver):
         for index in aoss_indices:
             if name.lower() == index['index_name']:
                 index['query']['query']['multi_match']['query'] = query_text
-                query = {'size': limit, 'query': index['query']}
-                resp = self.aoss_client.search(body=query['query'], index=index['index_name'])
+                query = {'size': limit, **index['query']}
+                resp = self.aoss_client.search(body=query, index=index['index_name'])
                 return resp
         return {}
 

@@ -73,7 +73,7 @@ class NeptuneSearchOperations(SearchOperations):
             input_ids.append({'id': r['_source']['uuid'], 'score': r['_score']})
 
         filter_queries, filter_params = node_search_filter_query_constructor(
-            search_filter, GraphProvider.NEPTUNE
+            search_filter,
         )
         if group_ids is not None:
             filter_queries.append('n.group_id IN $group_ids')
@@ -119,7 +119,7 @@ class NeptuneSearchOperations(SearchOperations):
         min_score: float = 0.6,
     ) -> list[EntityNode]:
         filter_queries, filter_params = node_search_filter_query_constructor(
-            search_filter, GraphProvider.NEPTUNE
+            search_filter,
         )
 
         if group_ids is not None:
@@ -192,7 +192,7 @@ class NeptuneSearchOperations(SearchOperations):
             return []
 
         filter_queries, filter_params = node_search_filter_query_constructor(
-            search_filter, GraphProvider.NEPTUNE
+            search_filter,
         )
 
         if group_ids is not None:
@@ -246,7 +246,7 @@ class NeptuneSearchOperations(SearchOperations):
             return []
 
         filter_queries, filter_params = edge_search_filter_query_constructor(
-            search_filter, GraphProvider.NEPTUNE
+            search_filter,
         )
 
         if group_ids is not None:
@@ -299,7 +299,7 @@ class NeptuneSearchOperations(SearchOperations):
         min_score: float = 0.6,
     ) -> list[EntityEdge]:
         filter_queries, filter_params = edge_search_filter_query_constructor(
-            search_filter, GraphProvider.NEPTUNE
+            search_filter,
         )
 
         if group_ids is not None:
@@ -387,7 +387,7 @@ class NeptuneSearchOperations(SearchOperations):
             return []
 
         filter_queries, filter_params = edge_search_filter_query_constructor(
-            search_filter, GraphProvider.NEPTUNE
+            search_filter,
         )
 
         if group_ids is not None:
@@ -693,23 +693,12 @@ class NeptuneSearchOperations(SearchOperations):
 
     def build_node_search_filters(self, search_filters: SearchFilters) -> Any:
         filter_queries, filter_params = node_search_filter_query_constructor(
-            search_filters, GraphProvider.NEPTUNE
+            search_filters,
         )
         return {'filter_queries': filter_queries, 'filter_params': filter_params}
 
     def build_edge_search_filters(self, search_filters: SearchFilters) -> Any:
         filter_queries, filter_params = edge_search_filter_query_constructor(
-            search_filters, GraphProvider.NEPTUNE
+            search_filters,
         )
         return {'filter_queries': filter_queries, 'filter_params': filter_params}
-
-    # --- Fulltext query builder ---
-
-    def build_fulltext_query(
-        self,
-        query: str,
-        group_ids: list[str] | None = None,
-        max_query_length: int = 8000,
-    ) -> str:
-        # Neptune uses AOSS for fulltext, so this is not used directly
-        return query

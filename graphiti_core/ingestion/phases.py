@@ -140,6 +140,7 @@ class AdmittedUnit(BaseModel):
     bulk: bool = False
     episodes: list[EpisodicNode]
     previous_episodes: list[list[EpisodicNode]]
+    clients: GraphitiClients | None = Field(default=None, exclude=True)
 
 
 class CommitResult(BaseModel):
@@ -461,6 +462,7 @@ async def admit_episode(
             created_at=now,
             episodes=[episode],
             previous_episodes=[list(previous_episodes)],
+            clients=clients,
         )
 
 
@@ -567,6 +569,7 @@ async def admit_bulk(
             bulk=True,
             episodes=[episode for episode, _ in episode_context],
             previous_episodes=[list(previous) for _, previous in episode_context],
+            clients=clients,
         )
 
 
@@ -621,7 +624,7 @@ async def analyze_episode(
     The function writes nothing to the graph. It records the snapshot before its first
     graph read. It extracts identity attributes when identity properties are configured.
     """
-    group_id, _driver, clients = graphiti._resolve_request_scope(unit.group_id)
+    group_id, _driver, clients = _unit_request_scope(graphiti, unit)
     episode = unit.episodes[0]
     previous_episodes = unit.previous_episodes[0]
 
@@ -745,7 +748,7 @@ async def analyze_bulk(
     The items of the unit are compared with each other here, as today. The function
     writes nothing to the graph and extracts configured identity attributes.
     """
-    group_id, _driver, clients = graphiti._resolve_request_scope(unit.group_id)
+    group_id, _driver, clients = _unit_request_scope(graphiti, unit)
     episode_context = list(zip(unit.episodes, unit.previous_episodes, strict=True))
     resolved_edge_type_map = edge_type_map or _default_edge_type_map(edge_types)
 
@@ -784,9 +787,7 @@ async def analyze_bulk(
                 clients,
                 [resolve_edge_pointers(edges, uuid_map) for edges in extracted_edges_bulk],
                 episode_context,
-                [],
                 edge_types or {},
-                resolved_edge_type_map,
             )
 
             (
@@ -898,6 +899,14 @@ def _episode_context(unit: AdmittedUnit) -> dict[str, tuple[EpisodicNode, list[E
         episode.uuid: (episode, previous_episodes)
         for episode, previous_episodes in zip(unit.episodes, unit.previous_episodes, strict=True)
     }
+
+
+def _unit_request_scope(
+    graphiti: 'Graphiti', unit: AdmittedUnit
+) -> tuple[str, Any, GraphitiClients]:
+    if unit.clients is not None:
+        return unit.group_id, unit.clients.driver, unit.clients
+    return graphiti._resolve_request_scope(unit.group_id)
 
 
 async def _repair_nodes(
@@ -1589,7 +1598,7 @@ async def commit_unit(
     The caller renews the deadline of the unit with `lease.heartbeat()` while the
     function runs. With no `lease`, the function renews the deadline while it waits.
     """
-    group_id, _driver, clients = graphiti._resolve_request_scope(unit.group_id)
+    group_id, _driver, clients = _unit_request_scope(graphiti, unit)
     wait = wait or _default_wait(config)
     reader = reader or GraphReader(clients)
     own_lease = lease is None
@@ -1767,7 +1776,7 @@ async def enrich_unit(
     and writes the node with a query that creates nothing. It returns the nodes that
     it wrote. An extraction error does not raise.
     """
-    group_id, driver, clients = graphiti._resolve_request_scope(unit.group_id)
+    group_id, driver, clients = _unit_request_scope(graphiti, unit)
     wait = wait or _default_wait(config)
     reader = reader or GraphReader(clients)
     own_lease = lease is None

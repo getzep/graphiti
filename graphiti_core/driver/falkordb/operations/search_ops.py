@@ -19,7 +19,6 @@ from typing import Any
 
 from graphiti_core.driver.driver import GraphProvider
 from graphiti_core.driver.falkordb.fulltext import (
-    MAX_QUERY_LENGTH,
     build_falkor_fulltext_query,
 )
 from graphiti_core.driver.operations.search_ops import SearchOperations
@@ -68,7 +67,7 @@ class FalkorSearchOperations(SearchOperations):
             return []
 
         filter_queries, filter_params = node_search_filter_query_constructor(
-            search_filter, GraphProvider.FALKORDB
+            search_filter,
         )
 
         if group_ids is not None:
@@ -113,7 +112,7 @@ class FalkorSearchOperations(SearchOperations):
         min_score: float = 0.6,
     ) -> list[EntityNode]:
         filter_queries, filter_params = node_search_filter_query_constructor(
-            search_filter, GraphProvider.FALKORDB
+            search_filter,
         )
 
         if group_ids is not None:
@@ -166,7 +165,7 @@ class FalkorSearchOperations(SearchOperations):
             return []
 
         filter_queries, filter_params = node_search_filter_query_constructor(
-            search_filter, GraphProvider.FALKORDB
+            search_filter,
         )
 
         if group_ids is not None:
@@ -218,7 +217,7 @@ class FalkorSearchOperations(SearchOperations):
             return []
 
         filter_queries, filter_params = edge_search_filter_query_constructor(
-            search_filter, GraphProvider.FALKORDB
+            search_filter,
         )
 
         if group_ids is not None:
@@ -270,7 +269,7 @@ class FalkorSearchOperations(SearchOperations):
         min_score: float = 0.6,
     ) -> list[EntityEdge]:
         filter_queries, filter_params = edge_search_filter_query_constructor(
-            search_filter, GraphProvider.FALKORDB
+            search_filter,
         )
 
         if group_ids is not None:
@@ -331,7 +330,7 @@ class FalkorSearchOperations(SearchOperations):
             return []
 
         filter_queries, filter_params = edge_search_filter_query_constructor(
-            search_filter, GraphProvider.FALKORDB
+            search_filter,
         )
 
         if group_ids is not None:
@@ -607,22 +606,12 @@ class FalkorSearchOperations(SearchOperations):
 
     def build_node_search_filters(self, search_filters: SearchFilters) -> Any:
         filter_queries, filter_params = node_search_filter_query_constructor(
-            search_filters, GraphProvider.FALKORDB
+            search_filters,
         )
         return {'filter_queries': filter_queries, 'filter_params': filter_params}
 
     def build_edge_search_filters(self, search_filters: SearchFilters) -> Any:
         filter_queries, filter_params = edge_search_filter_query_constructor(
-            search_filters, GraphProvider.FALKORDB
+            search_filters,
         )
         return {'filter_queries': filter_queries, 'filter_params': filter_params}
-
-    # --- Fulltext query builder ---
-
-    def build_fulltext_query(
-        self,
-        query: str,
-        group_ids: list[str] | None = None,
-        max_query_length: int = MAX_QUERY_LENGTH,
-    ) -> str:
-        return build_falkor_fulltext_query(query, group_ids, max_query_length)

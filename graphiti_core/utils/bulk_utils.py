@@ -67,7 +67,6 @@ if typing.TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-CHUNK_SIZE = 10
 
 
 def _build_directed_uuid_map(pairs: list[tuple[str, str]]) -> dict[str, str]:
@@ -200,7 +199,7 @@ async def execute_write_with_timeout(
 
 
 async def _entity_node_record(
-    node: EntityNode, embedder: EmbedderClient, driver: GraphDriver
+    node: EntityNode, embedder: EmbedderClient
 ) -> dict[str, Any]:
     """Return the query parameters of one entity node for a bulk save or a bulk update."""
     if node.name_embedding is None:
@@ -224,7 +223,7 @@ async def _entity_node_record(
 
 
 async def _entity_edge_record(
-    edge: EntityEdge, embedder: EmbedderClient, driver: GraphDriver
+    edge: EntityEdge, embedder: EmbedderClient
 ) -> dict[str, Any]:
     """Return the query parameters of one entity edge for a bulk save or a bulk update."""
     if edge.fact_embedding is None:
@@ -293,7 +292,7 @@ async def update_entity_edges_tx(
     """Update entity edges that exist. An edge that does not exist is not created."""
     if not entity_edges:
         return
-    edges = [await _entity_edge_record(edge, embedder, driver) for edge in entity_edges]
+    edges = [await _entity_edge_record(edge, embedder) for edge in entity_edges]
     if driver.graph_operations_interface:
         await driver.graph_operations_interface.edge_update_bulk(None, driver, tx, edges)
         return
@@ -310,7 +309,7 @@ async def update_entity_nodes_tx(
     """Update entity nodes that exist. A node that does not exist is not created."""
     if not entity_nodes:
         return
-    nodes = [await _entity_node_record(node, embedder, driver) for node in entity_nodes]
+    nodes = [await _entity_node_record(node, embedder) for node in entity_nodes]
     if driver.graph_operations_interface:
         await driver.graph_operations_interface.node_update_bulk(None, driver, tx, nodes)
         return
@@ -332,8 +331,8 @@ async def add_nodes_and_edges_bulk_tx(
         episode['source'] = str(episode['source'].value)
         episode.pop('labels', None)
 
-    nodes = [await _entity_node_record(node, embedder, driver) for node in entity_nodes]
-    edges = [await _entity_edge_record(edge, embedder, driver) for edge in entity_edges]
+    nodes = [await _entity_node_record(node, embedder) for node in entity_nodes]
+    edges = [await _entity_edge_record(edge, embedder) for edge in entity_edges]
 
     if driver.graph_operations_interface:
         await driver.graph_operations_interface.episodic_node_save_bulk(None, driver, tx, episodes)
@@ -558,7 +557,7 @@ async def dedupe_nodes_bulk(
         for node in resolved_nodes:
             # NOTE: this loop is O(n^2) in the number of nodes inside the batch because we rebuild
             # the MinHash index for the accumulated canonical pool each time. The LRU-backed
-            # shingle cache keeps the constant factors low for typical batch sizes (≤ CHUNK_SIZE),
+            # shingle cache keeps the constant factors low for batches of up to 10 nodes,
             # but if batches grow significantly we should switch to an incremental index or chunked
             # processing.
             if not canonical_nodes:
@@ -657,9 +656,7 @@ async def dedupe_edges_bulk(
     clients: GraphitiClients,
     extracted_edges: list[list[EntityEdge]],
     episode_tuples: list[tuple[EpisodicNode, list[EpisodicNode]]],
-    _entities: list[EntityNode],
     edge_types: dict[str, type[BaseModel]],
-    _edge_type_map: dict[tuple[str, str], list[str]],
 ) -> dict[str, list[EntityEdge]]:
     embedder = clients.embedder
     min_score = 0.6

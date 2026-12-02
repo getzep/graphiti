@@ -97,8 +97,6 @@ class Neo4jDriver(GraphDriver):
         except RuntimeError:
             pass
 
-        self.aoss_client = None
-
     # --- Operations properties ---
 
     @property

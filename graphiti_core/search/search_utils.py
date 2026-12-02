@@ -211,7 +211,7 @@ async def edge_fulltext_search(
         WITH e, score, n, m
         """
     filter_queries, filter_params = edge_search_filter_query_constructor(
-        search_filter, driver.provider
+        search_filter,
     )
 
     if group_ids is not None:
@@ -312,7 +312,7 @@ async def edge_similarity_search(
         MATCH (n:Entity)-[e:RELATES_TO]->(m:Entity)
     """
     filter_queries, filter_params = edge_search_filter_query_constructor(
-        search_filter, driver.provider
+        search_filter,
     )
 
     if group_ids is not None:
@@ -448,7 +448,7 @@ async def edge_bfs_search(
         return []
 
     filter_queries, filter_params = edge_search_filter_query_constructor(
-        search_filter, driver.provider
+        search_filter,
     )
 
     if group_ids is not None:
@@ -529,7 +529,7 @@ async def node_fulltext_search(
         return []
 
     filter_queries, filter_params = node_search_filter_query_constructor(
-        search_filter, driver.provider
+        search_filter,
     )
 
     if group_ids is not None:
@@ -618,7 +618,7 @@ async def node_similarity_search(
         )
 
     filter_queries, filter_params = node_search_filter_query_constructor(
-        search_filter, driver.provider
+        search_filter,
     )
 
     if group_ids is not None:
@@ -740,7 +740,7 @@ async def node_bfs_search(
         return []
 
     filter_queries, filter_params = node_search_filter_query_constructor(
-        search_filter, driver.provider
+        search_filter,
     )
 
     if group_ids is not None:
@@ -1189,7 +1189,7 @@ async def get_relevant_nodes(
     ]
 
     filter_queries, filter_params = node_search_filter_query_constructor(
-        search_filter, driver.provider
+        search_filter,
     )
 
     filter_query = ''
@@ -1277,7 +1277,7 @@ async def get_relevant_edges(
         return []
 
     filter_queries, filter_params = edge_search_filter_query_constructor(
-        search_filter, driver.provider
+        search_filter,
     )
 
     filter_query = ''
@@ -1417,7 +1417,7 @@ async def get_edge_invalidation_candidates(
         return []
 
     filter_queries, filter_params = edge_search_filter_query_constructor(
-        search_filter, driver.provider
+        search_filter,
     )
 
     filter_query = ''

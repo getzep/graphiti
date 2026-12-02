@@ -332,7 +332,6 @@ async def test_add_episode_extracts_identity_attributes_before_resolution(
 
     async def extract_late_attributes(_clients, nodes, *_args, **kwargs):
         order.append('late')
-        assert 'skip_attribute_extraction' not in kwargs
         return nodes
 
     late_extract = AsyncMock(side_effect=extract_late_attributes)
@@ -406,7 +405,6 @@ async def test_add_episode_extracts_attributes_after_generic_node_resolves_to_ty
     pre_extract.assert_not_awaited()
     late_extract.assert_awaited_once()
     assert late_extract.await_args.args[1] == [stored_node]
-    assert 'skip_attribute_extraction' not in late_extract.await_args.kwargs
 
 
 @pytest.mark.asyncio
@@ -498,7 +496,6 @@ async def test_bulk_resolution_extracts_attributes_after_resolution(monkeypatch)
     resolve.assert_awaited_once()
     assert resolve.await_args.kwargs['identity_properties'] == {'Person': ['email']}
     late_extract.assert_awaited_once()
-    assert 'skip_attribute_extraction' not in late_extract.await_args.kwargs
 
 
 def _make_bulk_hydration_episode(

@@ -20,7 +20,7 @@ import asyncio
 import logging
 import os
 from collections.abc import AsyncIterator, Mapping
-from contextlib import asynccontextmanager, suppress
+from contextlib import asynccontextmanager
 from datetime import datetime
 from os import PathLike
 from typing import TYPE_CHECKING, Any
@@ -207,7 +207,6 @@ class RelateDriver(GraphDriver):
     provider = GraphProvider.RELATE
     default_group_id: str = ''
     fulltext_syntax: str = ''
-    aoss_client: None = None
 
     def __init__(
         self,
@@ -222,7 +221,6 @@ class RelateDriver(GraphDriver):
         self._store: RelateStore | None = store
         self._open_lock: asyncio.Lock | None = None
         self._closed = False
-        self._init_task: asyncio.Task[Any] | None = None
 
         self._entity_node_ops = RelateEntityNodeOperations()
         self._episode_node_ops = RelateEpisodeNodeOperations()
@@ -375,14 +373,6 @@ class RelateDriver(GraphDriver):
         return RelateDriverSession(self)
 
     async def close(self) -> None:
-        if self._init_task is not None:
-            if not self._init_task.done():
-                self._init_task.cancel()
-                with suppress(asyncio.CancelledError):
-                    await self._init_task
-            elif not self._init_task.cancelled():
-                self._init_task.exception()
-
         self._closed = True
         async with self._get_open_lock():
             store = self._store
@@ -397,11 +387,3 @@ class RelateDriver(GraphDriver):
 
     async def health_check(self) -> None:
         await self.execute_query('RETURN 1 AS ok')
-
-    def build_fulltext_query(
-        self,
-        query: str,
-        group_ids: list[str] | None = None,
-        max_query_length: int = 128,
-    ) -> str:
-        return self._search_ops.build_fulltext_query(query, group_ids, max_query_length)

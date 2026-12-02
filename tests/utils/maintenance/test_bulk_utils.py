@@ -407,8 +407,6 @@ async def test_dedupe_edges_bulk_deduplicates_within_episode(monkeypatch):
         clients,
         [[edge1, edge2, edge3]],
         [(episode, [])],
-        [],
-        {},
         {},
     )
 
@@ -474,8 +472,6 @@ async def test_dedupe_edges_bulk_merges_episode_provenance_for_duplicates(monkey
         clients,
         [[edge_one], [edge_two]],
         [(episode_one, []), (episode_two, [])],
-        [],
-        {},
         {},
     )
 

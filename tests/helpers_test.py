@@ -33,20 +33,14 @@ load_dotenv()
 
 drivers: list[GraphProvider] = []
 if os.getenv('DISABLE_NEO4J') is None:
-    try:
-        from graphiti_core.driver.neo4j_driver import Neo4jDriver
+    from graphiti_core.driver.neo4j_driver import Neo4jDriver
 
-        drivers.append(GraphProvider.NEO4J)
-    except ImportError:
-        raise
+    drivers.append(GraphProvider.NEO4J)
 
 if os.getenv('DISABLE_FALKORDB') is None:
-    try:
-        from graphiti_core.driver.falkordb_driver import FalkorDriver
+    from graphiti_core.driver.falkordb_driver import FalkorDriver
 
-        drivers.append(GraphProvider.FALKORDB)
-    except ImportError:
-        raise
+    drivers.append(GraphProvider.FALKORDB)
 
 if os.getenv('DISABLE_RELATE') is None:
     try:
@@ -57,16 +51,6 @@ if os.getenv('DISABLE_RELATE') is None:
         # relate-db is an optional extra; skip the Relate provider when it is absent.
         pass
 
-# Disable Neptune for now
-os.environ['DISABLE_NEPTUNE'] = 'True'
-if os.getenv('DISABLE_NEPTUNE') is None:
-    try:
-        from graphiti_core.driver.neptune_driver import NeptuneDriver
-
-        drivers.append(GraphProvider.NEPTUNE)
-    except ImportError:
-        raise
-
 NEO4J_URI = os.getenv('NEO4J_URI', 'bolt://localhost:7687')
 NEO4J_USER = os.getenv('NEO4J_USER', 'neo4j')
 NEO4J_PASSWORD = os.getenv('NEO4J_PASSWORD', 'test')
@@ -75,10 +59,6 @@ FALKORDB_HOST = os.getenv('FALKORDB_HOST', 'localhost')
 FALKORDB_PORT = os.getenv('FALKORDB_PORT', '6379')
 FALKORDB_USER = os.getenv('FALKORDB_USER', None)
 FALKORDB_PASSWORD = os.getenv('FALKORDB_PASSWORD', None)
-
-NEPTUNE_HOST = os.getenv('NEPTUNE_HOST', 'localhost')
-NEPTUNE_PORT = os.getenv('NEPTUNE_PORT', 8182)
-AOSS_HOST = os.getenv('AOSS_HOST', None)
 
 group_id = 'graphiti_test_group'
 group_id_2 = 'graphiti_test_group_2'
@@ -97,12 +77,6 @@ def get_driver(provider: GraphProvider) -> GraphDriver:
             port=int(FALKORDB_PORT),
             username=FALKORDB_USER,
             password=FALKORDB_PASSWORD,
-        )
-    elif provider == GraphProvider.NEPTUNE:
-        return NeptuneDriver(
-            host=NEPTUNE_HOST,
-            port=int(NEPTUNE_PORT),
-            aoss_host=AOSS_HOST,
         )
     elif provider == GraphProvider.RELATE:
         return RelateDriver()

@@ -74,6 +74,9 @@ constraint-dependencies = ["pillow>=13.0.0"]
 
 [tool.pytest.ini_options]
 pythonpath = ["."]
+markers = ["integration: marks tests as integration tests"]
+asyncio_default_fixture_loop_scope = "function"
+asyncio_mode = "auto"
 
 [tool.ruff]
 line-length = 100
