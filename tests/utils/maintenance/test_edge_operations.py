@@ -609,7 +609,15 @@ async def test_resolve_extracted_edges_applies_signature_before_dedupe(monkeypat
 
 
 @pytest.mark.asyncio
-async def test_resolve_parent_edge_with_stored_subtype_keeps_subtype_attributes(monkeypatch):
+@pytest.mark.parametrize(
+    'use_default_edge_type_map',
+    [False, True],
+    ids=['declared-parent-signature', 'none-uses-default-entity-signature'],
+)
+async def test_resolve_parent_edge_with_stored_subtype_keeps_subtype_attributes(
+    monkeypatch,
+    use_default_edge_type_map,
+):
     related_to_type = create_model('RELATED_TO')
     works_for_type = create_model('WORKS_FOR', role=(str | None, None))
     setattr(works_for_type, edge_type_hierarchy.PARENT_EDGE_TYPE_ATTR, 'RELATED_TO')
@@ -671,13 +679,15 @@ async def test_resolve_parent_edge_with_stored_subtype_keeps_subtype_attributes(
         cross_encoder=MagicMock(),
     )
 
+    edge_type_map = None if use_default_edge_type_map else {('Entity', 'Entity'): ['RELATED_TO']}
+    default_edge_type_map = {('Entity', 'Entity'): list(edge_types)}
     resolved, _, new_edges = await resolve_extracted_edges(
         clients,
         [extracted_edge],
         episode,
         [source, target],
         edge_types,
-        {('Entity', 'Entity'): ['RELATED_TO']},
+        edge_type_map or default_edge_type_map,
     )
 
     assert resolved[0].uuid == stored_edge.uuid
