@@ -47,8 +47,14 @@ class RecordingSession:
     async def __aexit__(self, *_args: Any) -> None:
         return None
 
-    async def run(self, query: str, **params: Any) -> None:
+    async def run(self, query: str, **params: Any) -> RecordingResult:
         self.executor.calls.append((query, params))
+        return RecordingResult()
+
+
+class RecordingResult:
+    async def consume(self) -> None:
+        return None
 
 
 class RecordingSearchDriver:
