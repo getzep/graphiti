@@ -792,22 +792,35 @@ async def community_search(
             'search_methods': [_enum_value(method) for method in config.search_methods],
         },
     ) as span:
-        with _trace_phase(
-            search_tracer,
-            'search.community_search.execute_methods',
-            {'candidate_limit': 2 * limit},
-        ):
-            search_results: list[list[CommunityNode]] = list(
-                await semaphore_gather(
-                    *[
-                        community_fulltext_search(driver, query, group_ids, 2 * limit),
-                        community_similarity_search(
-                            driver, query_vector, group_ids, 2 * limit, config.sim_min_score
-                        ),
-                    ],
-                    max_coroutines=max_coroutines,
+        search_tasks = []
+        if SearchMethod.bm25 in config.search_methods:
+            search_tasks.append(community_fulltext_search(driver, query, group_ids, 2 * limit))
+        if SearchMethod.cosine_similarity in config.search_methods:
+            search_tasks.append(
+                community_similarity_search(
+                    driver, query_vector, group_ids, 2 * limit, config.sim_min_score
                 )
             )
+
+        search_results: list[list[CommunityNode]] = []
+        if search_tasks:
+            with _trace_phase(
+                search_tracer,
+                'search.community_search.execute_methods',
+                {
+                    'method_count': len(search_tasks),
+                    'candidate_limit': 2 * limit,
+                },
+            ) as method_span:
+                search_results = list(
+                    await semaphore_gather(*search_tasks, max_coroutines=max_coroutines)
+                )
+                method_span.add_attributes(
+                    {
+                        'result_set_count': len(search_results),
+                        'non_empty_result_sets': sum(1 for result in search_results if result),
+                    }
+                )
 
         search_result_uuids = [
             [community.uuid for community in result] for result in search_results
