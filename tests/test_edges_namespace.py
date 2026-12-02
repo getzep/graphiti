@@ -151,3 +151,19 @@ async def test_edge_namespace_delete_by_uuids_calls_typed_operations():
         operation = operations[name].delete_by_uuids
         operation.assert_awaited_once()
         assert operation.await_args.args[:2] == (driver, ['uuid'])
+
+
+@pytest.mark.asyncio
+async def test_edge_namespace_delete_by_uuids_skips_unavailable_saga_operations():
+    driver, operations, _ = make_edge_namespace()
+    driver.has_episode_edge_ops = None
+    driver.next_episode_edge_ops = None
+    namespace = EdgeNamespace(driver, Mock())
+
+    await namespace.delete_by_uuids(['uuid'])
+
+    for name in ('entity_edge_ops', 'episodic_edge_ops', 'community_edge_ops'):
+        operations[name].delete_by_uuids.assert_awaited_once()
+        assert operations[name].delete_by_uuids.await_args.args[:2] == (driver, ['uuid'])
+    assert 'has_episode' not in namespace.__dict__
+    assert 'next_episode' not in namespace.__dict__
