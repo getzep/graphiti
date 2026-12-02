@@ -289,38 +289,6 @@ def get_community_node_save_query(provider: GraphProvider) -> str:
             """
 
 
-def get_community_node_save_bulk_query(provider: GraphProvider) -> str:
-    match provider:
-        case GraphProvider.FALKORDB:
-            return """
-                UNWIND $communities AS community
-                MERGE (n:Community {uuid: community.uuid})
-                SET n = {uuid: community.uuid, name: community.name, group_id: community.group_id,
-                    summary: community.summary, created_at: community.created_at,
-                    name_embedding: vecf32(community.name_embedding)}
-                RETURN n.uuid AS uuid
-            """
-        case GraphProvider.NEPTUNE:
-            return """
-                UNWIND $communities AS community
-                MERGE (n:Community {uuid: community.uuid})
-                SET n = {uuid: community.uuid, name: community.name, group_id: community.group_id,
-                    summary: community.summary, created_at: community.created_at}
-                RETURN n.uuid AS uuid
-            """
-        case _:
-            return """
-                UNWIND $communities AS community
-                MERGE (n:Community {uuid: community.uuid})
-                SET n = {uuid: community.uuid, name: community.name, group_id: community.group_id,
-                    summary: community.summary, created_at: community.created_at}
-                WITH n CALL db.create.setNodeVectorProperty(
-                    n, "name_embedding", community.name_embedding
-                )
-                RETURN n.uuid AS uuid
-            """
-
-
 COMMUNITY_NODE_RETURN = """
     c.uuid AS uuid,
     c.name AS name,

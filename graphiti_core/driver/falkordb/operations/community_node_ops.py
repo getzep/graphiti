@@ -24,7 +24,6 @@ from graphiti_core.driver.record_parsers import community_node_from_record
 from graphiti_core.errors import NodeNotFoundError
 from graphiti_core.models.nodes.node_db_queries import (
     COMMUNITY_NODE_RETURN,
-    get_community_node_save_bulk_query,
     get_community_node_save_query,
 )
 from graphiti_core.nodes import CommunityNode
@@ -60,28 +59,10 @@ class FalkorCommunityNodeOperations(CommunityNodeOperations):
         executor: QueryExecutor,
         nodes: list[CommunityNode],
         tx: Transaction | None = None,
-        batch_size: int = 100,
+        batch_size: int = 100,  # noqa: ARG002
     ) -> None:
-        if not nodes:
-            return
-        query = get_community_node_save_bulk_query(GraphProvider.FALKORDB)
-        communities = [
-            {
-                'uuid': node.uuid,
-                'name': node.name,
-                'group_id': node.group_id,
-                'summary': node.summary,
-                'created_at': node.created_at,
-                'name_embedding': node.name_embedding,
-            }
-            for node in nodes
-        ]
-        for start in range(0, len(communities), batch_size):
-            batch = communities[start : start + batch_size]
-            if tx is not None:
-                await tx.run(query, communities=batch)
-            else:
-                await executor.execute_query(query, communities=batch)
+        for node in nodes:
+            await self.save(executor, node, tx=tx)
 
     async def delete(
         self,

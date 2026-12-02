@@ -26,7 +26,6 @@ from graphiti_core.driver.record_parsers import community_node_from_record
 from graphiti_core.errors import NodeNotFoundError
 from graphiti_core.models.nodes.node_db_queries import (
     COMMUNITY_NODE_RETURN_NEPTUNE,
-    get_community_node_save_bulk_query,
     get_community_node_save_query,
 )
 from graphiti_core.nodes import CommunityNode
@@ -75,32 +74,9 @@ class NeptuneCommunityNodeOperations(CommunityNodeOperations):
         tx: Transaction | None = None,
         batch_size: int = 100,
     ) -> None:
-        if not nodes:
-            return
-        query = get_community_node_save_bulk_query(GraphProvider.NEPTUNE)
-        communities = [
-            {
-                'uuid': node.uuid,
-                'name': node.name,
-                'group_id': node.group_id,
-                'summary': node.summary,
-                'created_at': node.created_at,
-            }
-            for node in nodes
-        ]
-        for start in range(0, len(communities), batch_size):
-            batch = communities[start : start + batch_size]
-            if tx is not None:
-                await tx.run(query, communities=batch)
-            else:
-                await executor.execute_query(query, communities=batch)
-            self._driver.save_to_aoss(
-                'community_name',
-                [
-                    {'uuid': community['uuid'], 'name': community['name'], 'group_id': community['group_id']}
-                    for community in batch
-                ],
-            )
+        # Community nodes saved individually since bulk query not in existing codebase
+        for node in nodes:
+            await self.save(executor, node, tx=tx)
 
     async def delete(
         self,
