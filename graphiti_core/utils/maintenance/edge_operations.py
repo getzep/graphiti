@@ -181,7 +181,6 @@ async def extract_edges(
     edge_types_context = build_edge_types_context(
         prompt_edge_types,
         edge_type_map,
-        require_edge_type_map=True,
     )
     if strict_edge_types and not edge_types_context:
         logger.debug('No edge types available for strict edge extraction')

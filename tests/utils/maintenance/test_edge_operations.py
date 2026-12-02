@@ -1465,6 +1465,66 @@ async def test_extract_edges_strict_edge_types_filters_derived_relations():
     assert 'Do not derive a new relation_type' in prompt_text
 
 
+@pytest.mark.asyncio
+async def test_extract_edges_with_empty_edge_type_map_keeps_default_signature(monkeypatch):
+    class CUSTOM_EDGE(BaseModel):
+        """A custom edge type."""
+
+        pass
+
+    mock_llm = MagicMock()
+    mock_llm.generate_response = AsyncMock(
+        return_value=ExtractedEdges(edges=[]).model_dump()
+    )
+    clients = SimpleNamespace(
+        driver=MagicMock(),
+        llm_client=mock_llm,
+        embedder=MagicMock(),
+        cross_encoder=MagicMock(),
+    )
+    prompt_context = {}
+    generate_prompt_response = edge_ops.generate_prompt_response
+
+    async def capture_prompt_context(
+        llm_client, prompt_name, legacy_prompt, context, **kwargs
+    ):
+        prompt_context.update(context)
+        return await generate_prompt_response(
+            llm_client, prompt_name, legacy_prompt, context, **kwargs
+        )
+
+    monkeypatch.setattr(edge_ops, 'generate_prompt_response', capture_prompt_context)
+
+    episode = EpisodicNode(
+        uuid='ep_uuid',
+        name='Episode',
+        group_id='group_1',
+        source='message',
+        source_description='desc',
+        content='A custom edge fact.',
+        valid_at=datetime.now(timezone.utc),
+    )
+
+    await extract_edges(
+        clients,
+        episode,
+        [],
+        [],
+        {},
+        edge_types={'CUSTOM_EDGE': CUSTOM_EDGE},
+        strict_edge_types=True,
+    )
+
+    mock_llm.generate_response.assert_awaited_once()
+    assert prompt_context['edge_types'] == [
+        {
+            'fact_type_name': 'CUSTOM_EDGE',
+            'fact_type_signatures': [('Entity', 'Entity')],
+            'fact_type_description': 'A custom edge type.',
+        }
+    ]
+
+
 class _EmploymentEdge(BaseModel):
     """Edge attribute schema mirroring a customer's EMPLOYMENT relation."""
 
