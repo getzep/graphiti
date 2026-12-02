@@ -30,9 +30,22 @@ from graphiti_core.cross_encoder.openai_reranker_client import OpenAIRerankerCli
 from graphiti_core.decorators import handle_multiple_group_ids
 from graphiti_core.driver.driver import GraphDriver
 from graphiti_core.driver.neo4j_driver import Neo4jDriver
+from graphiti_core.driver.operation_utils import (
+    require_community_edge_ops,
+    require_community_node_ops,
+    require_entity_edge_ops,
+    require_entity_node_ops,
+    require_episode_node_ops,
+    require_has_episode_edge_ops,
+    require_next_episode_edge_ops,
+    require_saga_node_ops,
+)
+from graphiti_core.driver.operations.episode_node_ops import (
+    get_episode_by_uuid,
+    get_episodes_by_uuids,
+)
 from graphiti_core.edges import (
     CommunityEdge,
-    Edge,
     EntityEdge,
     EpisodicEdge,
     HasEpisodeEdge,
@@ -59,7 +72,6 @@ from graphiti_core.nodes import (
     EntityNode,
     EpisodeType,
     EpisodicNode,
-    Node,
     SagaNode,
     create_entity_node_embeddings,
 )
@@ -164,7 +176,7 @@ async def _validate_saga_scope(
     if not isinstance(saga, SagaNode):
         return
     try:
-        stored_saga = await SagaNode.get_by_uuid(driver, saga.uuid)
+        stored_saga = await require_saga_node_ops(driver).get_by_uuid(driver, saga.uuid)
     except NodeNotFoundError:
         return
     if stored_saga.group_id != group_id:
@@ -581,7 +593,7 @@ class Graphiti:
             return existing
 
         saga = SagaNode(name=saga_name, group_id=group_id, created_at=created_at)
-        await saga.save(driver)
+        await require_saga_node_ops(driver).save(driver, saga)
         return saga
 
     async def _find_saga(
@@ -637,7 +649,7 @@ class Graphiti:
                     )
                 )
                 if previous_episode_uuid is not None:
-                    await EpisodicNode.get_by_uuid(driver, previous_episode_uuid, group_id=group_id)
+                    await get_episode_by_uuid(driver, previous_episode_uuid, group_id=group_id)
                 return previous_episode_uuid
             except NotImplementedError:
                 pass
@@ -728,7 +740,7 @@ class Graphiti:
         if group_id is not None:
             group_id, driver, saga_clients = self._resolve_request_scope(group_id)
 
-        saga = await SagaNode.get_by_uuid(driver, saga_id)
+        saga = await require_saga_node_ops(driver).get_by_uuid(driver, saga_id)
         if group_id is not None and saga.group_id != group_id:
             raise NodeNotFoundError(saga_id)
 
@@ -897,7 +909,7 @@ class Graphiti:
                 or new_episode_watermark > saga.last_summarized_episode_valid_at
             ):
                 saga.last_summarized_episode_valid_at = new_episode_watermark
-        await saga.save(driver)
+        await require_saga_node_ops(driver).save(driver, saga)
 
         logger.info(f'Updated summary for saga {saga_id}')
 
@@ -1228,7 +1240,7 @@ class Graphiti:
                     group_id=group_id,
                     created_at=now,
                 )
-                await next_episode_edge.save(driver)
+                await require_next_episode_edge_ops(driver).save(driver, next_episode_edge)
 
             # Create HAS_EPISODE edge from saga to the new episode
             has_episode_edge = HasEpisodeEdge(
@@ -1237,13 +1249,13 @@ class Graphiti:
                 group_id=group_id,
                 created_at=now,
             )
-            await has_episode_edge.save(driver)
+            await require_has_episode_edge_ops(driver).save(driver, has_episode_edge)
 
             # Track first and last episode on the saga node
             if saga_node.first_episode_uuid is None:
                 saga_node.first_episode_uuid = primary_episode.uuid
             saga_node.last_episode_uuid = primary_episode.uuid
-            await saga_node.save(driver)
+            await require_saga_node_ops(driver).save(driver, saga_node)
 
         return episodic_edges, primary_episode
 
@@ -1732,7 +1744,7 @@ class Graphiti:
 
         await _validate_saga_scope(saga, group_id, driver)
         if saga is not None and saga_previous_episode_uuid is not None:
-            await EpisodicNode.get_by_uuid(driver, saga_previous_episode_uuid, group_id=group_id)
+            await get_episode_by_uuid(driver, saga_previous_episode_uuid, group_id=group_id)
 
         if self._concurrent_ingestion_enabled(group_id):
             if update_communities:
@@ -1741,13 +1753,10 @@ class Graphiti:
                     'Call build_communities after the ingestion.'
                 )
             if uuid is not None:
-                await EpisodicNode.get_by_uuid(driver, uuid, group_id=group_id)
+                await get_episode_by_uuid(driver, uuid, group_id=group_id)
             if previous_episode_uuids is not None:
-                await EpisodicNode.get_by_uuids(
-                    driver,
-                    previous_episode_uuids,
-                    group_id=group_id,
-                    require_all=True,
+                await get_episodes_by_uuids(
+                    driver, previous_episode_uuids, group_id=group_id, require_all=True
                 )
             return await self._get_concurrent_ingestor().add_episode(
                 name=name,
@@ -1780,17 +1789,14 @@ class Graphiti:
                         driver=driver,
                     )
                     if previous_episode_uuids is None
-                    else await EpisodicNode.get_by_uuids(
-                        driver,
-                        previous_episode_uuids,
-                        group_id=group_id,
-                        require_all=True,
+                    else await get_episodes_by_uuids(
+                        driver, previous_episode_uuids, group_id=group_id, require_all=True
                     )
                 )
 
                 # Get or create episode
                 episode = (
-                    await EpisodicNode.get_by_uuid(driver, uuid, group_id=group_id)
+                    await get_episode_by_uuid(driver, uuid, group_id=group_id)
                     if uuid is not None
                     else EpisodicNode(
                         name=name,
@@ -2036,7 +2042,7 @@ class Graphiti:
                     episode.uuid for episode in bulk_episodes if episode.uuid is not None
                 ]
                 if episode_uuids:
-                    await EpisodicNode.get_by_uuids(
+                    await get_episodes_by_uuids(
                         concurrent_driver,
                         episode_uuids,
                         group_id=concurrent_group_id,
@@ -2079,7 +2085,7 @@ class Graphiti:
                 )
 
                 episodes = [
-                    await EpisodicNode.get_by_uuid(driver, episode.uuid, group_id=group_id)
+                    await get_episode_by_uuid(driver, episode.uuid, group_id=group_id)
                     if episode.uuid is not None
                     else EpisodicNode(
                         name=episode.name,
@@ -2217,7 +2223,9 @@ class Graphiti:
                                 group_id=group_id,
                                 created_at=now,
                             )
-                            await next_episode_edge.save(driver)
+                            await require_next_episode_edge_ops(driver).save(
+                                driver, next_episode_edge
+                            )
 
                         # Create HAS_EPISODE edge from saga to episode
                         has_episode_edge = HasEpisodeEdge(
@@ -2226,7 +2234,7 @@ class Graphiti:
                             group_id=group_id,
                             created_at=now,
                         )
-                        await has_episode_edge.save(driver)
+                        await require_has_episode_edge_ops(driver).save(driver, has_episode_edge)
 
                         # Update previous_episode_uuid for the next iteration
                         previous_episode_uuid = episode.uuid
@@ -2236,7 +2244,7 @@ class Graphiti:
                         if saga_node.first_episode_uuid is None:
                             saga_node.first_episode_uuid = sorted_episodes[0].uuid
                         saga_node.last_episode_uuid = sorted_episodes[-1].uuid
-                        await saga_node.save(driver)
+                        await require_saga_node_ops(driver).save(driver, saga_node)
 
                 end = time()
 
@@ -2302,11 +2310,11 @@ class Graphiti:
         )
 
         await semaphore_gather(
-            *[node.save(driver) for node in community_nodes],
+            *[require_community_node_ops(driver).save(driver, node) for node in community_nodes],
             max_coroutines=self.max_coroutines,
         )
         await semaphore_gather(
-            *[edge.save(driver) for edge in community_edges],
+            *[require_community_edge_ops(driver).save(driver, edge) for edge in community_edges],
             max_coroutines=self.max_coroutines,
         )
 
@@ -2442,16 +2450,15 @@ class Graphiti:
         if group_id is not None:
             group_id, driver, _ = self._resolve_request_scope(group_id)
 
-        episodes = await EpisodicNode.get_by_uuids(
-            driver,
-            episode_uuids,
-            group_id=group_id,
-            require_all=group_id is not None,
+        episodes = await get_episodes_by_uuids(
+            driver, episode_uuids, group_id=group_id, require_all=group_id is not None
         )
 
         edges_list = await semaphore_gather(
             *[
-                EntityEdge.get_by_uuids(driver, episode.entity_edges, group_id=group_id)
+                require_entity_edge_ops(driver).get_by_uuids(
+                    driver, episode.entity_edges, group_id=group_id
+                )
                 for episode in episodes
             ],
             max_coroutines=self.max_coroutines,
@@ -2493,11 +2500,8 @@ class Graphiti:
                     f'{value_name} {value.uuid} does not belong to group {edge.group_id}'
                 )
         if edge.episodes:
-            await EpisodicNode.get_by_uuids(
-                self.driver,
-                edge.episodes,
-                group_id=edge.group_id,
-                require_all=True,
+            await get_episodes_by_uuids(
+                self.driver, edge.episodes, group_id=edge.group_id, require_all=True
             )
 
         if source_node.name_embedding is None:
@@ -2508,7 +2512,9 @@ class Graphiti:
             await edge.generate_embedding(self.embedder)
 
         try:
-            resolved_source = await EntityNode.get_by_uuid(self.driver, source_node.uuid)
+            resolved_source = await require_entity_node_ops(self.driver).get_by_uuid(
+                self.driver, source_node.uuid
+            )
         except NodeNotFoundError:
             if identity_properties:
                 resolved_source_nodes, _, _ = await resolve_extracted_nodes(
@@ -2526,7 +2532,9 @@ class Graphiti:
             raise NodeNotFoundError(source_node.uuid)
 
         try:
-            resolved_target = await EntityNode.get_by_uuid(self.driver, target_node.uuid)
+            resolved_target = await require_entity_node_ops(self.driver).get_by_uuid(
+                self.driver, target_node.uuid
+            )
         except NodeNotFoundError:
             if identity_properties:
                 resolved_target_nodes, _, _ = await resolve_extracted_nodes(
@@ -2571,7 +2579,9 @@ class Graphiti:
         # If so, generate a new UUID to create a new edge instead of overwriting.
         try:
             # Keep this lookup unscoped so the group check catches a foreign edge before MERGE overwrites it.
-            existing_edge = await EntityEdge.get_by_uuid(self.driver, edge.uuid)
+            existing_edge = await require_entity_edge_ops(self.driver).get_by_uuid(
+                self.driver, edge.uuid
+            )
         except EdgeNotFoundError:
             # Edge doesn't exist yet, proceed normally
             pass
@@ -2682,13 +2692,13 @@ class Graphiti:
             group_id, driver, clients = self._resolve_request_scope(group_id)
 
         # Find the episode to be deleted
-        episode = await EpisodicNode.get_by_uuid(driver, episode_uuid, group_id=group_id)
+        episode = await get_episode_by_uuid(driver, episode_uuid, group_id=group_id)
         group_id = episode.group_id
 
         # Find edges mentioned by the episode
         edges = [
             edge
-            for edge in await EntityEdge.get_by_uuids(
+            for edge in await require_entity_edge_ops(driver).get_by_uuids(
                 driver, episode.entity_edges, group_id=group_id
             )
             if edge.group_id == group_id
@@ -2731,17 +2741,24 @@ class Graphiti:
         surviving_nodes = [node for node in nodes if node.uuid not in deleted_node_uuids]
 
         for edge in edges_to_update:
-            await edge.load_fact_embedding(driver)
-            await edge.save(driver)
+            edge_ops = require_entity_edge_ops(driver)
+            await edge_ops.load_embeddings(driver, edge)
+            await edge_ops.save(driver, edge)
 
-        await Edge.delete_by_uuids(driver, [edge.uuid for edge in edges_to_delete])
-        await Node.delete_by_uuids(driver, [node.uuid for node in nodes_to_delete])
-        await episode.delete(driver)
+        await require_entity_edge_ops(driver).delete_by_uuids(
+            driver, [edge.uuid for edge in edges_to_delete]
+        )
+        await require_entity_node_ops(driver).delete_by_uuids(
+            driver, [node.uuid for node in nodes_to_delete]
+        )
+        await require_episode_node_ops(driver).delete(driver, episode)
 
         async def rebuild_node_summary(node: EntityNode) -> None:
             old_summary = node.summary
             try:
-                episodes = await EpisodicNode.get_by_entity_node_uuid(driver, node.uuid)
+                episodes = await require_episode_node_ops(driver).get_by_entity_node_uuid(
+                    driver, node.uuid
+                )
                 remaining_episodes = sorted(
                     [
                         remaining
@@ -2765,8 +2782,9 @@ class Graphiti:
                         skip_fact_appending=True,
                         clients=clients,
                     )
-                await node.load_name_embedding(driver)
-                await node.save(driver)
+                node_ops = require_entity_node_ops(driver)
+                await node_ops.load_embeddings(driver, node)
+                await node_ops.save(driver, node)
             except Exception:
                 node.summary = old_summary
                 logger.exception(

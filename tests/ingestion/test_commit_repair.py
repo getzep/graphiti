@@ -24,7 +24,6 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from graphiti_core.edges import HasEpisodeEdge, NextEpisodeEdge
 from graphiti_core.errors import ChangeSetRejected, NodeNotFoundError, UnitExpiredError
 from graphiti_core.ingestion.change_set import (
     AddEpisodesToEdge,
@@ -644,20 +643,23 @@ async def test_c7_an_edge_with_no_new_candidate_makes_no_model_call(monkeypatch)
 # --- C7a to C7c ------------------------------------------------------------------
 
 
-def record_saga_writes(monkeypatch) -> list[tuple[str, str | None]]:
+def record_saga_writes(monkeypatch, harness: Harness) -> list[tuple[str, str | None]]:
     """Record each saga write. A read of a saga node by UUID finds no node."""
     saved: list[tuple[str, str | None]] = []
+    driver = harness.clients.driver
 
-    async def save_edge(self, driver):
-        saved.append((type(self).__name__, self.uuid))
+    async def save_edge(_driver, edge):
+        saved.append((type(edge).__name__, edge.uuid))
 
-    async def save_saga(self, driver):
-        saved.append(('SagaNode', self.last_episode_uuid))
+    async def save_saga(_driver, saga):
+        saved.append(('SagaNode', saga.last_episode_uuid))
 
-    monkeypatch.setattr(NextEpisodeEdge, 'save', save_edge)
-    monkeypatch.setattr(HasEpisodeEdge, 'save', save_edge)
-    monkeypatch.setattr(SagaNode, 'save', save_saga)
-    monkeypatch.setattr(SagaNode, 'get_by_uuid', AsyncMock(side_effect=NodeNotFoundError('saga')))
+    monkeypatch.setattr(driver.next_episode_edge_ops, 'save', save_edge)
+    monkeypatch.setattr(driver.has_episode_edge_ops, 'save', save_edge)
+    monkeypatch.setattr(driver.saga_node_ops, 'save', save_saga)
+    monkeypatch.setattr(
+        driver.saga_node_ops, 'get_by_uuid', AsyncMock(side_effect=NodeNotFoundError('saga'))
+    )
     return saved
 
 
@@ -666,7 +668,7 @@ async def test_c7a_saga_links_are_in_the_final_change_set(monkeypatch):
     saga_node = SagaNode(uuid='saga1', name='thread', group_id=GROUP)
     h.graphiti._find_saga = AsyncMock(return_value=saga_node)
     h.graphiti._saga_get_previous_episode_uuid = AsyncMock(return_value='ep0')
-    saved = record_saga_writes(monkeypatch)
+    saved = record_saga_writes(monkeypatch, h)
 
     unit = await h.admit('u1')
     change_set = await h.analyze(unit)
@@ -698,7 +700,7 @@ async def test_c7a_new_saga_is_written_in_the_apply_and_not_before(monkeypatch):
     h.graphiti._saga_get_previous_episode_uuid = AsyncMock(
         side_effect=AssertionError('a new saga has no previous episode')
     )
-    saved = record_saga_writes(monkeypatch)
+    saved = record_saga_writes(monkeypatch, h)
     real_save_final = h.store.save_final
 
     async def save_final(*args):
@@ -730,7 +732,7 @@ async def test_c7a_rejected_unit_leaves_no_saga_node(monkeypatch):
 
     h = Harness(monkeypatch, before_commit_write=reject)
     h.graphiti._find_saga = AsyncMock(return_value=None)
-    saved = record_saga_writes(monkeypatch)
+    saved = record_saga_writes(monkeypatch, h)
     h.graphiti._get_or_create_saga = AsyncMock(
         side_effect=lambda *args, **kwargs: saved.append(('created before the hook', None))
     )
@@ -749,7 +751,7 @@ async def test_c7a_saga_object_that_is_not_in_the_graph_is_saved_as_in_serial_in
 ):
     h = Harness(monkeypatch)
     h.graphiti._saga_get_previous_episode_uuid = AsyncMock(return_value=None)
-    saved = record_saga_writes(monkeypatch)
+    saved = record_saga_writes(monkeypatch, h)
     saga_node = SagaNode(uuid='saga-object', name='thread', group_id=GROUP)
 
     unit = await h.admit('u1')
@@ -781,17 +783,19 @@ async def test_c7a_append_keeps_the_stored_fields_of_the_saga_node(monkeypatch, 
     )
     saved_nodes: list[SagaNode] = []
 
-    async def save_edge(self, driver):
+    async def save_edge(_driver, _edge):
         return None
 
-    async def save_saga(self, driver):
-        saved_nodes.append(self.model_copy())
+    async def save_saga(_driver, saga):
+        saved_nodes.append(saga.model_copy())
 
-    monkeypatch.setattr(NextEpisodeEdge, 'save', save_edge)
-    monkeypatch.setattr(HasEpisodeEdge, 'save', save_edge)
-    monkeypatch.setattr(SagaNode, 'save', save_saga)
+    monkeypatch.setattr(h.clients.driver.next_episode_edge_ops, 'save', save_edge)
+    monkeypatch.setattr(h.clients.driver.has_episode_edge_ops, 'save', save_edge)
+    monkeypatch.setattr(h.clients.driver.saga_node_ops, 'save', save_saga)
     monkeypatch.setattr(
-        SagaNode, 'get_by_uuid', AsyncMock(side_effect=lambda driver, uuid: stored.model_copy())
+        h.clients.driver.saga_node_ops,
+        'get_by_uuid',
+        AsyncMock(side_effect=lambda _driver, uuid: stored.model_copy()),
     )
     # The lookup by name returns no summary field, as the query of `_find_saga` does.
     h.graphiti._find_saga = AsyncMock(

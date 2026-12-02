@@ -15,15 +15,34 @@ limitations under the License.
 """
 
 from datetime import datetime
+from typing import Any
 
 from graphiti_core.driver.driver import GraphDriver
+from graphiti_core.driver.operation_utils import (
+    require_community_node_ops,
+    require_entity_node_ops,
+    require_episode_node_ops,
+    require_saga_node_ops,
+)
 from graphiti_core.driver.operations.community_node_ops import CommunityNodeOperations
 from graphiti_core.driver.operations.entity_node_ops import EntityNodeOperations
-from graphiti_core.driver.operations.episode_node_ops import EpisodeNodeOperations
+from graphiti_core.driver.operations.episode_node_ops import (
+    EpisodeNodeOperations,
+    get_episode_by_uuid,
+    get_episodes_by_uuids,
+)
 from graphiti_core.driver.operations.saga_node_ops import SagaNodeOperations
 from graphiti_core.driver.query_executor import Transaction
 from graphiti_core.embedder import EmbedderClient
-from graphiti_core.nodes import CommunityNode, EntityNode, EpisodicNode, SagaNode
+from graphiti_core.errors import NodeNotFoundError
+from graphiti_core.nodes import (
+    NODE_DEDUP_CANDIDATE_LIMIT,
+    CommunityNode,
+    EntityNode,
+    EpisodicNode,
+    Node,
+    SagaNode,
+)
 
 
 class EntityNodeNamespace:
@@ -82,16 +101,44 @@ class EntityNodeNamespace:
     async def get_by_uuid(self, uuid: str) -> EntityNode:
         return await self._ops.get_by_uuid(self._driver, uuid)
 
-    async def get_by_uuids(self, uuids: list[str]) -> list[EntityNode]:
-        return await self._ops.get_by_uuids(self._driver, uuids)
+    async def get_by_uuids(
+        self,
+        uuids: list[str],
+        group_id: str | None = None,
+    ) -> list[EntityNode]:
+        return await self._ops.get_by_uuids(self._driver, uuids, group_id)
+
+    async def get_by_names(
+        self,
+        names: list[str],
+        group_ids: list[str],
+    ) -> list[EntityNode]:
+        return await self._ops.get_by_names(self._driver, names, group_ids)
+
+    async def get_by_attribute_values(
+        self,
+        group_id: str,
+        attributes: dict[str, Any],
+        labels: list[str] | None = None,
+        limit: int = NODE_DEDUP_CANDIDATE_LIMIT,
+    ) -> list[EntityNode]:
+        return await self._ops.get_by_attribute_values(
+            self._driver, group_id, attributes, labels, limit
+        )
 
     async def get_by_group_ids(
         self,
         group_ids: list[str],
         limit: int | None = None,
         uuid_cursor: str | None = None,
+        with_embeddings: bool = False,
     ) -> list[EntityNode]:
-        return await self._ops.get_by_group_ids(self._driver, group_ids, limit, uuid_cursor)
+        return await self._ops.get_by_group_ids(
+            self._driver, group_ids, limit, uuid_cursor, with_embeddings
+        )
+
+    async def load_name_embedding(self, node: EntityNode) -> None:
+        await self._ops.load_embeddings(self._driver, node)
 
     async def load_embeddings(self, node: EntityNode) -> None:
         await self._ops.load_embeddings(self._driver, node)
@@ -150,11 +197,26 @@ class EpisodeNodeNamespace:
     ) -> None:
         await self._ops.delete_by_uuids(self._driver, uuids, tx=tx, batch_size=batch_size)
 
-    async def get_by_uuid(self, uuid: str) -> EpisodicNode:
-        return await self._ops.get_by_uuid(self._driver, uuid)
+    async def get_by_uuid(
+        self,
+        uuid: str,
+        group_id: str | None = None,
+    ) -> EpisodicNode:
+        return await get_episode_by_uuid(self._driver, uuid, group_id)
 
-    async def get_by_uuids(self, uuids: list[str]) -> list[EpisodicNode]:
-        return await self._ops.get_by_uuids(self._driver, uuids)
+    async def get_by_uuids(
+        self,
+        uuids: list[str],
+        group_id: str | None = None,
+        *,
+        require_all: bool = False,
+    ) -> list[EpisodicNode]:
+        return await get_episodes_by_uuids(
+            self._driver,
+            uuids,
+            group_id=group_id,
+            require_all=require_all,
+        )
 
     async def get_by_group_ids(
         self,
@@ -335,19 +397,76 @@ class NodeNamespace:
 
         entity_node_ops = driver.entity_node_ops
         if entity_node_ops is not None:
-            self.entity = EntityNodeNamespace(driver, entity_node_ops, embedder)
+            self.entity = EntityNodeNamespace(driver, require_entity_node_ops(driver), embedder)
 
         episode_node_ops = driver.episode_node_ops
         if episode_node_ops is not None:
-            self.episode = EpisodeNodeNamespace(driver, episode_node_ops)
+            self.episode = EpisodeNodeNamespace(driver, require_episode_node_ops(driver))
 
         community_node_ops = driver.community_node_ops
         if community_node_ops is not None:
-            self.community = CommunityNodeNamespace(driver, community_node_ops, embedder)
+            self.community = CommunityNodeNamespace(
+                driver, require_community_node_ops(driver), embedder
+            )
 
         saga_node_ops = driver.saga_node_ops
         if saga_node_ops is not None:
-            self.saga = SagaNodeNamespace(driver, saga_node_ops)
+            self.saga = SagaNodeNamespace(driver, require_saga_node_ops(driver))
+
+    async def save(self, node: Node, tx: Transaction | None = None) -> Node:
+        if isinstance(node, EntityNode):
+            return await self.entity.save(node, tx=tx)
+        if isinstance(node, EpisodicNode):
+            return await self.episode.save(node, tx=tx)
+        if isinstance(node, CommunityNode):
+            return await self.community.save(node, tx=tx)
+        if isinstance(node, SagaNode) and hasattr(self, 'saga'):
+            return await self.saga.save(node, tx=tx)
+        raise NotImplementedError(f'No node namespace supports {type(node).__name__}')
+
+    async def delete(self, node: Node, tx: Transaction | None = None) -> None:
+        if isinstance(node, SagaNode) and hasattr(self, 'saga'):
+            await self.saga.delete(node, tx=tx)
+        elif tx is not None and isinstance(node, EntityNode):
+            await self.entity.delete(node, tx=tx)
+        elif tx is not None and isinstance(node, EpisodicNode):
+            await self.episode.delete(node, tx=tx)
+        elif tx is not None and isinstance(node, CommunityNode):
+            await self.community.delete(node, tx=tx)
+        else:
+            await self.delete_by_uuids([node.uuid])
+
+    async def get_by_uuid(self, uuid: str) -> Node:
+        for namespace in (self.entity, self.episode, self.community):
+            try:
+                return await namespace.get_by_uuid(uuid)
+            except NodeNotFoundError:
+                continue
+        if 'saga' in self.__dict__:
+            try:
+                return await self.saga.get_by_uuid(uuid)
+            except NodeNotFoundError:
+                pass
+        raise NodeNotFoundError(uuid)
+
+    async def get_by_uuids(self, uuids: list[str]) -> list[Node]:
+        nodes: list[Node] = []
+        nodes.extend(await self.entity.get_by_uuids(uuids))
+        nodes.extend(await self.episode.get_by_uuids(uuids))
+        nodes.extend(await self.community.get_by_uuids(uuids))
+        if 'saga' in self.__dict__:
+            nodes.extend(await self.saga.get_by_uuids(uuids))
+        return nodes
+
+    async def delete_by_group_id(self, group_id: str, batch_size: int = 100) -> None:
+        await self.entity.delete_by_group_id(group_id, batch_size=batch_size)
+        await self.episode.delete_by_group_id(group_id, batch_size=batch_size)
+        await self.community.delete_by_group_id(group_id, batch_size=batch_size)
+
+    async def delete_by_uuids(self, uuids: list[str], batch_size: int = 100) -> None:
+        await self.entity.delete_by_uuids(uuids, batch_size=batch_size)
+        await self.episode.delete_by_uuids(uuids, batch_size=batch_size)
+        await self.community.delete_by_uuids(uuids, batch_size=batch_size)
 
     def __getattr__(self, name: str) -> object:
         if name in ('entity', 'episode', 'community', 'saga'):

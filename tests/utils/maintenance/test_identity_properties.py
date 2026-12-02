@@ -16,12 +16,14 @@ limitations under the License.
 
 from datetime import datetime, timezone
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import AsyncMock, MagicMock, Mock
 
 import pytest
 from pydantic import BaseModel
 
 from graphiti_core.driver.driver import GraphProvider
+from graphiti_core.driver.falkordb.operations.entity_node_ops import FalkorEntityNodeOperations
+from graphiti_core.driver.neo4j.operations.entity_node_ops import Neo4jEntityNodeOperations
 from graphiti_core.edges import EntityEdge
 from graphiti_core.errors import IdentityPropertyValidationError
 from graphiti_core.graphiti import Graphiti
@@ -74,8 +76,13 @@ async def test_get_by_attribute_values_builds_safe_query(provider):
     driver._database = 'group'
     driver.graph_operations_interface = None
     driver.execute_query = AsyncMock(return_value=([], [], None))
+    operations = (
+        FalkorEntityNodeOperations()
+        if provider == GraphProvider.FALKORDB
+        else Neo4jEntityNodeOperations()
+    )
 
-    result = await EntityNode.get_by_attribute_values(
+    result = await operations.get_by_attribute_values(
         driver,
         'group',
         {'email': 'alex@example.com', 'employee_id': '42'},
@@ -100,9 +107,12 @@ async def test_get_by_attribute_values_builds_safe_query(provider):
 @pytest.mark.asyncio
 async def test_get_by_attribute_values_returns_empty_for_empty_attributes():
     driver = MagicMock()
+    driver.execute_query = AsyncMock()
 
-    assert await EntityNode.get_by_attribute_values(driver, 'group', {}) == []
-    driver.execute_query.assert_not_called()
+    operations = Neo4jEntityNodeOperations()
+
+    assert await operations.get_by_attribute_values(driver, 'group', {}) == []
+    driver.execute_query.assert_not_awaited()
 
 
 @pytest.mark.asyncio
@@ -112,12 +122,10 @@ async def test_get_by_attribute_values_uses_supplied_falkordb_driver():
     driver._database = 'default_db'
     driver.graph_operations_interface = None
     driver.execute_query = AsyncMock(return_value=([], [], None))
+    driver.entity_node_ops = FalkorEntityNodeOperations()
 
-    await EntityNode.get_by_attribute_values(
-        driver,
-        'group',
-        {'email': 'alex@example.com'},
-        labels=['Person'],
+    await driver.entity_node_ops.get_by_attribute_values(
+        driver, 'group', {'email': 'alex@example.com'}, labels=['Person']
     )
 
     driver.clone.assert_not_called()
@@ -130,12 +138,11 @@ async def test_get_by_attribute_values_rejects_unsafe_attribute_name():
     driver.provider = GraphProvider.NEO4J
     driver.graph_operations_interface = None
     driver.execute_query = AsyncMock(return_value=([], [], None))
+    operations = Neo4jEntityNodeOperations()
 
     with pytest.raises(ValueError, match='Invalid attribute name'):
-        await EntityNode.get_by_attribute_values(
-            driver,
-            'group',
-            {'email` OR true //': 'alex@example.com'},
+        await operations.get_by_attribute_values(
+            driver, 'group', {'email` OR true //': 'alex@example.com'}
         )
 
     driver.execute_query.assert_not_awaited()
@@ -147,13 +154,11 @@ async def test_get_by_attribute_values_rejects_unsafe_label():
     driver.provider = GraphProvider.NEO4J
     driver.graph_operations_interface = None
     driver.execute_query = AsyncMock(return_value=([], [], None))
+    operations = Neo4jEntityNodeOperations()
 
     with pytest.raises(ValueError, match='node_labels'):
-        await EntityNode.get_by_attribute_values(
-            driver,
-            'group',
-            {'email': 'alex@example.com'},
-            labels=['Person` MATCH (n)'],
+        await operations.get_by_attribute_values(
+            driver, 'group', {'email': 'alex@example.com'}, labels=['Person` MATCH (n)']
         )
 
     driver.execute_query.assert_not_awaited()
@@ -194,6 +199,7 @@ async def test_identity_candidate_collection_ignores_unsupported_provider(provid
 async def test_identity_candidate_collection_calls_entity_attribute_lookup(monkeypatch):
     driver = MagicMock()
     driver.graph_operations_interface = None
+    driver.entity_node_ops = Mock()
     clients = GraphitiClients.model_construct(
         driver=driver,
         embedder=MagicMock(),
@@ -209,7 +215,7 @@ async def test_identity_candidate_collection_calls_entity_attribute_lookup(monke
     )
     candidate = EntityNode(name='Alex', group_id='group', labels=['Entity', 'Person'])
     lookup = AsyncMock(return_value=[candidate])
-    monkeypatch.setattr(EntityNode, 'get_by_attribute_values', lookup)
+    monkeypatch.setattr(driver.entity_node_ops, 'get_by_attribute_values', lookup)
 
     result = await _collect_identity_property_candidate_nodes(
         clients,
@@ -769,8 +775,11 @@ async def test_add_triplet_passes_identity_properties_to_both_node_resolutions(m
     )
     node_lookup = AsyncMock(side_effect=lambda _driver, uuid: _raise_node_not_found(uuid))
     edge_lookup = AsyncMock(side_effect=lambda _driver, uuid: _raise_edge_not_found(uuid))
-    monkeypatch.setattr(EntityNode, 'get_by_uuid', node_lookup)
-    monkeypatch.setattr(EntityEdge, 'get_by_uuid', edge_lookup)
+    clients.driver.entity_node_ops = Mock()
+    clients.driver.entity_node_ops.get_by_uuid = node_lookup
+    clients.driver.entity_edge_ops = Mock()
+    clients.driver.entity_edge_ops.get_by_uuid = edge_lookup
+    clients.driver.graph_operations_interface = None
     resolve = AsyncMock(side_effect=lambda _clients, nodes, **_kwargs: (nodes, {}, []))
     monkeypatch.setattr('graphiti_core.graphiti.resolve_extracted_nodes', resolve)
     monkeypatch.setattr(

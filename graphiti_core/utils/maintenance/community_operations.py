@@ -4,6 +4,11 @@ from collections import defaultdict
 from pydantic import BaseModel
 
 from graphiti_core.driver.driver import GraphDriver
+from graphiti_core.driver.operation_utils import (
+    require_community_edge_ops,
+    require_community_node_ops,
+    require_entity_node_ops,
+)
 from graphiti_core.edges import CommunityEdge
 from graphiti_core.embedder import EmbedderClient
 from graphiti_core.graphiti_types import GraphitiClients, generate_prompt_response
@@ -54,7 +59,7 @@ async def get_community_clusters(
 
     for group_id in group_ids:
         projection: dict[str, list[Neighbor]] = {}
-        nodes = await EntityNode.get_by_group_ids(driver, [group_id])
+        nodes = await require_entity_node_ops(driver).get_by_group_ids(driver, [group_id])
         for node in nodes:
             match_query = """
                 MATCH (n:Entity {group_id: $group_id, uuid: $uuid})-[e:RELATES_TO]-(m: Entity {group_id: $group_id})
@@ -80,7 +85,10 @@ async def get_community_clusters(
         community_clusters.extend(
             list(
                 await semaphore_gather(
-                    *[EntityNode.get_by_uuids(driver, cluster) for cluster in cluster_uuids],
+                    *[
+                        require_entity_node_ops(driver).get_by_uuids(driver, cluster)
+                        for cluster in cluster_uuids
+                    ],
                     max_coroutines=max_coroutines,
                 )
             )
@@ -416,11 +424,11 @@ async def update_community(
     community_edges = []
     if is_new:
         community_edge = (build_community_edges([entity], community, utc_now()))[0]
-        await community_edge.save(driver)
+        await require_community_edge_ops(driver).save(driver, community_edge)
         community_edges.append(community_edge)
 
     await community.generate_name_embedding(embedder)
 
-    await community.save(driver)
+    await require_community_node_ops(driver).save(driver, community)
 
     return [community], community_edges

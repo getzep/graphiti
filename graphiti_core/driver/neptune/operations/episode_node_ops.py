@@ -134,16 +134,23 @@ class NeptuneEpisodeNodeOperations(EpisodeNodeOperations):
         self,
         executor: QueryExecutor,
         uuid: str,
+        group_id: str | None = None,
     ) -> EpisodicNode:
+        group_filter = 'WHERE e.group_id = $group_id' if group_id is not None else ''
         query = (
             """
             MATCH (e:Episodic {uuid: $uuid})
+            """
+            + group_filter
+            + """
             RETURN
             """
             + EPISODIC_NODE_RETURN_NEPTUNE
         )
-        records, _, _ = await executor.execute_query(query, uuid=uuid)
+        records, _, _ = await executor.execute_query(query, uuid=uuid, group_id=group_id)
         episodes = [episodic_node_from_record(r) for r in records]
+        if group_id is not None:
+            episodes = [episode for episode in episodes if episode.group_id == group_id]
         if len(episodes) == 0:
             raise NodeNotFoundError(uuid)
         return episodes[0]
@@ -152,17 +159,25 @@ class NeptuneEpisodeNodeOperations(EpisodeNodeOperations):
         self,
         executor: QueryExecutor,
         uuids: list[str],
+        group_id: str | None = None,
     ) -> list[EpisodicNode]:
+        group_filter = 'AND e.group_id = $group_id' if group_id is not None else ''
         query = (
             """
             MATCH (e:Episodic)
             WHERE e.uuid IN $uuids
+            """
+            + group_filter
+            + """
             RETURN DISTINCT
             """
             + EPISODIC_NODE_RETURN_NEPTUNE
         )
-        records, _, _ = await executor.execute_query(query, uuids=uuids)
-        return [episodic_node_from_record(r) for r in records]
+        records, _, _ = await executor.execute_query(query, uuids=uuids, group_id=group_id)
+        episodes = [episodic_node_from_record(r) for r in records]
+        if group_id is not None:
+            episodes = [episode for episode in episodes if episode.group_id == group_id]
+        return episodes
 
     async def get_by_group_ids(
         self,

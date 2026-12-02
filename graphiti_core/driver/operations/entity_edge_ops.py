@@ -59,6 +59,7 @@ class EntityEdgeOperations(ABC):
         self,
         executor: QueryExecutor,
         uuid: str,
+        group_id: str | None = None,
     ) -> EntityEdge: ...
 
     @abstractmethod
@@ -66,6 +67,7 @@ class EntityEdgeOperations(ABC):
         self,
         executor: QueryExecutor,
         uuids: list[str],
+        group_id: str | None = None,
     ) -> list[EntityEdge]: ...
 
     @abstractmethod
@@ -75,6 +77,7 @@ class EntityEdgeOperations(ABC):
         group_ids: list[str],
         limit: int | None = None,
         uuid_cursor: str | None = None,
+        with_embeddings: bool = False,
     ) -> list[EntityEdge]: ...
 
     @abstractmethod

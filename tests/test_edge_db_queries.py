@@ -42,7 +42,7 @@ def test_default_branch_returns_neo4j_or_falkordb_attributes():
 
 @pytest.mark.parametrize('provider', list(GraphProvider))
 def test_entity_edge_return_query_selects_reference_time(provider):
-    """reference_time is saved by EntityEdge.save() on every provider and the
+    """The entity-edge operations save reference_time on every provider and the
     record parser reads it from the top-level record. If the read query does not
     alias it, reference_time is silently dropped on every read-back, so the
     return query must select it alongside the other temporal fields."""

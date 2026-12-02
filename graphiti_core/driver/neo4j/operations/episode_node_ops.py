@@ -19,6 +19,7 @@ from datetime import datetime
 from typing import Any
 
 from graphiti_core.driver.driver import GraphProvider
+from graphiti_core.driver.neo4j.operations.utils import execute_batched_node_delete
 from graphiti_core.driver.operations.episode_node_ops import EpisodeNodeOperations
 from graphiti_core.driver.query_executor import QueryExecutor, Transaction
 from graphiti_core.driver.record_parsers import episodic_node_from_record
@@ -107,16 +108,10 @@ class Neo4jEpisodeNodeOperations(EpisodeNodeOperations):
         tx: Transaction | None = None,
         batch_size: int = 100,
     ) -> None:
-        query = """
+        match_query = """
             MATCH (n:Episodic {group_id: $group_id})
-            CALL (n) {
-                DETACH DELETE n
-            } IN TRANSACTIONS OF $batch_size ROWS
         """
-        if tx is not None:
-            await tx.run(query, group_id=group_id, batch_size=batch_size)
-        else:
-            await executor.execute_query(query, group_id=group_id, batch_size=batch_size)
+        await execute_batched_node_delete(executor, tx, match_query, batch_size, group_id=group_id)
 
     async def delete_by_uuids(
         self,
@@ -125,32 +120,35 @@ class Neo4jEpisodeNodeOperations(EpisodeNodeOperations):
         tx: Transaction | None = None,
         batch_size: int = 100,
     ) -> None:
-        query = """
+        match_query = """
             MATCH (n:Episodic)
             WHERE n.uuid IN $uuids
-            CALL (n) {
-                DETACH DELETE n
-            } IN TRANSACTIONS OF $batch_size ROWS
         """
-        if tx is not None:
-            await tx.run(query, uuids=uuids, batch_size=batch_size)
-        else:
-            await executor.execute_query(query, uuids=uuids, batch_size=batch_size)
+        await execute_batched_node_delete(executor, tx, match_query, batch_size, uuids=uuids)
 
     async def get_by_uuid(
         self,
         executor: QueryExecutor,
         uuid: str,
+        group_id: str | None = None,
     ) -> EpisodicNode:
+        group_filter = 'WHERE e.group_id = $group_id' if group_id is not None else ''
         query = (
             """
             MATCH (e:Episodic {uuid: $uuid})
+            """
+            + group_filter
+            + """
             RETURN
             """
             + EPISODIC_NODE_RETURN
         )
-        records, _, _ = await executor.execute_query(query, uuid=uuid, routing_='r')
+        records, _, _ = await executor.execute_query(
+            query, uuid=uuid, group_id=group_id, routing_='r'
+        )
         episodes = [episodic_node_from_record(r) for r in records]
+        if group_id is not None:
+            episodes = [episode for episode in episodes if episode.group_id == group_id]
         if len(episodes) == 0:
             raise NodeNotFoundError(uuid)
         return episodes[0]
@@ -159,17 +157,27 @@ class Neo4jEpisodeNodeOperations(EpisodeNodeOperations):
         self,
         executor: QueryExecutor,
         uuids: list[str],
+        group_id: str | None = None,
     ) -> list[EpisodicNode]:
+        group_filter = 'AND e.group_id = $group_id' if group_id is not None else ''
         query = (
             """
             MATCH (e:Episodic)
             WHERE e.uuid IN $uuids
+            """
+            + group_filter
+            + """
             RETURN DISTINCT
             """
             + EPISODIC_NODE_RETURN
         )
-        records, _, _ = await executor.execute_query(query, uuids=uuids, routing_='r')
-        return [episodic_node_from_record(r) for r in records]
+        records, _, _ = await executor.execute_query(
+            query, uuids=uuids, group_id=group_id, routing_='r'
+        )
+        episodes = [episodic_node_from_record(r) for r in records]
+        if group_id is not None:
+            episodes = [episode for episode in episodes if episode.group_id == group_id]
+        return episodes
 
     async def get_by_group_ids(
         self,

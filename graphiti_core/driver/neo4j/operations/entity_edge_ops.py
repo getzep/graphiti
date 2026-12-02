@@ -52,6 +52,7 @@ class Neo4jEntityEdgeOperations(EntityEdgeOperations):
             'expired_at': edge.expired_at,
             'valid_at': edge.valid_at,
             'invalid_at': edge.invalid_at,
+            'reference_time': edge.reference_time,
         }
         edge_data.update(edge.attributes or {})
 
@@ -85,6 +86,7 @@ class Neo4jEntityEdgeOperations(EntityEdgeOperations):
                 'expired_at': edge.expired_at,
                 'valid_at': edge.valid_at,
                 'invalid_at': edge.invalid_at,
+                'reference_time': edge.reference_time,
             }
             edge_data.update(edge.attributes or {})
             prepared.append(edge_data)
@@ -132,13 +134,25 @@ class Neo4jEntityEdgeOperations(EntityEdgeOperations):
         self,
         executor: QueryExecutor,
         uuid: str,
+        group_id: str | None = None,
     ) -> EntityEdge:
-        query = """
+        group_filter = 'WHERE e.group_id = $group_id' if group_id is not None else ''
+        query = (
+            """
             MATCH (n:Entity)-[e:RELATES_TO {uuid: $uuid}]->(m:Entity)
+            """
+            + group_filter
+            + """
             RETURN
-            """ + get_entity_edge_return_query(GraphProvider.NEO4J)
-        records, _, _ = await executor.execute_query(query, uuid=uuid, routing_='r')
+            """
+            + get_entity_edge_return_query(GraphProvider.NEO4J)
+        )
+        records, _, _ = await executor.execute_query(
+            query, uuid=uuid, group_id=group_id, routing_='r'
+        )
         edges = [entity_edge_from_record(r) for r in records]
+        if group_id is not None:
+            edges = [edge for edge in edges if edge.group_id == group_id]
         if len(edges) == 0:
             raise EdgeNotFoundError(uuid)
         return edges[0]
@@ -147,16 +161,29 @@ class Neo4jEntityEdgeOperations(EntityEdgeOperations):
         self,
         executor: QueryExecutor,
         uuids: list[str],
+        group_id: str | None = None,
     ) -> list[EntityEdge]:
         if not uuids:
             return []
-        query = """
+        group_filter = 'AND e.group_id = $group_id' if group_id is not None else ''
+        query = (
+            """
             MATCH (n:Entity)-[e:RELATES_TO]->(m:Entity)
             WHERE e.uuid IN $uuids
+            """
+            + group_filter
+            + """
             RETURN
-            """ + get_entity_edge_return_query(GraphProvider.NEO4J)
-        records, _, _ = await executor.execute_query(query, uuids=uuids, routing_='r')
-        return [entity_edge_from_record(r) for r in records]
+            """
+            + get_entity_edge_return_query(GraphProvider.NEO4J)
+        )
+        records, _, _ = await executor.execute_query(
+            query, uuids=uuids, group_id=group_id, routing_='r'
+        )
+        edges = [entity_edge_from_record(r) for r in records]
+        if group_id is not None:
+            edges = [edge for edge in edges if edge.group_id == group_id]
+        return edges
 
     async def get_by_group_ids(
         self,
@@ -164,9 +191,17 @@ class Neo4jEntityEdgeOperations(EntityEdgeOperations):
         group_ids: list[str],
         limit: int | None = None,
         uuid_cursor: str | None = None,
+        with_embeddings: bool = False,
     ) -> list[EntityEdge]:
         cursor_clause = 'AND e.uuid < $uuid' if uuid_cursor else ''
         limit_clause = 'LIMIT $limit' if limit is not None else ''
+        with_embeddings_clause = (
+            """,
+                e.fact_embedding AS fact_embedding
+                """
+            if with_embeddings
+            else ''
+        )
         query = (
             """
             MATCH (n:Entity)-[e:RELATES_TO]->(m:Entity)
@@ -177,6 +212,7 @@ class Neo4jEntityEdgeOperations(EntityEdgeOperations):
             RETURN
             """
             + get_entity_edge_return_query(GraphProvider.NEO4J)
+            + with_embeddings_clause
             + """
             ORDER BY e.uuid DESC
             """

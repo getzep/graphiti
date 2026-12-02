@@ -1,6 +1,7 @@
 from datetime import datetime, timezone
 from types import SimpleNamespace
 from typing import Any
+from unittest.mock import AsyncMock
 
 from graphiti_core.graphiti import (
     MAX_SAGA_EPISODES_FOR_SUMMARY,
@@ -102,7 +103,19 @@ class _FakeLLMClient:
 
 def _make_graphiti(operations, llm):
     graphiti = Graphiti.__new__(Graphiti)
-    graphiti.driver = SimpleNamespace(graph_operations_interface=operations)
+    driver = SimpleNamespace(graph_operations_interface=operations)
+
+    async def get_saga_by_uuid(executor, uuid):
+        return await operations.saga_node_get_by_uuid(SagaNode, executor, uuid)
+
+    async def save_saga(executor, saga):
+        await operations.saga_node_save(saga, executor)
+
+    driver.saga_node_ops = SimpleNamespace(
+        get_by_uuid=AsyncMock(side_effect=get_saga_by_uuid),
+        save=AsyncMock(side_effect=save_saga),
+    )
+    graphiti.driver = driver
     graphiti.llm_client = llm
     graphiti.clients = GraphitiClients.model_construct(
         driver=graphiti.driver,
@@ -255,11 +268,7 @@ async def test_saga_summary_budget_uses_routed_prompt(monkeypatch):
     episodes = [('x' * 4_000, _dt(index), _dt(index)) for index in range(1, 6)]
 
     legacy_llm = _FakeLLMClient()
-    legacy_graphiti = Graphiti.__new__(Graphiti)
-    legacy_graphiti.driver = SimpleNamespace(
-        graph_operations_interface=_FakeGraphOperations(episodes=episodes)
-    )
-    legacy_graphiti.llm_client = legacy_llm
+    legacy_graphiti = _make_graphiti(_FakeGraphOperations(episodes=episodes), legacy_llm)
     legacy_saga = await legacy_graphiti.summarize_saga('saga-1')
 
     def padded_prompt(context: dict[str, Any]) -> ChatPrompt:
@@ -270,12 +279,9 @@ async def test_saga_summary_budget_uses_routed_prompt(monkeypatch):
 
     library = create_prompt_library({'summarize_sagas': {'summarize_saga': padded_prompt}})
     routed_llm = _FakeLLMClient()
-    routed_graphiti = Graphiti.__new__(Graphiti)
-    routed_graphiti.driver = SimpleNamespace(
-        graph_operations_interface=_FakeGraphOperations(episodes=episodes)
-    )
-    routed_graphiti.llm_client = routed_llm
+    routed_graphiti = _make_graphiti(_FakeGraphOperations(episodes=episodes), routed_llm)
     routed_graphiti.clients = GraphitiClients.model_construct(
+        driver=routed_graphiti.driver,
         llm_client=routed_llm,
         prompt_library=library,
     )

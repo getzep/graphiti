@@ -164,7 +164,9 @@ class FalkorEntityNodeOperations(EntityNodeOperations):
         self,
         executor: QueryExecutor,
         uuids: list[str],
+        group_id: str | None = None,
     ) -> list[EntityNode]:
+        _ = group_id
         query = """
             MATCH (n:Entity)
             WHERE n.uuid IN $uuids
@@ -179,6 +181,7 @@ class FalkorEntityNodeOperations(EntityNodeOperations):
         group_ids: list[str],
         limit: int | None = None,
         uuid_cursor: str | None = None,
+        with_embeddings: bool = False,
     ) -> list[EntityNode]:
         # For FalkorDB, route each group_id to its own graph database. The
         # namespace/ops path receives the base driver (default_db), so a
@@ -195,7 +198,7 @@ class FalkorEntityNodeOperations(EntityNodeOperations):
                 all_nodes: list[EntityNode] = []
                 for gid in group_ids:
                     partial = await self.get_by_group_ids(
-                        executor.clone(database=gid), [gid], limit, uuid_cursor
+                        executor.clone(database=gid), [gid], limit, uuid_cursor, with_embeddings
                     )
                     all_nodes.extend(partial)
                 all_nodes.sort(key=lambda n: n.uuid, reverse=True)
@@ -205,6 +208,13 @@ class FalkorEntityNodeOperations(EntityNodeOperations):
 
         cursor_clause = 'AND n.uuid < $uuid' if uuid_cursor else ''
         limit_clause = 'LIMIT $limit' if limit is not None else ''
+        with_embeddings_clause = (
+            """,
+            n.name_embedding AS name_embedding
+            """
+            if with_embeddings
+            else ''
+        )
         query = (
             """
             MATCH (n:Entity)
@@ -215,6 +225,7 @@ class FalkorEntityNodeOperations(EntityNodeOperations):
             RETURN
             """
             + get_entity_node_return_query(GraphProvider.FALKORDB)
+            + with_embeddings_clause
             + """
             ORDER BY n.uuid DESC
             """

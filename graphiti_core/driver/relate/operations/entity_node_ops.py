@@ -18,7 +18,10 @@ import logging
 from typing import Any
 
 from graphiti_core.driver.driver import GraphProvider
-from graphiti_core.driver.operations.entity_node_ops import EntityNodeOperations
+from graphiti_core.driver.operations.entity_node_ops import (
+    EntityNodeOperations,
+    validate_attribute_lookup,
+)
 from graphiti_core.driver.query_executor import QueryExecutor, Transaction
 from graphiti_core.driver.record_parsers import entity_node_from_record
 from graphiti_core.errors import NodeNotFoundError
@@ -136,6 +139,7 @@ class RelateEntityNodeOperations(EntityNodeOperations):
         """
         if not attributes:
             return []
+        validate_attribute_lookup(attributes, node_labels)
         names = list(attributes)
         label_query = ''.join(f':{label}' for label in (node_labels or []) if label != 'Entity')
         conditions = ' '.join(f'AND n.`{name}` = $attribute_{i}' for i, name in enumerate(names))
@@ -234,6 +238,7 @@ class RelateEntityNodeOperations(EntityNodeOperations):
         self,
         executor: QueryExecutor,
         uuids: list[str],
+        group_id: str | None = None,
     ) -> list[EntityNode]:
         if not uuids:
             return []
@@ -243,7 +248,10 @@ class RelateEntityNodeOperations(EntityNodeOperations):
             RETURN
             """ + get_entity_node_return_query(GraphProvider.RELATE)
         records, _, _ = await executor.execute_query(query, uuids=uuids)
-        return [entity_node_from_record(r) for r in records]
+        nodes = [entity_node_from_record(r) for r in records]
+        if group_id is not None:
+            nodes = [node for node in nodes if node.group_id == group_id]
+        return nodes
 
     async def get_by_group_ids(
         self,
@@ -251,9 +259,17 @@ class RelateEntityNodeOperations(EntityNodeOperations):
         group_ids: list[str],
         limit: int | None = None,
         uuid_cursor: str | None = None,
+        with_embeddings: bool = False,
     ) -> list[EntityNode]:
         cursor_clause = 'AND n.uuid < $uuid' if uuid_cursor else ''
         limit_clause = 'LIMIT $limit' if limit is not None else ''
+        with_embeddings_clause = (
+            """,
+            n.name_embedding AS name_embedding
+            """
+            if with_embeddings
+            else ''
+        )
         query = (
             """
             MATCH (n:Entity)
@@ -264,6 +280,7 @@ class RelateEntityNodeOperations(EntityNodeOperations):
             RETURN
             """
             + get_entity_node_return_query(GraphProvider.RELATE)
+            + with_embeddings_clause
             + """
             ORDER BY n.uuid DESC
             """
