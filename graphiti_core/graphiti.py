@@ -2541,6 +2541,9 @@ class Graphiti:
                 self.driver, source_node.uuid, group_id
             )
         except NodeNotFoundError:
+            await _reject_uuid_in_another_group(
+                self.driver, 'Entity', source_node.uuid, group_id
+            )
             if identity_properties:
                 resolved_source_nodes, _, _ = await resolve_extracted_nodes(
                     self.clients,
@@ -2561,6 +2564,9 @@ class Graphiti:
                 self.driver, target_node.uuid, group_id
             )
         except NodeNotFoundError:
+            await _reject_uuid_in_another_group(
+                self.driver, 'Entity', target_node.uuid, group_id
+            )
             if identity_properties:
                 resolved_target_nodes, _, _ = await resolve_extracted_nodes(
                     self.clients,

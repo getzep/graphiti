@@ -438,6 +438,56 @@ async def test_saga_uuid_in_another_group_is_rejected(monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_add_triplet_rejects_endpoint_uuid_in_another_group(monkeypatch):
+    driver = StubDriver([{'group_id': 'group-b'}])
+
+    async def node_not_found(driver, uuid, group_id):
+        raise NodeNotFoundError(uuid)
+
+    driver.entity_node_ops.get_by_uuid = AsyncMock(side_effect=node_not_found)
+    driver.entity_edge_ops.get_by_uuid = AsyncMock(
+        side_effect=EdgeNotFoundError('edge-a')
+    )
+    source_node = EntityNode(
+        uuid='source-a', name='source', group_id='group-a', name_embedding=[0.0]
+    )
+    target_node = EntityNode(
+        uuid='target-a', name='target', group_id='group-a', name_embedding=[0.0]
+    )
+    edge = EntityEdge(
+        uuid='edge-a',
+        source_node_uuid=source_node.uuid,
+        target_node_uuid=target_node.uuid,
+        name='RELATED_TO',
+        fact='source relates to target',
+        group_id='group-a',
+        created_at=datetime.now(timezone.utc),
+        fact_embedding=[0.0],
+    )
+    graphiti = Graphiti.__new__(Graphiti)
+    graphiti.driver = driver
+    graphiti.clients = SimpleNamespace()
+    graphiti.embedder = object()
+    graphiti.llm_client = object()
+    resolve_nodes = AsyncMock(return_value=([source_node], [], []))
+    monkeypatch.setattr(graphiti_module, 'resolve_extracted_nodes', resolve_nodes)
+    monkeypatch.setattr(
+        graphiti_module, 'search', AsyncMock(return_value=SimpleNamespace(edges=[]))
+    )
+    monkeypatch.setattr(
+        graphiti_module, 'resolve_extracted_edge', AsyncMock(return_value=(edge, [], []))
+    )
+    monkeypatch.setattr(graphiti_module, 'create_entity_edge_embeddings', AsyncMock())
+    monkeypatch.setattr(graphiti_module, 'create_entity_node_embeddings', AsyncMock())
+    monkeypatch.setattr(graphiti_module, 'add_nodes_and_edges_bulk', AsyncMock())
+
+    with pytest.raises(GroupIdValidationError):
+        await graphiti.add_triplet(source_node, edge, target_node)
+
+    resolve_nodes.assert_not_awaited()
+
+
+@pytest.mark.asyncio
 @pytest.mark.integration
 @pytest.mark.parametrize('graph_driver', [GraphProvider.NEO4J], indirect=True)
 async def test_summarize_saga_excludes_legacy_foreign_group_episode(graph_driver):
