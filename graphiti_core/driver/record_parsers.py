@@ -14,7 +14,6 @@ See the License for the specific language governing permissions and
 limitations under the License.
 """
 
-import json
 from typing import Any
 
 from graphiti_core.edges import EntityEdge
@@ -96,10 +95,6 @@ def episodic_node_from_record(record: Any) -> EpisodicNode:
     if valid_at is None:
         raise ValueError(f'valid_at cannot be None for episode {record.get("uuid", "unknown")}')
 
-    episode_metadata = record.get('episode_metadata')
-    if isinstance(episode_metadata, str):
-        episode_metadata = json.loads(episode_metadata)
-
     return EpisodicNode(
         content=record['content'],
         created_at=created_at,
@@ -110,14 +105,7 @@ def episodic_node_from_record(record: Any) -> EpisodicNode:
         name=record['name'],
         source_description=record['source_description'],
         entity_edges=record['entity_edges'],
-        episode_metadata=episode_metadata,
     )
-
-
-def episode_metadata_to_json(episode_metadata: dict[str, Any] | str | None) -> str | None:
-    if episode_metadata is None or isinstance(episode_metadata, str):
-        return episode_metadata
-    return json.dumps(episode_metadata)
 
 
 def community_node_from_record(record: Any) -> CommunityNode:

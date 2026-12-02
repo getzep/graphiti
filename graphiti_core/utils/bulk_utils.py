@@ -15,7 +15,6 @@ limitations under the License.
 """
 
 import asyncio
-import json
 import logging
 import typing
 from datetime import datetime
@@ -330,8 +329,6 @@ async def add_nodes_and_edges_bulk_tx(
     episodes = [dict(episode) for episode in episodic_nodes]
     for episode in episodes:
         episode['source'] = str(episode['source'].value)
-        if episode['episode_metadata'] is not None:
-            episode['episode_metadata'] = json.dumps(episode['episode_metadata'])
         episode.pop('labels', None)
 
     nodes = [await _entity_node_record(node, embedder) for node in entity_nodes]
