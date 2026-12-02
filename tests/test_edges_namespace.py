@@ -20,7 +20,7 @@ def make_edge_namespace():
         'next_episode_edge_ops',
     ):
         ops = Mock()
-        for method in ('delete_by_uuids', 'get_by_uuid', 'get_by_uuids', 'save'):
+        for method in ('delete', 'delete_by_uuids', 'get_by_uuid', 'get_by_uuids', 'save'):
             setattr(ops, method, AsyncMock(return_value=[]))
         operations[name] = ops
         setattr(driver, name, ops)
@@ -83,6 +83,25 @@ async def test_edge_namespace_delete_uses_typed_delete_operations():
 
 
 @pytest.mark.asyncio
+async def test_edge_namespace_delete_passes_transaction_to_typed_operation():
+    driver, operations, namespace = make_edge_namespace()
+    edge = EntityEdge(
+        source_node_uuid='source',
+        target_node_uuid='target',
+        fact='source relates to target',
+        name='RELATES_TO',
+        group_id='group',
+        created_at=datetime(2026, 1, 1, tzinfo=timezone.utc),
+    )
+    tx = Mock()
+
+    await namespace.delete(edge, tx=tx)
+
+    operations['entity_edge_ops'].delete.assert_awaited_once_with(driver, edge, tx=tx)
+    operations['entity_edge_ops'].delete_by_uuids.assert_not_awaited()
+
+
+@pytest.mark.asyncio
 async def test_edge_namespace_get_by_uuid_uses_each_namespace_until_found():
     driver, operations, namespace = make_edge_namespace()
     expected_edge = Mock()
@@ -124,7 +143,13 @@ async def test_edge_namespace_delete_by_uuids_calls_typed_operations():
 
     await namespace.delete_by_uuids(['uuid'], group_id='group')
 
-    for name in ('entity_edge_ops', 'episodic_edge_ops', 'community_edge_ops'):
+    for name in (
+        'entity_edge_ops',
+        'episodic_edge_ops',
+        'community_edge_ops',
+        'has_episode_edge_ops',
+        'next_episode_edge_ops',
+    ):
         operation = operations[name].delete_by_uuids
         operation.assert_awaited_once()
         assert operation.await_args.args[:2] == (driver, ['uuid'])

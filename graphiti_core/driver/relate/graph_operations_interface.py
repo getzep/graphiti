@@ -124,8 +124,11 @@ class RelateGraphOperationsInterface(GraphOperationsInterface):
         group_ids: list[str],
         limit: int | None = None,
         uuid_cursor: str | None = None,
+        with_embeddings: bool = False,
     ) -> list[Any]:
-        return await driver.entity_node_ops.get_by_group_ids(driver, group_ids, limit, uuid_cursor)
+        return await driver.entity_node_ops.get_by_group_ids(
+            driver, group_ids, limit, uuid_cursor, with_embeddings
+        )
 
     async def node_get_by_attribute_values(
         self,
@@ -146,11 +149,12 @@ class RelateGraphOperationsInterface(GraphOperationsInterface):
     async def node_load_embeddings_bulk(
         self, driver: Any, nodes: list[Any], batch_size: int = 100
     ) -> dict[str, list[float]]:
-        if nodes and len({node.group_id for node in nodes}) != 1:
-            raise NotImplementedError
-        if nodes:
+        nodes_by_group: dict[str, list[Any]] = {}
+        for node in nodes:
+            nodes_by_group.setdefault(node.group_id, []).append(node)
+        for group_id, group_nodes in nodes_by_group.items():
             await driver.entity_node_ops.load_embeddings_bulk(
-                driver, nodes, nodes[0].group_id, batch_size
+                driver, group_nodes, group_id, batch_size
             )
         return {node.uuid: node.name_embedding for node in nodes if node.name_embedding}
 
@@ -312,8 +316,11 @@ class RelateGraphOperationsInterface(GraphOperationsInterface):
         group_ids: list[str],
         limit: int | None = None,
         uuid_cursor: str | None = None,
+        with_embeddings: bool = False,
     ) -> list[Any]:
-        return await driver.entity_edge_ops.get_by_group_ids(driver, group_ids, limit, uuid_cursor)
+        return await driver.entity_edge_ops.get_by_group_ids(
+            driver, group_ids, limit, uuid_cursor, with_embeddings
+        )
 
     async def edge_get_between_nodes(
         self, _cls: Any, driver: Any, source_node_uuid: str, target_node_uuid: str
@@ -329,11 +336,12 @@ class RelateGraphOperationsInterface(GraphOperationsInterface):
     async def edge_load_embeddings_bulk(
         self, driver: Any, edges: list[Any], batch_size: int = 100
     ) -> dict[str, list[float]]:
-        if edges and len({edge.group_id for edge in edges}) != 1:
-            raise NotImplementedError
-        if edges:
+        edges_by_group: dict[str, list[Any]] = {}
+        for edge in edges:
+            edges_by_group.setdefault(edge.group_id, []).append(edge)
+        for group_id, group_edges in edges_by_group.items():
             await driver.entity_edge_ops.load_embeddings_bulk(
-                driver, edges, edges[0].group_id, batch_size
+                driver, group_edges, group_id, batch_size
             )
         return {edge.uuid: edge.fact_embedding for edge in edges if edge.fact_embedding}
 

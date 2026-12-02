@@ -1,10 +1,24 @@
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
 
 import pytest
 
+from graphiti_core.driver.driver import GraphProvider
 from graphiti_core.errors import NodeNotFoundError
 from graphiti_core.namespaces.nodes import EntityNodeNamespace, NodeNamespace
-from graphiti_core.nodes import NODE_DEDUP_CANDIDATE_LIMIT, EntityNode
+from graphiti_core.nodes import NODE_DEDUP_CANDIDATE_LIMIT, EntityNode, SagaNode
+
+
+class FalkorScopeDriver:
+    provider = GraphProvider.FALKORDB
+
+    def __init__(self, database='default_db'):
+        self._database = database
+        self.clone_calls = []
+
+    def clone(self, database):
+        self.clone_calls.append(database)
+        return FalkorScopeDriver(database)
 
 
 @pytest.mark.asyncio
@@ -19,6 +33,44 @@ async def test_entity_namespace_get_by_names_uses_operations():
 
     assert result == []
     operations.get_by_names.assert_awaited_once_with(driver, ['Alice'], ['group'])
+
+
+@pytest.mark.asyncio
+async def test_entity_namespace_routes_group_lookup_to_named_falkor_graph():
+    driver = FalkorScopeDriver()
+    seen_databases = []
+
+    async def get_by_uuid(executor, uuid, group_id):
+        seen_databases.append(executor._database)
+        return EntityNode(uuid=uuid, name='Alice', group_id=group_id)
+
+    operations = SimpleNamespace(get_by_uuid=AsyncMock(side_effect=get_by_uuid))
+    namespace = EntityNodeNamespace(driver, operations, Mock())
+
+    result = await namespace.get_by_uuid('node-a', group_id='tenant-a')
+
+    assert result.group_id == 'tenant-a'
+    assert driver.clone_calls == ['tenant-a']
+    assert seen_databases == ['tenant-a']
+
+
+@pytest.mark.asyncio
+async def test_entity_namespace_runs_group_reads_in_each_falkor_graph():
+    driver = FalkorScopeDriver()
+    seen_calls = []
+
+    async def get_by_group_ids(executor, group_ids, limit, uuid_cursor, with_embeddings=False):
+        seen_calls.append((executor._database, group_ids))
+        return [EntityNode(name=gid, group_id=gid) for gid in group_ids]
+
+    operations = SimpleNamespace(get_by_group_ids=AsyncMock(side_effect=get_by_group_ids))
+    namespace = EntityNodeNamespace(driver, operations, Mock())
+
+    result = await namespace.get_by_group_ids(['tenant-a', 'tenant-b'])
+
+    assert [node.group_id for node in result] == ['tenant-a', 'tenant-b']
+    assert driver.clone_calls == ['tenant-a', 'tenant-b']
+    assert seen_calls == [('tenant-a', ['tenant-a']), ('tenant-b', ['tenant-b'])]
 
 
 @pytest.mark.asyncio
@@ -64,6 +116,7 @@ def make_node_namespace():
         for method in (
             'delete_by_group_id',
             'delete_by_uuids',
+            'delete',
             'get_by_uuid',
             'get_by_uuids',
             'save',
@@ -121,6 +174,23 @@ async def test_node_namespace_get_by_uuids_combines_typed_results():
 
 
 @pytest.mark.asyncio
+async def test_node_namespace_gets_saga_nodes():
+    driver, operations, _ = make_node_namespace()
+    saga = SagaNode(name='Saga', group_id='group')
+    saga_operations = Mock()
+    saga_operations.get_by_uuid = AsyncMock(return_value=saga)
+    saga_operations.get_by_uuids = AsyncMock(return_value=[saga])
+    driver.saga_node_ops = saga_operations
+    namespace = NodeNamespace(driver, Mock())
+
+    for ops in operations.values():
+        ops.get_by_uuid.side_effect = NodeNotFoundError(saga.uuid)
+
+    assert await namespace.get_by_uuid(saga.uuid, group_id='group') is saga
+    assert await namespace.get_by_uuids([saga.uuid], group_id='group') == [saga]
+
+
+@pytest.mark.asyncio
 async def test_node_namespace_delete_by_group_id_calls_each_typed_operation():
     driver, operations, namespace = make_node_namespace()
 
@@ -141,6 +211,18 @@ async def test_node_namespace_delete_uses_typed_delete_operations():
         ops.delete_by_uuids.assert_awaited_once_with(
             driver, [node.uuid], group_id='group', tx=None, batch_size=100
         )
+
+
+@pytest.mark.asyncio
+async def test_node_namespace_delete_passes_transaction_to_typed_operation():
+    driver, operations, namespace = make_node_namespace()
+    node = EntityNode(name='Alice', group_id='group')
+    tx = Mock()
+
+    await namespace.delete(node, tx=tx)
+
+    operations['entity_node_ops'].delete.assert_awaited_once_with(driver, node, tx=tx)
+    operations['entity_node_ops'].delete_by_uuids.assert_not_awaited()
 
 
 @pytest.mark.asyncio

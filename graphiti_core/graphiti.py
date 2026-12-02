@@ -53,7 +53,7 @@ from graphiti_core.edges import (
     create_entity_edge_embeddings,
 )
 from graphiti_core.embedder import EmbedderClient, OpenAIEmbedder
-from graphiti_core.errors import EdgeNotFoundError, NodeNotFoundError
+from graphiti_core.errors import EdgeNotFoundError, GroupIdValidationError, NodeNotFoundError
 from graphiti_core.graphiti_types import (
     GraphitiClients,
     generate_prompt_response,
@@ -169,6 +169,15 @@ def _validate_saga_group(saga: str | SagaNode | None, group_id: str) -> None:
         raise ValueError(f'saga {saga.uuid} does not belong to group {group_id}')
 
 
+async def _reject_uuid_in_another_group(
+    driver: GraphDriver, label: str, uuid: str, group_id: str
+) -> None:
+    query = f'MATCH (n:{label} {{uuid: $uuid}}) RETURN DISTINCT n.group_id AS group_id'
+    records, _, _ = await driver.execute_query(query, uuid=uuid)
+    if any(record['group_id'] != group_id for record in records):
+        raise GroupIdValidationError(group_id)
+
+
 async def _validate_saga_scope(
     saga: str | SagaNode | None, group_id: str, driver: GraphDriver
 ) -> None:
@@ -178,6 +187,7 @@ async def _validate_saga_scope(
     try:
         stored_saga = await require_saga_node_ops(driver).get_by_uuid(driver, saga.uuid, group_id)
     except NodeNotFoundError:
+        await _reject_uuid_in_another_group(driver, 'Saga', saga.uuid, group_id)
         return
     if stored_saga.group_id != group_id:
         raise NodeNotFoundError(saga.uuid)
@@ -1629,7 +1639,9 @@ class Graphiti:
         preserving existing behaviour for the common single-database deployment.
         """
         group_id = require_group_id(group_id)
-        if group_id == self.driver._database:
+        if group_id == getattr(
+            self.driver, '_database', getattr(self.driver, 'default_group_id', None)
+        ):
             return group_id, self.driver, self.clients
 
         driver = self.driver.clone(database=group_id)
@@ -2531,6 +2543,7 @@ class Graphiti:
                 self.driver, source_node.uuid, group_id
             )
         except NodeNotFoundError:
+            await _reject_uuid_in_another_group(self.driver, 'Entity', source_node.uuid, group_id)
             if identity_properties:
                 resolved_source_nodes, _, _ = await resolve_extracted_nodes(
                     self.clients,
@@ -2551,6 +2564,7 @@ class Graphiti:
                 self.driver, target_node.uuid, group_id
             )
         except NodeNotFoundError:
+            await _reject_uuid_in_another_group(self.driver, 'Entity', target_node.uuid, group_id)
             if identity_properties:
                 resolved_target_nodes, _, _ = await resolve_extracted_nodes(
                     self.clients,

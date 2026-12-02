@@ -33,6 +33,7 @@ import pytest
 
 from graphiti_core.cross_encoder.client import CrossEncoderClient
 from graphiti_core.driver.driver import GraphDriver, GraphProvider
+from graphiti_core.driver.neptune_driver import NeptuneDriver
 from graphiti_core.embedder.client import EmbedderClient
 from graphiti_core.errors import GroupIdValidationError
 from graphiti_core.graphiti import Graphiti
@@ -114,6 +115,21 @@ def test_resolve_request_scope_matching_group_id_reuses_shared_driver():
     assert scoped_driver is driver
     assert scoped_clients is graphiti.clients
     assert driver.clone_calls == []
+
+
+def test_resolve_request_scope_supports_neptune_without_database_attribute():
+    graphiti, _ = _make_graphiti()
+    driver = NeptuneDriver.__new__(NeptuneDriver)
+    driver.clone = Mock(return_value=driver)
+    graphiti.driver = driver
+    graphiti.clients = graphiti.clients.model_copy(update={'driver': driver})
+
+    group_id, scoped_driver, scoped_clients = graphiti._resolve_request_scope('tenant_a')
+
+    assert group_id == 'tenant_a'
+    assert scoped_driver is driver
+    assert scoped_clients.driver is driver
+    driver.clone.assert_called_once_with(database='tenant_a')
 
 
 def test_resolve_request_scope_different_group_id_does_not_mutate_shared_state():

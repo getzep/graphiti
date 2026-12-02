@@ -41,8 +41,10 @@ from graphiti_core.edges import (
 from graphiti_core.embedder import EmbedderClient
 from graphiti_core.errors import EdgeNotFoundError
 from graphiti_core.helpers import require_group_id, require_group_ids
+from graphiti_core.namespaces.routing import route_grouped_namespace
 
 
+@route_grouped_namespace
 class EntityEdgeNamespace:
     """Namespace for entity edge operations. Accessed as ``graphiti.edges.entity``."""
 
@@ -182,6 +184,7 @@ class EntityEdgeNamespace:
         await self._ops.load_embeddings_bulk(self._driver, edges, group_id, batch_size)
 
 
+@route_grouped_namespace
 class EpisodicEdgeNamespace:
     """Namespace for episodic edge operations. Accessed as ``graphiti.edges.episodic``."""
 
@@ -249,6 +252,7 @@ class EpisodicEdgeNamespace:
         )
 
 
+@route_grouped_namespace
 class CommunityEdgeNamespace:
     """Namespace for community edge operations. Accessed as ``graphiti.edges.community``."""
 
@@ -318,6 +322,7 @@ class CommunityEdgeNamespace:
         )
 
 
+@route_grouped_namespace
 class HasEpisodeEdgeNamespace:
     """Namespace for has_episode edge operations. Accessed as ``graphiti.edges.has_episode``."""
 
@@ -387,6 +392,7 @@ class HasEpisodeEdgeNamespace:
         )
 
 
+@route_grouped_namespace
 class NextEpisodeEdgeNamespace:
     """Namespace for next_episode edge operations. Accessed as ``graphiti.edges.next_episode``."""
 
@@ -456,6 +462,7 @@ class NextEpisodeEdgeNamespace:
         )
 
 
+@route_grouped_namespace
 class EdgeNamespace:
     """Namespace for all edge operations. Accessed as ``graphiti.edges``.
 
@@ -473,6 +480,7 @@ class EdgeNamespace:
     _driver_name: str
 
     def __init__(self, driver: GraphDriver, embedder: EmbedderClient):
+        self._driver = driver
         self._driver_name = type(driver).__name__
 
         entity_edge_ops = driver.entity_edge_ops
@@ -517,6 +525,12 @@ class EdgeNamespace:
             await self.has_episode.delete(edge, tx=tx)
         elif isinstance(edge, NextEpisodeEdge):
             await self.next_episode.delete(edge, tx=tx)
+        elif tx is not None and isinstance(edge, EntityEdge):
+            await self.entity.delete(edge, tx=tx)
+        elif tx is not None and isinstance(edge, EpisodicEdge):
+            await self.episodic.delete(edge, tx=tx)
+        elif tx is not None and isinstance(edge, CommunityEdge):
+            await self.community.delete(edge, tx=tx)
         else:
             await self.delete_by_uuids([edge.uuid], edge.group_id)
 
@@ -557,6 +571,8 @@ class EdgeNamespace:
         await self.entity.delete_by_uuids(uuids, group_id)
         await self.episodic.delete_by_uuids(uuids, group_id)
         await self.community.delete_by_uuids(uuids, group_id)
+        await self.has_episode.delete_by_uuids(uuids, group_id)
+        await self.next_episode.delete_by_uuids(uuids, group_id)
 
     def __getattr__(self, name: str) -> object:
         if name in ('entity', 'episodic', 'community', 'has_episode', 'next_episode'):
