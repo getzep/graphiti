@@ -2,5 +2,5 @@
 
 ## Driver database selection
 
-`GraphDriver.with_database()` has been removed. Use `GraphDriver.clone(database=...)` to select
-a database.
+`GraphDriver.with_database()` has been removed. To use a different Neo4j database, pass `database=`
+to the `Neo4jDriver` constructor.

@@ -16,7 +16,6 @@ limitations under the License.
 
 from __future__ import annotations
 
-import copy
 import logging
 from abc import ABC, abstractmethod
 from collections.abc import AsyncIterator
@@ -106,10 +105,8 @@ class GraphDriver(QueryExecutor, ABC):
         raise NotImplementedError()
 
     def clone(self, database: str) -> GraphDriver:
-        """Return a shallow copy of this driver with a different database or graph name."""
-        cloned = copy.copy(self)
-        cloned._database = database
-        return cloned
+        """Clone the driver with a different database or graph name."""
+        return self
 
     def build_fulltext_query(
         self, query: str, group_ids: list[str] | None = None, max_query_length: int = 128
