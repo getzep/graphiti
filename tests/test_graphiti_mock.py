@@ -707,12 +707,31 @@ async def test_remove_episode_rebuilds_summary_from_remaining_episodes(
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    'rebuild_response',
+    ('rebuild_response', 'with_remaining_edge', 'expected_summary'),
     [
-        pytest.param({'summaries': []}, id='model_skips_entity'),
+        pytest.param(
+            {'summaries': []},
+            False,
+            'Alice summary',
+            id='model_skips_entity-no_remaining_facts',
+        ),
         pytest.param(
             {'summaries': [{'name': 'Alicia', 'summary': 'Not the stored name.'}]},
-            id='model_names_unknown_entity',
+            False,
+            'Alice summary',
+            id='model_names_unknown_entity-no_remaining_facts',
+        ),
+        pytest.param(
+            {'summaries': []},
+            True,
+            'Alice works with Bob',
+            id='model_skips_entity-reconstructs_from_remaining_facts',
+        ),
+        pytest.param(
+            {'summaries': [{'name': 'Alicia', 'summary': 'Not the stored name.'}]},
+            True,
+            'Alice works with Bob',
+            id='model_names_unknown_entity-reconstructs_from_remaining_facts',
         ),
     ],
 )
@@ -722,13 +741,17 @@ async def test_remove_episode_keeps_summary_when_rebuild_returns_none(
     mock_embedder,
     mock_cross_encoder_client,
     rebuild_response,
+    with_remaining_edge,
+    expected_summary,
 ):
     """A rebuild that produces no summary must not empty the stored summary.
 
     Regression test for #2260: the rebuild prompt permits the model to skip an
     entity with no existing summary, and the rebuild clears the summary before
     calling the model, so a skipped (or unknown-named) entity used to be saved
-    with an empty summary.
+    with an empty summary. When the entity still has remaining facts, the
+    summary is now reconstructed from them; only a fact-less entity keeps its
+    old summary.
     """
     mock_llm_client.generate_response = AsyncMock(return_value=rebuild_response)
     graphiti = Graphiti(
@@ -757,7 +780,7 @@ async def test_remove_episode_keeps_summary_when_rebuild_returns_none(
         created_at=now,
         source=EpisodeType.message,
         source_description='conversation message',
-        content='Alice still works on the pilot project.',
+        content='Alice still works with Bob.',
         valid_at=now,
     )
     alice = EntityNode(
@@ -769,29 +792,56 @@ async def test_remove_episode_keeps_summary_when_rebuild_returns_none(
     )
     await alice.generate_name_embedding(mock_embedder)
 
+    entity_edges: list[EntityEdge] = []
+    nodes = [alice]
+    if with_remaining_edge:
+        bob = EntityNode(
+            name='Bob',
+            group_id=group_id,
+            labels=['Entity', 'Person'],
+            created_at=now,
+            summary='Bob summary',
+        )
+        await bob.generate_name_embedding(mock_embedder)
+        edge = EntityEdge(
+            source_node_uuid=alice.uuid,
+            target_node_uuid=bob.uuid,
+            created_at=now,
+            name='works_with',
+            fact='Alice works with Bob',
+            episodes=[episode2.uuid],
+            valid_at=now,
+            group_id=group_id,
+        )
+        await edge.generate_embedding(mock_embedder)
+        entity_edges.append(edge)
+        nodes.append(bob)
+        episode2.entity_edges = [edge.uuid]
+
     mention_edges = [
         EpisodicEdge(
             source_node_uuid=episode.uuid,
-            target_node_uuid=alice.uuid,
+            target_node_uuid=node.uuid,
             created_at=now,
             group_id=group_id,
         )
         for episode in [episode1, episode2]
+        for node in nodes
     ]
 
     await add_nodes_and_edges_bulk(
         graph_driver,
         [episode1, episode2],
         mention_edges,
-        [alice],
-        [],
+        nodes,
+        entity_edges,
         mock_embedder,
     )
 
     await graphiti.remove_episode(episode1.uuid)
 
     retrieved_alice = await EntityNode.get_by_uuid(graph_driver, alice.uuid)
-    assert retrieved_alice.summary == 'Alice summary'
+    assert retrieved_alice.summary == expected_summary
 
 
 @pytest.mark.asyncio

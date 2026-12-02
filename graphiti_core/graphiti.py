@@ -125,6 +125,7 @@ from graphiti_core.utils.ontology_utils.entity_types_utils import (
     validate_identity_properties,
 )
 from graphiti_core.utils.text_utils import (
+    MAX_SUMMARY_CHARS,
     SAGA_SUMMARY_MAX_CHARS,
     truncate_at_sentence,
     truncate_utf8_to_bytes,
@@ -2770,15 +2771,34 @@ class Graphiti:
                     # The rebuild prompt permits the model to skip an entity with
                     # no existing summary, and the summary was just cleared, so a
                     # skipped or unknown-named entity would be saved with an empty
-                    # summary. Treat that like a failed rebuild: keep the old
-                    # summary. See #2260.
-                    node.summary = old_summary
-                    logger.warning(
-                        'Summary rebuild for entity %s after removal of episode %s returned no '
-                        'summary; keeping the previous summary',
-                        node.uuid,
-                        episode.uuid,
-                    )
+                    # summary. Recover deterministically from the entity's
+                    # remaining facts instead: edges the removed episode solely
+                    # supported are already deleted at this point, so this is the
+                    # same raw fact-append shape ingestion uses for short
+                    # summaries, with no extra model call. Only an entity with no
+                    # remaining facts keeps its old summary -- which may still
+                    # mention the removed episode, so say that in the log. See
+                    # #2260 and the discussion there.
+                    remaining_edges = await EntityEdge.get_by_node_uuid(driver, node.uuid)
+                    fact_summary = '\n'.join(edge.fact for edge in remaining_edges if edge.fact)
+                    if fact_summary.strip():
+                        node.summary = truncate_at_sentence(fact_summary, MAX_SUMMARY_CHARS)
+                        logger.warning(
+                            'Summary rebuild for entity %s after removal of episode %s returned '
+                            'no summary; reconstructed it from %d remaining facts',
+                            node.uuid,
+                            episode.uuid,
+                            len([edge for edge in remaining_edges if edge.fact]),
+                        )
+                    else:
+                        node.summary = old_summary
+                        logger.warning(
+                            'Summary rebuild for entity %s after removal of episode %s returned '
+                            'no summary and the entity has no remaining facts; keeping the '
+                            'previous summary, which may mention the removed episode',
+                            node.uuid,
+                            episode.uuid,
+                        )
                 await node.load_name_embedding(driver)
                 await node.save(driver)
             except Exception:
