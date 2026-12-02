@@ -141,7 +141,13 @@ async def test_edge_namespace_delete_by_uuids_calls_typed_operations():
 
     await namespace.delete_by_uuids(['uuid'])
 
-    for name in ('entity_edge_ops', 'episodic_edge_ops', 'community_edge_ops'):
+    for name in (
+        'entity_edge_ops',
+        'episodic_edge_ops',
+        'community_edge_ops',
+        'has_episode_edge_ops',
+        'next_episode_edge_ops',
+    ):
         operation = operations[name].delete_by_uuids
         operation.assert_awaited_once()
         assert operation.await_args.args[:2] == (driver, ['uuid'])
