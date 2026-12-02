@@ -257,8 +257,7 @@ HARD RULES — violating any of these is a failure:
     ]
 
 
-_COMMON_TIMESTAMP_RULES = """- If the fact is ongoing (present tense), set valid_at to its REFERENCE TIME.
-- If the fact is a future-tense plan, promise, scheduled event, or deadline, set valid_at to its REFERENCE TIME. Do NOT set valid_at to the future occurrence date.
+_COMMON_TIMESTAMP_RULES = """- If the fact is a future-tense plan, promise, scheduled event, or deadline, set valid_at to its REFERENCE TIME. Do NOT set valid_at to the future occurrence date.
 - Preserve future occurrence dates and deadlines in the fact text. Do NOT use a soft deadline ("by March 2026", "by the end of Q3 2025") as invalid_at.
 - Use a future date as invalid_at only when the fact describes an ongoing state that ends then (for example, "is unavailable until December 25, 2024" or "works at Acme until January 15, 2027").
 - If a change or end is expressed, set invalid_at to the relevant time.
@@ -284,6 +283,7 @@ def extract_timestamps(context: dict[str, Any]) -> list[Message]:
 
 Rules:
 - Resolve relative expressions ("last week", "2 years ago", "yesterday") using REFERENCE TIME.
+- If the fact is ongoing (present tense), set valid_at to REFERENCE TIME.
 {_COMMON_TIMESTAMP_RULES}
 
 <FACT>
@@ -311,6 +311,7 @@ became true (valid_at) and when it stopped being true (invalid_at).
 
 Rules:
 - Resolve relative expressions ("last week", "2 years ago", "yesterday") using each fact's REFERENCE TIME.
+- If the fact is ongoing (present tense), set valid_at to its REFERENCE TIME.
 {_COMMON_TIMESTAMP_RULES}
   - "The team will ship version 2.0 by the end of Q3 2025" -> valid_at 2020-01-01T00:00:00Z, invalid_at null.
 
