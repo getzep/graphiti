@@ -130,7 +130,12 @@ def route_grouped_namespace(namespace_class: type[Any]) -> type[Any]:
                             _namespace_for_group(self, group_id),
                         )
                     )
-                return _merge_group_results(results)
+                merged_results = _merge_group_results(results)
+                limit = arguments.get('limit')
+                if all(isinstance(result, list) for result in results) and limit is not None:
+                    merged_results.sort(key=lambda item: item.uuid, reverse=True)
+                    return merged_results[:limit]
+                return merged_results
 
             for parameter in ('node', 'edge'):
                 item = arguments.get(parameter)
