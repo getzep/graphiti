@@ -37,6 +37,7 @@ class OpenAIRerankerClient(CrossEncoderClient):
         self,
         config: LLMConfig | None = None,
         client: AsyncOpenAI | AsyncAzureOpenAI | OpenAIClient | None = None,
+        max_coroutines: int | None = None,
     ):
         """
         Initialize the OpenAIRerankerClient with the provided configuration and client.
@@ -52,6 +53,7 @@ class OpenAIRerankerClient(CrossEncoderClient):
             config = LLMConfig()
 
         self.config = config
+        self.max_coroutines = max_coroutines
         if client is None:
             self.client = AsyncOpenAI(api_key=config.api_key, base_url=config.base_url)
         elif isinstance(client, OpenAIClient):
@@ -94,7 +96,8 @@ class OpenAIRerankerClient(CrossEncoderClient):
                         top_logprobs=2,
                     )
                     for openai_messages in openai_messages_list
-                ]
+                ],
+                max_coroutines=self.max_coroutines,
             )
 
             responses_top_logprobs = [
