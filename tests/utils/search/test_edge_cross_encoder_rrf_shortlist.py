@@ -5,7 +5,7 @@ import pytest
 
 from graphiti_core.edges import EntityEdge
 from graphiti_core.search.search import edge_search
-from graphiti_core.search.search_config import EdgeReranker, EdgeSearchConfig, EdgeSearchMethod
+from graphiti_core.search.search_config import EdgeSearchConfig, Reranker, SearchMethod
 from graphiti_core.search.search_filters import SearchFilters
 
 
@@ -52,8 +52,8 @@ async def test_rrf_shortlist_includes_cosine_top_hit(monkeypatch):
         query_vector=[0.1, 0.2, 0.3],
         group_ids=None,
         config=EdgeSearchConfig(
-            search_methods=[EdgeSearchMethod.bm25, EdgeSearchMethod.cosine_similarity],
-            reranker=EdgeReranker.cross_encoder,
+            search_methods=[SearchMethod.bm25, SearchMethod.cosine_similarity],
+            reranker=Reranker.cross_encoder,
         ),
         search_filter=SearchFilters(),
         limit=limit,
@@ -108,8 +108,8 @@ async def test_smoke_alice_works_at_zep_reaches_cross_encoder(monkeypatch):
         query_vector=[0.1, 0.2, 0.3],
         group_ids=None,
         config=EdgeSearchConfig(
-            search_methods=[EdgeSearchMethod.bm25, EdgeSearchMethod.cosine_similarity],
-            reranker=EdgeReranker.cross_encoder,
+            search_methods=[SearchMethod.bm25, SearchMethod.cosine_similarity],
+            reranker=Reranker.cross_encoder,
         ),
         search_filter=SearchFilters(),
         limit=limit,
