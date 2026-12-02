@@ -403,12 +403,12 @@ class ChatPromptLibrary(ABC):
     """Top-level prompt library ABC. Prefer subclassing; duck-typed libraries also work."""
 
     @property
-    @abstractmethod
-    def classify_entity_subtype(self) -> EntitySubtypePrompts: ...
+    def classify_entity_subtype(self) -> EntitySubtypePrompts:
+        return DefaultEntitySubtypePrompts()
 
     @property
-    @abstractmethod
-    def classify_edge_subtype(self) -> EdgeSubtypePrompts: ...
+    def classify_edge_subtype(self) -> EdgeSubtypePrompts:
+        return DefaultEdgeSubtypePrompts()
 
     @property
     @abstractmethod
@@ -613,18 +613,24 @@ def create_prompt_library(overrides: PromptOverrides | None = None) -> ChatPromp
     return _ComposedPromptLibrary(DefaultChatPromptLibrary(), overrides)  # type: ignore[return-value]
 
 
-class _LibraryWithBuiltinSpecs:
-    """Attach fixed builtin specs to a duck-typed library that lacks them."""
+class _LibraryWithDefaults:
+    """Attach builtin subtype prompts and specs when a library omits them."""
 
     def __init__(self, library: Any) -> None:
         self._library = library
-        self._specs = BUILTIN_PROMPT_SPECS
+        self._specs = getattr(library, 'specs', BUILTIN_PROMPT_SPECS)
+        self._subtype_prompts = {
+            'classify_entity_subtype': DefaultEntitySubtypePrompts(),
+            'classify_edge_subtype': DefaultEdgeSubtypePrompts(),
+        }
 
     @property
     def specs(self) -> Mapping[str, PromptSpec]:
         return self._specs
 
     def __getattr__(self, name: str) -> Any:
+        if name in self._subtype_prompts and not hasattr(self._library, name):
+            return self._subtype_prompts[name]
         return getattr(self._library, name)
 
 
@@ -666,11 +672,17 @@ def validate_prompt_library(library: Any) -> None:
 
 
 def ensure_prompt_library_wrapped(library: ChatPromptLibrary) -> Any:
-    """Validate and return the library, attaching builtin specs when missing.
+    """Validate the library and attach compatibility defaults when needed.
 
     Unicode post-processing is handled by ``ChatPrompt.as_messages``; no VersionWrapper.
     """
-    validate_prompt_library(library)
-    if not hasattr(library, 'specs'):
-        return _LibraryWithBuiltinSpecs(library)
-    return library
+    missing_subtype_prompts = any(
+        not hasattr(library, group_name)
+        for group_name in ('classify_entity_subtype', 'classify_edge_subtype')
+    )
+    if missing_subtype_prompts or not hasattr(library, 'specs'):
+        wrapped: Any = _LibraryWithDefaults(library)
+    else:
+        wrapped = library
+    validate_prompt_library(wrapped)
+    return wrapped

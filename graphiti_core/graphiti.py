@@ -67,7 +67,6 @@ from graphiti_core.prompts import prompt_library
 from graphiti_core.prompts.lib import (
     ChatPromptLibrary,
     ensure_prompt_library_wrapped,
-    validate_prompt_library,
 )
 from graphiti_core.prompts.summarize_sagas import SagaSummary
 from graphiti_core.search.search import SearchConfig, search
@@ -385,7 +384,6 @@ class Graphiti:
             else:
                 self.llm_client = OpenAIClient()
             if prompt_library is not None:
-                validate_prompt_library(prompt_library)
                 self.prompt_library = ensure_prompt_library_wrapped(prompt_library)
             else:
                 self.prompt_library = None

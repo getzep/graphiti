@@ -10,7 +10,10 @@ from graphiti_core.graphiti_types import GraphitiClients
 from graphiti_core.llm_client.client import LLMClient
 from graphiti_core.llm_client.prompt_config import LLMTransport
 from graphiti_core.prompts import create_prompt_library, default_chat_prompt_library
+from graphiti_core.prompts.classify_edge_subtype import DefaultEdgeSubtypePrompts
+from graphiti_core.prompts.classify_entity_subtype import DefaultEntitySubtypePrompts
 from graphiti_core.prompts.lib import (
+    ChatPromptLibrary,
     PROMPT_GROUPS,
     ensure_prompt_library_wrapped,
     validate_prompt_library,
@@ -97,6 +100,41 @@ def test_graphiti_accepts_complete_prompt_library():
     assert graphiti.prompt_library is complete
 
 
+def test_legacy_chat_prompt_library_subclass_inherits_subtype_defaults():
+    legacy_groups = set(PROMPT_GROUPS) - {
+        'classify_entity_subtype',
+        'classify_edge_subtype',
+    }
+    namespace = {
+        group_name: property(
+            lambda self, name=group_name: getattr(default_chat_prompt_library, name)
+        )
+        for group_name in legacy_groups
+    }
+    namespace['specs'] = property(lambda self: default_chat_prompt_library.specs)
+    legacy_library = type('LegacyChatPromptLibrary', (ChatPromptLibrary,), namespace)()
+
+    wrapped = ensure_prompt_library_wrapped(legacy_library)
+
+    assert isinstance(wrapped.classify_entity_subtype, DefaultEntitySubtypePrompts)
+    assert isinstance(wrapped.classify_edge_subtype, DefaultEdgeSubtypePrompts)
+
+
+def test_duck_typed_prompt_library_gets_missing_subtype_defaults():
+    legacy_groups = set(PROMPT_GROUPS) - {
+        'classify_entity_subtype',
+        'classify_edge_subtype',
+    }
+    legacy_library = SimpleNamespace(
+        **{group_name: getattr(default_chat_prompt_library, group_name) for group_name in legacy_groups}
+    )
+
+    wrapped = ensure_prompt_library_wrapped(legacy_library)
+
+    assert isinstance(wrapped.classify_entity_subtype, DefaultEntitySubtypePrompts)
+    assert isinstance(wrapped.classify_edge_subtype, DefaultEdgeSubtypePrompts)
+
+
 def _hand_built_complete_library():
     def raw(_context: dict) -> ChatPrompt:
         return ChatPrompt(
@@ -135,7 +173,7 @@ def test_graphiti_validates_complete_prompt_library():
 
 def test_graphiti_rejects_complete_library_missing_group():
     incomplete = SimpleNamespace()
-    with pytest.raises(ValueError, match='Prompt library missing group: classify_entity_subtype'):
+    with pytest.raises(ValueError, match='Prompt library missing group: extract_nodes'):
         _make_graphiti(prompt_library=incomplete)  # type: ignore[arg-type]
 
 
