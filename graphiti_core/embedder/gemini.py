@@ -37,6 +37,8 @@ from .client import EmbedderClient, EmbedderConfig
 
 logger = logging.getLogger(__name__)
 
+# gemini-embedding-2 returns one aggregated embedding for a list of strings, and create_batch
+# sends a list. Thus the default is gemini-embedding-001, which returns one embedding per string.
 DEFAULT_EMBEDDING_MODEL = 'gemini-embedding-001'
 
 DEFAULT_BATCH_SIZE = 100
