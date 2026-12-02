@@ -4,7 +4,7 @@ import pytest
 
 from graphiti_core.errors import NodeNotFoundError
 from graphiti_core.namespaces.nodes import EntityNodeNamespace, NodeNamespace
-from graphiti_core.nodes import NODE_DEDUP_CANDIDATE_LIMIT, EntityNode
+from graphiti_core.nodes import NODE_DEDUP_CANDIDATE_LIMIT, EntityNode, SagaNode
 
 
 @pytest.mark.asyncio
@@ -64,6 +64,7 @@ def make_node_namespace():
         for method in (
             'delete_by_group_id',
             'delete_by_uuids',
+            'delete',
             'get_by_uuid',
             'get_by_uuids',
             'save',
@@ -121,6 +122,23 @@ async def test_node_namespace_get_by_uuids_combines_typed_results():
 
 
 @pytest.mark.asyncio
+async def test_node_namespace_gets_saga_nodes():
+    driver, operations, _ = make_node_namespace()
+    saga = SagaNode(name='Saga', group_id='group')
+    saga_operations = Mock()
+    saga_operations.get_by_uuid = AsyncMock(return_value=saga)
+    saga_operations.get_by_uuids = AsyncMock(return_value=[saga])
+    driver.saga_node_ops = saga_operations
+    namespace = NodeNamespace(driver, Mock())
+
+    for ops in operations.values():
+        ops.get_by_uuid.side_effect = NodeNotFoundError(saga.uuid)
+
+    assert await namespace.get_by_uuid(saga.uuid, group_id='group') is saga
+    assert await namespace.get_by_uuids([saga.uuid], group_id='group') == [saga]
+
+
+@pytest.mark.asyncio
 async def test_node_namespace_delete_by_group_id_calls_each_typed_operation():
     driver, operations, namespace = make_node_namespace()
 
@@ -141,6 +159,18 @@ async def test_node_namespace_delete_uses_typed_delete_operations():
         ops.delete_by_uuids.assert_awaited_once_with(
             driver, [node.uuid], group_id='group', tx=None, batch_size=100
         )
+
+
+@pytest.mark.asyncio
+async def test_node_namespace_delete_passes_transaction_to_typed_operation():
+    driver, operations, namespace = make_node_namespace()
+    node = EntityNode(name='Alice', group_id='group')
+    tx = Mock()
+
+    await namespace.delete(node, tx=tx)
+
+    operations['entity_node_ops'].delete.assert_awaited_once_with(driver, node, tx=tx)
+    operations['entity_node_ops'].delete_by_uuids.assert_not_awaited()
 
 
 @pytest.mark.asyncio

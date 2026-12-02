@@ -45,6 +45,7 @@ from graphiti_core.driver.operation_utils import (
     require_next_episode_edge_ops,
     require_saga_node_ops,
 )
+from graphiti_core.driver.relate.graph_operations_interface import RelateGraphOperationsInterface
 from graphiti_core.edges import (
     CommunityEdge,
     EntityEdge,
@@ -491,6 +492,87 @@ _EXPECTED_LEGACY_HOOKS = [
         (),
     ),
 ]
+
+
+@pytest.mark.asyncio
+async def test_legacy_save_hook_receives_supported_transaction():
+    tx = object()
+    received = []
+
+    class Operations:
+        async def save(self, driver, node, tx=None):
+            return None
+
+    async def node_save(node, driver, tx):
+        received.append((node, driver, tx))
+
+    driver = SimpleNamespace(
+        graph_operations_interface=SimpleNamespace(node_save=node_save),
+        entity_node_ops=Operations(),
+    )
+    node = EntityNode(name='Alice', group_id='group')
+
+    await require_entity_node_ops(driver).save(driver, node, tx=tx)
+
+    assert received == [(node, driver, tx)]
+
+
+@pytest.mark.parametrize(
+    ('operation_name', 'hook_name'), [('save', 'node_save'), ('delete', 'node_delete')]
+)
+@pytest.mark.asyncio
+async def test_legacy_write_hook_without_transaction_uses_operation(operation_name, hook_name):
+    tx = object()
+    operation_calls = []
+    hook_calls = []
+
+    class Operations:
+        async def save(self, driver, node, tx=None):
+            operation_calls.append((driver, node, tx))
+
+        async def delete(self, driver, node, tx=None):
+            operation_calls.append((driver, node, tx))
+
+    async def legacy_hook(node, driver):
+        hook_calls.append((node, driver))
+
+    driver = SimpleNamespace(
+        graph_operations_interface=SimpleNamespace(**{hook_name: legacy_hook}),
+        entity_node_ops=Operations(),
+    )
+    node = EntityNode(name='Alice', group_id='group')
+
+    await getattr(require_entity_node_ops(driver), operation_name)(driver, node, tx=tx)
+
+    assert operation_calls == [(driver, node, tx)]
+    assert hook_calls == []
+
+
+@pytest.mark.parametrize(
+    ('require_operations', 'operations_attribute'),
+    [
+        (require_entity_node_ops, 'entity_node_ops'),
+        (require_entity_edge_ops, 'entity_edge_ops'),
+    ],
+)
+@pytest.mark.asyncio
+async def test_relate_group_hooks_forward_embedding_requests(
+    require_operations, operations_attribute
+):
+    operations = SimpleNamespace(get_by_group_ids=AsyncMock(return_value=[]))
+    driver = SimpleNamespace(
+        graph_operations_interface=RelateGraphOperationsInterface(),
+        **{operations_attribute: operations},
+    )
+
+    await require_operations(driver).get_by_group_ids(
+        driver,
+        ['group'],
+        with_embeddings=True,
+    )
+
+    operations.get_by_group_ids.assert_awaited_once_with(driver, ['group'], None, None, True)
+
 
 _OPERATION_ARGUMENTS = {
     'group_id': 'group-a',

@@ -478,21 +478,27 @@ class NodeNamespace:
             return await self.episode.save(node, tx=tx)
         if isinstance(node, CommunityNode):
             return await self.community.save(node, tx=tx)
-        if isinstance(node, SagaNode) and hasattr(self, 'saga'):
+        if isinstance(node, SagaNode) and 'saga' in self.__dict__:
             return await self.saga.save(node, tx=tx)
         raise NotImplementedError(f'No node namespace supports {type(node).__name__}')
 
     async def delete(self, node: Node, tx: Transaction | None = None) -> None:
         require_group_id(node.group_id)
-        if isinstance(node, SagaNode) and hasattr(self, 'saga'):
+        if isinstance(node, SagaNode) and 'saga' in self.__dict__:
             await self.saga.delete(node, tx=tx)
+        elif tx is not None and isinstance(node, EntityNode):
+            await self.entity.delete(node, tx=tx)
+        elif tx is not None and isinstance(node, EpisodicNode):
+            await self.episode.delete(node, tx=tx)
+        elif tx is not None and isinstance(node, CommunityNode):
+            await self.community.delete(node, tx=tx)
         else:
             await self.delete_by_uuids([node.uuid], node.group_id)
 
     async def get_by_uuid(self, uuid: str, group_id: str) -> Node:
         group_id = require_group_id(group_id)
         namespaces = [self.entity, self.episode, self.community]
-        if hasattr(self, 'saga'):
+        if 'saga' in self.__dict__:
             namespaces.append(self.saga)
         for namespace in namespaces:
             try:
@@ -507,7 +513,7 @@ class NodeNamespace:
         nodes.extend(await self.entity.get_by_uuids(uuids, group_id))
         nodes.extend(await self.episode.get_by_uuids(uuids, group_id))
         nodes.extend(await self.community.get_by_uuids(uuids, group_id))
-        if hasattr(self, 'saga'):
+        if 'saga' in self.__dict__:
             nodes.extend(await self.saga.get_by_uuids(uuids, group_id))
         return nodes
 
@@ -516,7 +522,7 @@ class NodeNamespace:
         await self.entity.delete_by_group_id(group_id, batch_size=batch_size)
         await self.episode.delete_by_group_id(group_id, batch_size=batch_size)
         await self.community.delete_by_group_id(group_id, batch_size=batch_size)
-        if hasattr(self, 'saga'):
+        if 'saga' in self.__dict__:
             await self.saga.delete_by_group_id(group_id, batch_size=batch_size)
 
     async def delete_by_uuids(self, uuids: list[str], group_id: str, batch_size: int = 100) -> None:
@@ -524,7 +530,7 @@ class NodeNamespace:
         await self.entity.delete_by_uuids(uuids, group_id, batch_size=batch_size)
         await self.episode.delete_by_uuids(uuids, group_id, batch_size=batch_size)
         await self.community.delete_by_uuids(uuids, group_id, batch_size=batch_size)
-        if hasattr(self, 'saga'):
+        if 'saga' in self.__dict__:
             await self.saga.delete_by_uuids(uuids, group_id, batch_size=batch_size)
 
     def __getattr__(self, name: str) -> object:

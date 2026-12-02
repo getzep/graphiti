@@ -124,8 +124,11 @@ class RelateGraphOperationsInterface(GraphOperationsInterface):
         group_ids: list[str],
         limit: int | None = None,
         uuid_cursor: str | None = None,
+        with_embeddings: bool = False,
     ) -> list[Any]:
-        return await driver.entity_node_ops.get_by_group_ids(driver, group_ids, limit, uuid_cursor)
+        return await driver.entity_node_ops.get_by_group_ids(
+            driver, group_ids, limit, uuid_cursor, with_embeddings
+        )
 
     async def node_get_by_attribute_values(
         self,
@@ -312,8 +315,11 @@ class RelateGraphOperationsInterface(GraphOperationsInterface):
         group_ids: list[str],
         limit: int | None = None,
         uuid_cursor: str | None = None,
+        with_embeddings: bool = False,
     ) -> list[Any]:
-        return await driver.entity_edge_ops.get_by_group_ids(driver, group_ids, limit, uuid_cursor)
+        return await driver.entity_edge_ops.get_by_group_ids(
+            driver, group_ids, limit, uuid_cursor, with_embeddings
+        )
 
     async def edge_get_between_nodes(
         self, _cls: Any, driver: Any, source_node_uuid: str, target_node_uuid: str
