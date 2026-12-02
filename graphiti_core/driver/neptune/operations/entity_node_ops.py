@@ -210,6 +210,11 @@ class NeptuneEntityNodeOperations(EntityNodeOperations):
             uuid=uuid_cursor,
             limit=limit,
         )
+        if with_embeddings:
+            for record in records:
+                embedding = record.get('name_embedding')
+                if isinstance(embedding, str):
+                    record['name_embedding'] = list(map(float, embedding.split(',')))
         return [entity_node_from_record(r) for r in records]
 
     async def load_embeddings(

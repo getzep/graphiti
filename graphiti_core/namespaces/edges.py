@@ -490,8 +490,10 @@ class EdgeNamespace:
         await self.entity.delete_by_uuids(uuids, group_id)
         await self.episodic.delete_by_uuids(uuids, group_id)
         await self.community.delete_by_uuids(uuids, group_id)
-        await self.has_episode.delete_by_uuids(uuids, group_id)
-        await self.next_episode.delete_by_uuids(uuids, group_id)
+        if 'has_episode' in self.__dict__:
+            await self.has_episode.delete_by_uuids(uuids, group_id)
+        if 'next_episode' in self.__dict__:
+            await self.next_episode.delete_by_uuids(uuids, group_id)
 
     def __getattr__(self, name: str) -> object:
         if name in ('entity', 'episodic', 'community', 'has_episode', 'next_episode'):
