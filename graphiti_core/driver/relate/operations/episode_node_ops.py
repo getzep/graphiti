@@ -107,17 +107,17 @@ class RelateEpisodeNodeOperations(EpisodeNodeOperations):
         tx: Transaction | None = None,
     ) -> None:
         query = """
-            MATCH (n {uuid: $uuid})
-            WHERE n:Entity OR n:Episodic OR n:Community
+            MATCH (n {uuid: $uuid, group_id: $group_id})
+            WHERE (n:Entity OR n:Episodic OR n:Community) AND n.group_id = $group_id
             OPTIONAL MATCH (n)-[r]-()
             WITH collect(r.uuid) AS edge_uuids, n
             DETACH DELETE n
             RETURN edge_uuids
         """
         if tx is not None:
-            await tx.run(query, uuid=node.uuid)
+            await tx.run(query, uuid=node.uuid, group_id=node.group_id)
         else:
-            await executor.execute_query(query, uuid=node.uuid)
+            await executor.execute_query(query, uuid=node.uuid, group_id=node.group_id)
 
         logger.debug(f'Deleted Node: {node.uuid}')
 
@@ -141,6 +141,7 @@ class RelateEpisodeNodeOperations(EpisodeNodeOperations):
         self,
         executor: QueryExecutor,
         uuids: list[str],
+        group_id: str,
         tx: Transaction | None = None,
         batch_size: int = 100,  # noqa: ARG002
     ) -> None:
@@ -148,35 +149,28 @@ class RelateEpisodeNodeOperations(EpisodeNodeOperations):
             return
         query = """
             MATCH (n:Episodic)
-            WHERE n.uuid IN $uuids
+            WHERE n.uuid IN $uuids AND n.group_id = $group_id
             DETACH DELETE n
         """
         if tx is not None:
-            await tx.run(query, uuids=uuids)
+            await tx.run(query, uuids=uuids, group_id=group_id)
         else:
-            await executor.execute_query(query, uuids=uuids)
+            await executor.execute_query(query, uuids=uuids, group_id=group_id)
 
     async def get_by_uuid(
         self,
         executor: QueryExecutor,
         uuid: str,
-        group_id: str | None = None,
+        group_id: str,
     ) -> EpisodicNode:
-        group_filter = 'WHERE e.group_id = $group_id' if group_id is not None else ''
-        query = (
-            """
-            MATCH (e:Episodic {uuid: $uuid})
-            """
-            + group_filter
-            + """
+        query = """
+            MATCH (e:Episodic {uuid: $uuid, group_id: $group_id})
             RETURN
             """
-            + EPISODIC_NODE_RETURN
-        )
+        query += EPISODIC_NODE_RETURN
         records, _, _ = await executor.execute_query(query, uuid=uuid, group_id=group_id)
         episodes = [episodic_node_from_record(r) for r in records]
-        if group_id is not None:
-            episodes = [episode for episode in episodes if episode.group_id == group_id]
+        episodes = [episode for episode in episodes if episode.group_id == group_id]
         if len(episodes) == 0:
             raise NodeNotFoundError(uuid)
         return episodes[0]
@@ -185,27 +179,19 @@ class RelateEpisodeNodeOperations(EpisodeNodeOperations):
         self,
         executor: QueryExecutor,
         uuids: list[str],
-        group_id: str | None = None,
+        group_id: str,
     ) -> list[EpisodicNode]:
-        group_filter = 'AND e.group_id = $group_id' if group_id is not None else ''
         if not uuids:
             return []
-        query = (
-            """
+        query = """
             MATCH (e:Episodic)
-            WHERE e.uuid IN $uuids
-            """
-            + group_filter
-            + """
+            WHERE e.uuid IN $uuids AND e.group_id = $group_id
             RETURN DISTINCT
             """
-            + EPISODIC_NODE_RETURN
-        )
+        query += EPISODIC_NODE_RETURN
         records, _, _ = await executor.execute_query(query, uuids=uuids, group_id=group_id)
         episodes = [episodic_node_from_record(r) for r in records]
-        if group_id is not None:
-            episodes = [episode for episode in episodes if episode.group_id == group_id]
-        return episodes
+        return [episode for episode in episodes if episode.group_id == group_id]
 
     async def get_by_group_ids(
         self,
@@ -243,15 +229,19 @@ class RelateEpisodeNodeOperations(EpisodeNodeOperations):
         self,
         executor: QueryExecutor,
         entity_node_uuid: str,
+        group_id: str,
     ) -> list[EpisodicNode]:
         query = (
             """
             MATCH (e:Episodic)-[r:MENTIONS]->(n:Entity {uuid: $entity_node_uuid})
+            WHERE e.group_id = $group_id AND n.group_id = $group_id
             RETURN DISTINCT
             """
             + EPISODIC_NODE_RETURN
         )
-        records, _, _ = await executor.execute_query(query, entity_node_uuid=entity_node_uuid)
+        records, _, _ = await executor.execute_query(
+            query, entity_node_uuid=entity_node_uuid, group_id=group_id
+        )
         return [episodic_node_from_record(r) for r in records]
 
     async def retrieve_episodes(
@@ -259,11 +249,12 @@ class RelateEpisodeNodeOperations(EpisodeNodeOperations):
         executor: QueryExecutor,
         reference_time: datetime,
         last_n: int = 3,
-        group_ids: list[str] | None = None,
         source: str | None = None,
         saga: str | None = None,
+        *,
+        group_ids: list[str],
     ) -> list[EpisodicNode]:
-        if saga is not None and group_ids is not None and len(group_ids) > 0:
+        if saga is not None and group_ids:
             source_clause = ' AND e.source = $source' if source else ''
             query = (
                 """
@@ -290,7 +281,7 @@ class RelateEpisodeNodeOperations(EpisodeNodeOperations):
             )
         else:
             source_clause = ' AND e.source = $source' if source else ''
-            group_clause = ' AND e.group_id IN $group_ids' if group_ids else ''
+            group_clause = ' AND e.group_id IN $group_ids'
             query = (
                 """
                 MATCH (e:Episodic)

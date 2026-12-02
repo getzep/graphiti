@@ -75,13 +75,13 @@ class Neo4jSagaNodeOperations(SagaNodeOperations):
         tx: Transaction | None = None,
     ) -> None:
         query = """
-            MATCH (n:Saga {uuid: $uuid})
+            MATCH (n:Saga {uuid: $uuid, group_id: $group_id})
             DETACH DELETE n
         """
         if tx is not None:
-            await tx.run(query, uuid=node.uuid)
+            await tx.run(query, uuid=node.uuid, group_id=node.group_id)
         else:
-            await executor.execute_query(query, uuid=node.uuid)
+            await executor.execute_query(query, uuid=node.uuid, group_id=node.group_id)
 
         logger.debug(f'Deleted Node: {node.uuid}')
 
@@ -101,28 +101,34 @@ class Neo4jSagaNodeOperations(SagaNodeOperations):
         self,
         executor: QueryExecutor,
         uuids: list[str],
+        group_id: str,
         tx: Transaction | None = None,
         batch_size: int = 100,
     ) -> None:
         match_query = """
             MATCH (n:Saga)
-            WHERE n.uuid IN $uuids
+            WHERE n.uuid IN $uuids AND n.group_id = $group_id
         """
-        await execute_batched_node_delete(executor, tx, match_query, batch_size, uuids=uuids)
+        await execute_batched_node_delete(
+            executor, tx, match_query, batch_size, uuids=uuids, group_id=group_id
+        )
 
     async def get_by_uuid(
         self,
         executor: QueryExecutor,
         uuid: str,
+        group_id: str,
     ) -> SagaNode:
         query = (
             """
-            MATCH (s:Saga {uuid: $uuid})
+            MATCH (s:Saga {uuid: $uuid, group_id: $group_id})
             RETURN
             """
             + SAGA_NODE_RETURN
         )
-        records, _, _ = await executor.execute_query(query, uuid=uuid, routing_='r')
+        records, _, _ = await executor.execute_query(
+            query, uuid=uuid, group_id=group_id, routing_='r'
+        )
         nodes = [_saga_node_from_record(r) for r in records]
         if len(nodes) == 0:
             raise NodeNotFoundError(uuid)
@@ -132,16 +138,19 @@ class Neo4jSagaNodeOperations(SagaNodeOperations):
         self,
         executor: QueryExecutor,
         uuids: list[str],
+        group_id: str,
     ) -> list[SagaNode]:
         query = (
             """
             MATCH (s:Saga)
-            WHERE s.uuid IN $uuids
+            WHERE s.uuid IN $uuids AND s.group_id = $group_id
             RETURN
             """
             + SAGA_NODE_RETURN
         )
-        records, _, _ = await executor.execute_query(query, uuids=uuids, routing_='r')
+        records, _, _ = await executor.execute_query(
+            query, uuids=uuids, group_id=group_id, routing_='r'
+        )
         return [_saga_node_from_record(r) for r in records]
 
     async def get_by_group_ids(

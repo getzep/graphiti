@@ -86,7 +86,9 @@ async def get_community_clusters(
             list(
                 await semaphore_gather(
                     *[
-                        require_entity_node_ops(driver).get_by_uuids(driver, cluster)
+                        require_entity_node_ops(driver).get_by_uuids(
+                            driver, cluster, group_id=group_id
+                        )
                         for cluster in cluster_uuids
                     ],
                     max_coroutines=max_coroutines,

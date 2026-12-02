@@ -77,7 +77,7 @@ async def main():
 
     # await clear_data(client.driver)
     # await client.build_indices_and_constraints()
-    # await client.add_episode_bulk(episodes)
+    # await client.add_episode_bulk(episodes, group_id='default')
 
     await clear_data(client.driver)
     await client.build_indices_and_constraints()
@@ -87,6 +87,7 @@ async def main():
             episode_body=chapter['content'],
             source_description='Wizard of Oz Transcript',
             reference_time=now + timedelta(seconds=i * 10),
+            group_id='default',
         )
 
 

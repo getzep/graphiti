@@ -138,13 +138,13 @@ class RelateEntityEdgeOperations(EntityEdgeOperations):
         tx: Transaction | None = None,
     ) -> None:
         query = """
-            MATCH (n)-[e:MENTIONS|RELATES_TO|HAS_MEMBER {uuid: $uuid}]->(m)
+            MATCH (n)-[e:MENTIONS|RELATES_TO|HAS_MEMBER {uuid: $uuid, group_id: $group_id}]->(m)
             DELETE e
         """
         if tx is not None:
-            await tx.run(query, uuid=edge.uuid)
+            await tx.run(query, uuid=edge.uuid, group_id=edge.group_id)
         else:
-            await executor.execute_query(query, uuid=edge.uuid)
+            await executor.execute_query(query, uuid=edge.uuid, group_id=edge.group_id)
 
         logger.debug(f'Deleted Edge: {edge.uuid}')
 
@@ -152,41 +152,35 @@ class RelateEntityEdgeOperations(EntityEdgeOperations):
         self,
         executor: QueryExecutor,
         uuids: list[str],
+        group_id: str,
         tx: Transaction | None = None,
     ) -> None:
         if not uuids:
             return
         query = """
             MATCH (n)-[e:MENTIONS|RELATES_TO|HAS_MEMBER]->(m)
-            WHERE e.uuid IN $uuids
+            WHERE e.uuid IN $uuids AND e.group_id = $group_id
             DELETE e
         """
         if tx is not None:
-            await tx.run(query, uuids=uuids)
+            await tx.run(query, uuids=uuids, group_id=group_id)
         else:
-            await executor.execute_query(query, uuids=uuids)
+            await executor.execute_query(query, uuids=uuids, group_id=group_id)
 
     async def get_by_uuid(
         self,
         executor: QueryExecutor,
         uuid: str,
-        group_id: str | None = None,
+        group_id: str,
     ) -> EntityEdge:
-        group_filter = 'WHERE e.group_id = $group_id' if group_id is not None else ''
-        query = (
-            """
-            MATCH (n:Entity)-[e:RELATES_TO {uuid: $uuid}]->(m:Entity)
-            """
-            + group_filter
-            + """
+        query = """
+            MATCH (n:Entity)-[e:RELATES_TO {uuid: $uuid, group_id: $group_id}]->(m:Entity)
             RETURN
             """
-            + get_entity_edge_return_query(GraphProvider.RELATE)
-        )
+        query += get_entity_edge_return_query(GraphProvider.RELATE)
         records, _, _ = await executor.execute_query(query, uuid=uuid, group_id=group_id)
         edges = [entity_edge_from_record(r) for r in records]
-        if group_id is not None:
-            edges = [edge for edge in edges if edge.group_id == group_id]
+        edges = [edge for edge in edges if edge.group_id == group_id]
         if len(edges) == 0:
             raise EdgeNotFoundError(uuid)
         return edges[0]
@@ -195,26 +189,19 @@ class RelateEntityEdgeOperations(EntityEdgeOperations):
         self,
         executor: QueryExecutor,
         uuids: list[str],
-        group_id: str | None = None,
+        group_id: str,
     ) -> list[EntityEdge]:
         if not uuids:
             return []
-        group_filter = 'AND e.group_id = $group_id' if group_id is not None else ''
-        query = (
-            """
+        query = """
             MATCH (n:Entity)-[e:RELATES_TO]->(m:Entity)
-            WHERE e.uuid IN $uuids
-            """
-            + group_filter
-            + """
+            WHERE e.uuid IN $uuids AND e.group_id = $group_id
             RETURN
             """
-            + get_entity_edge_return_query(GraphProvider.RELATE)
-        )
+        query += get_entity_edge_return_query(GraphProvider.RELATE)
         records, _, _ = await executor.execute_query(query, uuids=uuids, group_id=group_id)
         edges = [entity_edge_from_record(r) for r in records]
-        if group_id is not None:
-            edges = [edge for edge in edges if edge.group_id == group_id]
+        edges = [edge for edge in edges if edge.group_id == group_id]
         return edges
 
     async def get_by_group_ids(
@@ -263,15 +250,18 @@ class RelateEntityEdgeOperations(EntityEdgeOperations):
         executor: QueryExecutor,
         source_node_uuid: str,
         target_node_uuid: str,
+        group_id: str,
     ) -> list[EntityEdge]:
         query = """
             MATCH (n:Entity {uuid: $source_node_uuid})-[e:RELATES_TO]->(m:Entity {uuid: $target_node_uuid})
+            WHERE e.group_id = $group_id
             RETURN
             """ + get_entity_edge_return_query(GraphProvider.RELATE)
         records, _, _ = await executor.execute_query(
             query,
             source_node_uuid=source_node_uuid,
             target_node_uuid=target_node_uuid,
+            group_id=group_id,
         )
         return [entity_edge_from_record(r) for r in records]
 
@@ -279,24 +269,27 @@ class RelateEntityEdgeOperations(EntityEdgeOperations):
         self,
         executor: QueryExecutor,
         node_uuid: str,
+        group_id: str,
     ) -> list[EntityEdge]:
         query = """
             MATCH (n:Entity {uuid: $node_uuid})-[e:RELATES_TO]-(m:Entity)
+            WHERE e.group_id = $group_id
             RETURN
             """ + get_entity_edge_return_query(GraphProvider.RELATE)
-        records, _, _ = await executor.execute_query(query, node_uuid=node_uuid)
+        records, _, _ = await executor.execute_query(query, node_uuid=node_uuid, group_id=group_id)
         return [entity_edge_from_record(r) for r in records]
 
     async def load_embeddings(
         self,
         executor: QueryExecutor,
         edge: EntityEdge,
+        group_id: str,
     ) -> None:
         query = """
-            MATCH (n:Entity)-[e:RELATES_TO {uuid: $uuid}]->(m:Entity)
+            MATCH (n:Entity)-[e:RELATES_TO {uuid: $uuid, group_id: $group_id}]->(m:Entity)
             RETURN e.fact_embedding AS fact_embedding
         """
-        records, _, _ = await executor.execute_query(query, uuid=edge.uuid)
+        records, _, _ = await executor.execute_query(query, uuid=edge.uuid, group_id=group_id)
         if len(records) == 0:
             raise EdgeNotFoundError(edge.uuid)
         edge.fact_embedding = records[0]['fact_embedding']
@@ -305,6 +298,7 @@ class RelateEntityEdgeOperations(EntityEdgeOperations):
         self,
         executor: QueryExecutor,
         edges: list[EntityEdge],
+        group_id: str,
         batch_size: int = 100,  # noqa: ARG002
     ) -> None:
         if not edges:
@@ -312,10 +306,10 @@ class RelateEntityEdgeOperations(EntityEdgeOperations):
         uuids = [e.uuid for e in edges]
         query = """
             MATCH (n:Entity)-[e:RELATES_TO]-(m:Entity)
-            WHERE e.uuid IN $edge_uuids
+            WHERE e.uuid IN $edge_uuids AND e.group_id = $group_id
             RETURN DISTINCT e.uuid AS uuid, e.fact_embedding AS fact_embedding
         """
-        records, _, _ = await executor.execute_query(query, edge_uuids=uuids)
+        records, _, _ = await executor.execute_query(query, edge_uuids=uuids, group_id=group_id)
         embedding_map = {r['uuid']: r['fact_embedding'] for r in records}
         for edge in edges:
             if edge.uuid in embedding_map:

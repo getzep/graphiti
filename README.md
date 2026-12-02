@@ -656,6 +656,7 @@ await graphiti.add_episode(
     source_description='chat',
     reference_time=datetime.now(timezone.utc),
     source=EpisodeType.message,
+    group_id='support-team',
     entity_types={'Person': Person},
     identity_properties={'Person': ['email']},
 )
@@ -814,9 +815,12 @@ graphiti = Graphiti(
     graph_driver=driver,
     concurrent_ingestion=ConcurrentIngestionConfig(window=4),
 )
+group_id = 'support-team'
 
 # Start the calls in the order of the episodes. Each call returns after its commit and its enrichment.
-results = await asyncio.gather(*[graphiti.add_episode(**episode) for episode in episodes])
+results = await asyncio.gather(
+    *[graphiti.add_episode(**episode, group_id=group_id) for episode in episodes]
+)
 ```
 
 Notes:

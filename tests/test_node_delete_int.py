@@ -148,6 +148,6 @@ async def test_remove_episode_deletes_exclusive_node(graph_driver):
         entity_uuid=entity.uuid,
     )
 
-    await graphiti.remove_episode(episode.uuid)
+    await graphiti.remove_episode(episode.uuid, group_id=group_id)
 
     assert await get_node_count(graph_driver, [episode.uuid, entity.uuid]) == 0

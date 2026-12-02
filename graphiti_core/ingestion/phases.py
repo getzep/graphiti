@@ -369,7 +369,7 @@ async def admit_episode(
     config: ConcurrentIngestionConfig,
     *,
     unit_id: str,
-    group_id: str | None,
+    group_id: str,
     name: str,
     episode_body: str,
     source_description: str,
@@ -477,7 +477,7 @@ async def admit_bulk(
     config: ConcurrentIngestionConfig,
     *,
     unit_id: str,
-    group_id: str | None,
+    group_id: str,
     bulk_episodes: list[RawEpisode],
     wait: WaitFn | None = None,
 ) -> AdmittedUnit:
@@ -1104,8 +1104,9 @@ async def _repair_edges(
         - set(current)
         - own_uuids
     )
-    for edge in await reader.edges_by_uuids(sorted(missing)):
-        current[edge.uuid] = edge
+    if missing:
+        for edge in await reader.edges_by_uuids(sorted(missing), edges[0].group_id):
+            current[edge.uuid] = edge
 
     collided: list[tuple[EntityEdge, list[EntityEdge], list[EntityEdge]]] = []
     for index, edge in enumerate(edges):
@@ -1253,9 +1254,14 @@ async def _episodes_with_stored_links(
     change set. A commit thus removes no link that an earlier commit wrote, and a
     second apply writes the same list.
     """
+    if not episodes:
+        return []
+
     stored = {
         episode.uuid: episode
-        for episode in await reader.episodes_by_uuids([episode.uuid for episode in episodes])
+        for episode in await reader.episodes_by_uuids(
+            [episode.uuid for episode in episodes], episodes[0].group_id
+        )
     }
     written: list[EpisodicNode] = []
     for episode in episodes:
@@ -1289,7 +1295,9 @@ async def _write_saga_links(
         # The saga is in the graph. The apply changes only the episode fields of the
         # stored node, so the summary and its dates stay.
         saga_ops = require_saga_node_ops(driver)
-        saga_node = await saga_ops.get_by_uuid(driver, change_set.saga_node.uuid)
+        saga_node = await saga_ops.get_by_uuid(
+            driver, change_set.saga_node.uuid, change_set.group_id
+        )
     except NodeNotFoundError:
         saga_node = change_set.saga_node.model_copy()
         if change_set.create_saga:
@@ -1371,7 +1379,9 @@ async def apply_change_set(
 
     operations = change_set.edge_operations()
     edge_uuids = list(dict.fromkeys(operation.edge_uuid for operation in operations))
-    current = {edge.uuid: edge for edge in await reader.edges_by_uuids(edge_uuids)}
+    current = {
+        edge.uuid: edge for edge in await reader.edges_by_uuids(edge_uuids, change_set.group_id)
+    }
     result = ApplyResult()
     changed: dict[str, EntityEdge] = {}
     for operation in operations:
@@ -1385,7 +1395,7 @@ async def apply_change_set(
             changed[edge.uuid] = edge
     for edge in changed.values():
         if edge.fact_embedding is None:
-            await require_entity_edge_ops(driver).load_embeddings(driver, edge)
+            await require_entity_edge_ops(driver).load_embeddings(driver, edge, edge.group_id)
     result.changed_edges = list(changed.values())
 
     await add_nodes_and_edges_bulk(
@@ -1550,7 +1560,9 @@ async def _build_saga_links(
         if saga.group_id != unit.group_id:
             raise ValueError(f'saga {saga.uuid} does not belong to group {unit.group_id}')
         try:
-            stored_saga = await require_saga_node_ops(driver).get_by_uuid(driver, saga.uuid)
+            stored_saga = await require_saga_node_ops(driver).get_by_uuid(
+                driver, saga.uuid, unit.group_id
+            )
         except NodeNotFoundError:
             pass
         else:

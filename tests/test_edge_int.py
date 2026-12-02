@@ -108,7 +108,9 @@ async def test_episodic_edge(graph_driver, mock_embedder):
     assert edge_count == 1
 
     # Get edge by uuid
-    retrieved = await graph_driver.episodic_edge_ops.get_by_uuid(graph_driver, episodic_edge.uuid)
+    retrieved = await graph_driver.episodic_edge_ops.get_by_uuid(
+        graph_driver, episodic_edge.uuid, group_id=group_id
+    )
     assert retrieved.uuid == episodic_edge.uuid
     assert retrieved.source_node_uuid == episode_node.uuid
     assert retrieved.target_node_uuid == alice_node.uuid
@@ -117,7 +119,7 @@ async def test_episodic_edge(graph_driver, mock_embedder):
 
     # Get edge by uuids
     retrieved = await graph_driver.episodic_edge_ops.get_by_uuids(
-        graph_driver, [episodic_edge.uuid]
+        graph_driver, [episodic_edge.uuid], group_id=group_id
     )
     assert len(retrieved) == 1
     assert retrieved[0].uuid == episodic_edge.uuid
@@ -139,7 +141,7 @@ async def test_episodic_edge(graph_driver, mock_embedder):
 
     # Get episodic node by entity node uuid
     retrieved = await graph_driver.episode_node_ops.get_by_entity_node_uuid(
-        graph_driver, alice_node.uuid
+        graph_driver, alice_node.uuid, group_id=group_id
     )
     assert len(retrieved) == 1
     assert retrieved[0].uuid == episode_node.uuid
@@ -154,7 +156,9 @@ async def test_episodic_edge(graph_driver, mock_embedder):
 
     # Delete edge by uuids
     await graph_driver.episodic_edge_ops.save(graph_driver, episodic_edge)
-    await graph_driver.episodic_edge_ops.delete_by_uuids(graph_driver, [episodic_edge.uuid])
+    await graph_driver.episodic_edge_ops.delete_by_uuids(
+        graph_driver, [episodic_edge.uuid], group_id=group_id
+    )
     edge_count = await get_edge_count(graph_driver, [episodic_edge.uuid])
     assert edge_count == 0
 
@@ -222,7 +226,9 @@ async def test_entity_edge(graph_driver, mock_embedder):
     assert edge_count == 1
 
     # Get edge by uuid
-    retrieved = await graph_driver.entity_edge_ops.get_by_uuid(graph_driver, entity_edge.uuid)
+    retrieved = await graph_driver.entity_edge_ops.get_by_uuid(
+        graph_driver, entity_edge.uuid, group_id=group_id
+    )
     assert retrieved.uuid == entity_edge.uuid
     assert retrieved.source_node_uuid == alice_node.uuid
     assert retrieved.target_node_uuid == bob_node.uuid
@@ -230,7 +236,9 @@ async def test_entity_edge(graph_driver, mock_embedder):
     assert retrieved.group_id == group_id
 
     # Get edge by uuids
-    retrieved = await graph_driver.entity_edge_ops.get_by_uuids(graph_driver, [entity_edge.uuid])
+    retrieved = await graph_driver.entity_edge_ops.get_by_uuids(
+        graph_driver, [entity_edge.uuid], group_id=group_id
+    )
     assert len(retrieved) == 1
     assert retrieved[0].uuid == entity_edge.uuid
     assert retrieved[0].source_node_uuid == alice_node.uuid
@@ -250,7 +258,9 @@ async def test_entity_edge(graph_driver, mock_embedder):
     assert retrieved[0].group_id == group_id
 
     # Get edge by node uuid
-    retrieved = await graph_driver.entity_edge_ops.get_by_node_uuid(graph_driver, alice_node.uuid)
+    retrieved = await graph_driver.entity_edge_ops.get_by_node_uuid(
+        graph_driver, alice_node.uuid, group_id=group_id
+    )
     assert len(retrieved) == 1
     assert retrieved[0].uuid == entity_edge.uuid
     assert retrieved[0].source_node_uuid == alice_node.uuid
@@ -261,14 +271,16 @@ async def test_entity_edge(graph_driver, mock_embedder):
     # Get edge by node uuid from the target side — direction must be preserved
     # (regression test: previously the queried node was always bound to `n`,
     # flipping source/target when the queried node was the relationship target).
-    retrieved = await graph_driver.entity_edge_ops.get_by_node_uuid(graph_driver, bob_node.uuid)
+    retrieved = await graph_driver.entity_edge_ops.get_by_node_uuid(
+        graph_driver, bob_node.uuid, group_id=group_id
+    )
     assert len(retrieved) == 1
     assert retrieved[0].uuid == entity_edge.uuid
     assert retrieved[0].source_node_uuid == alice_node.uuid
     assert retrieved[0].target_node_uuid == bob_node.uuid
 
     # Get fact embedding
-    await graph_driver.entity_edge_ops.load_embeddings(graph_driver, entity_edge)
+    await graph_driver.entity_edge_ops.load_embeddings(graph_driver, entity_edge, group_id=group_id)
     assert np.allclose(entity_edge.fact_embedding, edge_embedding)
 
     # Delete edge by uuid
@@ -278,7 +290,9 @@ async def test_entity_edge(graph_driver, mock_embedder):
 
     # Delete edge by uuids
     await graph_driver.entity_edge_ops.save(graph_driver, entity_edge)
-    await graph_driver.entity_edge_ops.delete_by_uuids(graph_driver, [entity_edge.uuid])
+    await graph_driver.entity_edge_ops.delete_by_uuids(
+        graph_driver, [entity_edge.uuid], group_id=group_id
+    )
     edge_count = await get_edge_count(graph_driver, [entity_edge.uuid])
     assert edge_count == 0
 
@@ -293,7 +307,9 @@ async def test_entity_edge(graph_driver, mock_embedder):
     # Deleting node by uuids should delete the edge
     await graph_driver.entity_node_ops.save(graph_driver, alice_node)
     await graph_driver.entity_edge_ops.save(graph_driver, entity_edge)
-    await graph_driver.entity_node_ops.delete_by_uuids(graph_driver, [alice_node.uuid])
+    await graph_driver.entity_node_ops.delete_by_uuids(
+        graph_driver, [alice_node.uuid], group_id=group_id
+    )
     node_count = await get_node_count(graph_driver, [alice_node.uuid])
     assert node_count == 0
     edge_count = await get_edge_count(graph_driver, [entity_edge.uuid])
@@ -376,7 +392,9 @@ async def test_community_edge(graph_driver, mock_embedder):
     assert edge_count == 1
 
     # Get edge by uuid
-    retrieved = await graph_driver.community_edge_ops.get_by_uuid(graph_driver, community_edge.uuid)
+    retrieved = await graph_driver.community_edge_ops.get_by_uuid(
+        graph_driver, community_edge.uuid, group_id=group_id
+    )
     assert retrieved.uuid == community_edge.uuid
     assert retrieved.source_node_uuid == community_node_1.uuid
     assert retrieved.target_node_uuid == community_node_2.uuid
@@ -385,7 +403,7 @@ async def test_community_edge(graph_driver, mock_embedder):
 
     # Get edge by uuids
     retrieved = await graph_driver.community_edge_ops.get_by_uuids(
-        graph_driver, [community_edge.uuid]
+        graph_driver, [community_edge.uuid], group_id=group_id
     )
     assert len(retrieved) == 1
     assert retrieved[0].uuid == community_edge.uuid
@@ -412,7 +430,9 @@ async def test_community_edge(graph_driver, mock_embedder):
 
     # Delete edge by uuids
     await graph_driver.community_edge_ops.save(graph_driver, community_edge)
-    await graph_driver.community_edge_ops.delete_by_uuids(graph_driver, [community_edge.uuid])
+    await graph_driver.community_edge_ops.delete_by_uuids(
+        graph_driver, [community_edge.uuid], group_id=group_id
+    )
     edge_count = await get_edge_count(graph_driver, [community_edge.uuid])
     assert edge_count == 0
 

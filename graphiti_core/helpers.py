@@ -180,6 +180,23 @@ def validate_group_ids(group_ids: list[str] | None) -> bool:
     return True
 
 
+def require_group_id(group_id: str | None) -> str:
+    """Validate and return a required group id."""
+    if group_id is None or group_id == '':
+        raise GroupIdValidationError(group_id)
+    validate_group_id(group_id)
+    return group_id
+
+
+def require_group_ids(group_ids: list[str] | None) -> list[str]:
+    """Validate and return a non-empty list of required group ids."""
+    if not group_ids:
+        raise GroupIdValidationError(None)
+    for group_id in group_ids:
+        require_group_id(group_id)
+    return group_ids
+
+
 def validate_node_labels(node_labels: list[str] | None) -> bool:
     """Validate that node labels are safe to interpolate into Cypher label expressions."""
 

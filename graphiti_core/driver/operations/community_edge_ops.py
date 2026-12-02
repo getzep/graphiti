@@ -42,6 +42,7 @@ class CommunityEdgeOperations(ABC):
         self,
         executor: QueryExecutor,
         uuids: list[str],
+        group_id: str,
         tx: Transaction | None = None,
     ) -> None: ...
 
@@ -50,6 +51,7 @@ class CommunityEdgeOperations(ABC):
         self,
         executor: QueryExecutor,
         uuid: str,
+        group_id: str,
     ) -> CommunityEdge: ...
 
     @abstractmethod
@@ -57,6 +59,7 @@ class CommunityEdgeOperations(ABC):
         self,
         executor: QueryExecutor,
         uuids: list[str],
+        group_id: str,
     ) -> list[CommunityEdge]: ...
 
     @abstractmethod

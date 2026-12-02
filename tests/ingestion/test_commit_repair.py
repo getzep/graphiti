@@ -795,7 +795,7 @@ async def test_c7a_append_keeps_the_stored_fields_of_the_saga_node(monkeypatch, 
     monkeypatch.setattr(
         h.clients.driver.saga_node_ops,
         'get_by_uuid',
-        AsyncMock(side_effect=lambda _driver, uuid: stored.model_copy()),
+        AsyncMock(side_effect=lambda _driver, uuid, group_id: stored.model_copy()),
     )
     # The lookup by name returns no summary field, as the query of `_find_saga` does.
     h.graphiti._find_saga = AsyncMock(
