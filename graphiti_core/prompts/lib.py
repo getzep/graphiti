@@ -23,6 +23,28 @@ from typing import Any, Protocol, TypedDict
 
 from pydantic import BaseModel
 
+from .classify_edge_subtype import (
+    DefaultEdgeSubtypePrompts,
+    EdgeSubtypeClassification,
+    EdgeSubtypePrompts,
+)
+from .classify_edge_subtype import (
+    Versions as EdgeSubtypeVersions,
+)
+from .classify_edge_subtype import (
+    versions as classify_edge_subtype_versions,
+)
+from .classify_entity_subtype import (
+    DefaultEntitySubtypePrompts,
+    EntitySubtypeClassification,
+    EntitySubtypePrompts,
+)
+from .classify_entity_subtype import (
+    Versions as EntitySubtypeVersions,
+)
+from .classify_entity_subtype import (
+    versions as classify_entity_subtype_versions,
+)
 from .dedupe_edges import (
     DedupeEdgesPrompts,
     DefaultDedupeEdgesPrompts,
@@ -148,6 +170,8 @@ from .summarize_sagas import (
 
 # Canonical group -> method names for structural validation and overrides.
 PROMPT_GROUPS: dict[str, tuple[str, ...]] = {
+    'classify_entity_subtype': ('classify',),
+    'classify_edge_subtype': ('classify',),
     'extract_nodes': (
         'extract_message',
         'extract_json',
@@ -179,6 +203,8 @@ PROMPT_GROUPS: dict[str, tuple[str, ...]] = {
 
 
 class PromptLibrary(Protocol):
+    classify_entity_subtype: EntitySubtypePrompts
+    classify_edge_subtype: EdgeSubtypePrompts
     extract_nodes: ExtractNodesPrompt
     dedupe_nodes: DedupeNodesPrompt
     extract_edges: ExtractEdgesPrompt
@@ -190,6 +216,8 @@ class PromptLibrary(Protocol):
 
 
 class PromptLibraryImpl(TypedDict):
+    classify_entity_subtype: EntitySubtypeVersions
+    classify_edge_subtype: EdgeSubtypeVersions
     extract_nodes: ExtractNodesVersions
     dedupe_nodes: DedupeNodesVersions
     extract_edges: ExtractEdgesVersions
@@ -224,6 +252,8 @@ class PromptLibraryWrapper:
 
 
 PROMPT_LIBRARY_IMPL: PromptLibraryImpl = {
+    'classify_entity_subtype': classify_entity_subtype_versions,
+    'classify_edge_subtype': classify_edge_subtype_versions,
     'extract_nodes': extract_nodes_versions,
     'dedupe_nodes': dedupe_nodes_versions,
     'extract_edges': extract_edges_versions,
@@ -243,6 +273,14 @@ CHAT_PROMPT_MIGRATION_NOTE = (
 def _builtin_specs() -> dict[str, PromptSpec]:
     """Fixed prompt_name → response_model registry. Schemas are not overridable."""
     return {
+        'classify_entity_subtype.classify': PromptSpec(
+            name='classify_entity_subtype.classify',
+            response_model=EntitySubtypeClassification,
+        ),
+        'classify_edge_subtype.classify': PromptSpec(
+            name='classify_edge_subtype.classify',
+            response_model=EdgeSubtypeClassification,
+        ),
         'extract_nodes.extract_message': PromptSpec(
             name='extract_nodes.extract_message',
             response_model=ExtractedEntities,
@@ -365,6 +403,14 @@ class ChatPromptLibrary(ABC):
     """Top-level prompt library ABC. Prefer subclassing; duck-typed libraries also work."""
 
     @property
+    def classify_entity_subtype(self) -> EntitySubtypePrompts:
+        return DefaultEntitySubtypePrompts()
+
+    @property
+    def classify_edge_subtype(self) -> EdgeSubtypePrompts:
+        return DefaultEdgeSubtypePrompts()
+
+    @property
     @abstractmethod
     def extract_nodes(self) -> ExtractNodesPrompts: ...
 
@@ -405,6 +451,8 @@ class DefaultChatPromptLibrary(ChatPromptLibrary):
     """Built-in Graphiti prompt library."""
 
     def __init__(self) -> None:
+        self._classify_entity_subtype = DefaultEntitySubtypePrompts()
+        self._classify_edge_subtype = DefaultEdgeSubtypePrompts()
         self._extract_nodes = DefaultExtractNodesPrompts()
         self._dedupe_nodes = DefaultDedupeNodesPrompts()
         self._extract_edges = DefaultExtractEdgesPrompts()
@@ -414,6 +462,14 @@ class DefaultChatPromptLibrary(ChatPromptLibrary):
         self._summarize_sagas = DefaultSummarizeSagasPrompts()
         self._eval = DefaultEvalPrompts()
         self._specs = BUILTIN_PROMPT_SPECS
+
+    @property
+    def classify_entity_subtype(self) -> EntitySubtypePrompts:
+        return self._classify_entity_subtype
+
+    @property
+    def classify_edge_subtype(self) -> EdgeSubtypePrompts:
+        return self._classify_edge_subtype
 
     @property
     def extract_nodes(self) -> ExtractNodesPrompts:
@@ -557,18 +613,29 @@ def create_prompt_library(overrides: PromptOverrides | None = None) -> ChatPromp
     return _ComposedPromptLibrary(DefaultChatPromptLibrary(), overrides)  # type: ignore[return-value]
 
 
-class _LibraryWithBuiltinSpecs:
-    """Attach fixed builtin specs to a duck-typed library that lacks them."""
+class _LibraryWithDefaults:
+    """Attach builtin subtype prompts and specs when a library omits them."""
 
     def __init__(self, library: Any) -> None:
         self._library = library
-        self._specs = BUILTIN_PROMPT_SPECS
+        library_specs = getattr(library, 'specs', BUILTIN_PROMPT_SPECS)
+        if isinstance(library_specs, Mapping):
+            self._specs = dict(BUILTIN_PROMPT_SPECS)
+            self._specs.update(library_specs)
+        else:
+            self._specs = library_specs
+        self._subtype_prompts = {
+            'classify_entity_subtype': DefaultEntitySubtypePrompts(),
+            'classify_edge_subtype': DefaultEdgeSubtypePrompts(),
+        }
 
     @property
     def specs(self) -> Mapping[str, PromptSpec]:
         return self._specs
 
     def __getattr__(self, name: str) -> Any:
+        if name in self._subtype_prompts and not hasattr(self._library, name):
+            return self._subtype_prompts[name]
         return getattr(self._library, name)
 
 
@@ -610,11 +677,23 @@ def validate_prompt_library(library: Any) -> None:
 
 
 def ensure_prompt_library_wrapped(library: ChatPromptLibrary) -> Any:
-    """Validate and return the library, attaching builtin specs when missing.
+    """Validate the library and attach compatibility defaults when needed.
 
     Unicode post-processing is handled by ``ChatPrompt.as_messages``; no VersionWrapper.
     """
-    validate_prompt_library(library)
-    if not hasattr(library, 'specs'):
-        return _LibraryWithBuiltinSpecs(library)
-    return library
+    missing_subtype_prompts = any(
+        not hasattr(library, group_name)
+        for group_name in ('classify_entity_subtype', 'classify_edge_subtype')
+    )
+    has_specs = hasattr(library, 'specs')
+    library_specs = getattr(library, 'specs', None)
+    missing_builtin_specs = not has_specs or (
+        isinstance(library_specs, Mapping)
+        and any(name not in library_specs for name in BUILTIN_PROMPT_SPECS)
+    )
+    if missing_subtype_prompts or missing_builtin_specs:
+        wrapped: Any = _LibraryWithDefaults(library)
+    else:
+        wrapped = library
+    validate_prompt_library(wrapped)
+    return wrapped

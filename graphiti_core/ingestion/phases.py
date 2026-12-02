@@ -91,6 +91,7 @@ from graphiti_core.utils.maintenance.edge_operations import (
     decide_edge_against_candidates,
     find_exact_duplicate_edge,
 )
+from graphiti_core.utils.maintenance.entity_type_hierarchy import classify_entity_subtypes
 from graphiti_core.utils.maintenance.node_operations import (
     _identity_type_for_node,
     extract_attributes_from_nodes,
@@ -644,11 +645,20 @@ async def analyze_episode(
                 excluded_entity_types,
                 custom_extraction_instructions,
             )
+            await classify_entity_subtypes(
+                clients,
+                extracted_nodes,
+                [episode],
+                node_episode_index_map,
+                entity_types,
+                custom_extraction_instructions,
+                excluded_entity_types=excluded_entity_types,
+            )
             identity_nodes = (
                 [
                     node
                     for node in extracted_nodes
-                    if _identity_type_for_node(node, identity_properties) is not None
+                    if _identity_type_for_node(node, identity_properties, entity_types) is not None
                 ]
                 if identity_properties
                 else []
@@ -811,6 +821,7 @@ async def analyze_bulk(
                 hydrate=False,
                 trace=trace,
                 identity_properties=identity_properties,
+                custom_extraction_instructions=custom_extraction_instructions,
             )
 
             nodes = _unique_by_uuid(nodes)

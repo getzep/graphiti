@@ -17,6 +17,7 @@ limitations under the License.
 import logging
 from collections.abc import Awaitable, Callable
 from time import time
+from types import new_class
 from typing import TYPE_CHECKING, Any
 
 from pydantic import BaseModel
@@ -55,6 +56,12 @@ from graphiti_core.utils.maintenance.dedup_helpers import (
     _promote_resolved_node,
     _resolve_with_identity_properties,
     _resolve_with_similarity,
+)
+from graphiti_core.utils.maintenance.entity_type_hierarchy import (
+    entity_type_depth,
+    most_specific_entity_type_name,
+    parent_entity_type,
+    top_level_entity_types,
 )
 from graphiti_core.utils.text_utils import (
     MAX_SUMMARY_CHARS,
@@ -185,14 +192,15 @@ def _build_entity_types_context(
         }
     ]
 
-    if entity_types is not None:
+    prompt_entity_types = top_level_entity_types(entity_types)
+    if prompt_entity_types is not None:
         entity_types_context += [
             {
                 'entity_type_id': i + 1,
                 'entity_type_name': type_name,
                 'entity_type_description': type_model.__doc__,
             }
-            for i, (type_name, type_model) in enumerate(entity_types.items())
+            for i, (type_name, type_model) in enumerate(prompt_entity_types.items())
         ]
 
     return entity_types_context
@@ -225,14 +233,21 @@ def _filter_entity_types_context(
 def _get_entity_type_description(
     labels: list[str], entity_types: dict[str, type[BaseModel]] | None
 ) -> str:
-    type_name = next(
-        (label for label in labels if entity_types is not None and label in entity_types),
-        None,
-    )
+    type_name = most_specific_entity_type_name(labels, entity_types)
     type_model = (
         entity_types.get(type_name) if entity_types is not None and type_name is not None else None
     )
     return (type_model.__doc__ if type_model is not None else None) or 'Default Entity Type'
+
+
+def _entity_type_labels_for_node(
+    node: EntityNode,
+    entity_types: dict[str, type[BaseModel]] | None,
+) -> list[str]:
+    type_name = most_specific_entity_type_name(node.labels, entity_types)
+    if type_name is not None and entity_type_depth(type_name, entity_types) > 0:
+        return [type_name]
+    return node.labels
 
 
 def _truncate_type_description(docstring: str) -> str:
@@ -463,6 +478,7 @@ async def _collect_candidate_nodes(
     existing_nodes_override: list[EntityNode] | None = None,
     identity_properties: dict[str, list[str]] | None = None,
     reuse_name_embeddings: bool = False,
+    entity_types: dict[str, type[BaseModel]] | None = None,
 ) -> list[list[EntityNode]]:
     """Search per extracted name and return ordered candidates for each extracted node.
 
@@ -473,6 +489,7 @@ async def _collect_candidate_nodes(
         clients,
         extracted_nodes,
         identity_properties,
+        entity_types,
     )
     exact_name_results = await _collect_exact_name_candidate_nodes(clients, extracted_nodes)
     search_results = await _semantic_candidate_search(
@@ -499,6 +516,7 @@ async def _collect_identity_property_candidate_nodes(
     clients: GraphitiClients,
     extracted_nodes: list[EntityNode],
     identity_properties: dict[str, list[str]] | None,
+    entity_types: dict[str, type[BaseModel]] | None = None,
 ) -> list[list[EntityNode]]:
     if not extracted_nodes:
         return []
@@ -506,8 +524,8 @@ async def _collect_identity_property_candidate_nodes(
         return [[] for _ in extracted_nodes]
 
     async def _lookup_node(node: EntityNode) -> list[EntityNode]:
-        identity_type = _identity_type_for_node(node, identity_properties)
-        identity_key = _identity_key_for_node(node, identity_properties)
+        identity_type = _identity_type_for_node(node, identity_properties, entity_types)
+        identity_key = _identity_key_for_node(node, identity_properties, entity_types)
         if identity_type is None or identity_key is None:
             return []
 
@@ -828,7 +846,7 @@ async def _resolve_with_llm(
             resolved_node = extracted_node
         elif duplicate_candidate_id in candidates_by_id:
             resolved_node = _promote_resolved_node(
-                extracted_node, candidates_by_id[duplicate_candidate_id]
+                extracted_node, candidates_by_id[duplicate_candidate_id], entity_types
             )
         else:
             logger.warning(
@@ -864,6 +882,7 @@ async def resolve_extracted_nodes(
         extracted_nodes,
         existing_nodes_override=existing_nodes_override,
         identity_properties=identity_properties,
+        entity_types=entity_types,
     )
 
     # The record is before the resolution, which promotes labels of candidates in memory.
@@ -915,7 +934,9 @@ async def resolve_nodes_with_candidates(
         local_state = DedupResolutionState(
             resolved_nodes=[None], uuid_map={}, unresolved_indices=[]
         )
-        _resolve_with_identity_properties([node], indexes, local_state, identity_properties)
+        _resolve_with_identity_properties(
+            [node], indexes, local_state, identity_properties, entity_types
+        )
         if local_state.resolved_nodes[0] is not None:
             _commit_resolution(
                 state,
@@ -926,7 +947,7 @@ async def resolve_nodes_with_candidates(
             )
             continue
 
-        _resolve_with_similarity([node], indexes, local_state)
+        _resolve_with_similarity([node], indexes, local_state, entity_types)
         if local_state.resolved_nodes[0] is not None:
             _commit_resolution(
                 state,
@@ -1008,8 +1029,41 @@ def _entity_type_for_node(
 ) -> type[BaseModel] | None:
     if entity_types is None:
         return None
-    type_name = next((label for label in node.labels if label in entity_types), None)
-    return entity_types.get(type_name) if type_name is not None else None
+    type_name = most_specific_entity_type_name(node.labels, entity_types)
+    if type_name is None:
+        return None
+
+    entity_type = entity_types[type_name]
+    parent_types: list[str] = []
+    visited = {type_name}
+    current = type_name
+    while current in entity_types:
+        parent = parent_entity_type(entity_types[current])
+        if not parent or parent not in entity_types or parent in visited:
+            break
+        visited.add(parent)
+        parent_types.append(parent)
+        current = parent
+
+    base_types: list[type[BaseModel]] = [entity_type]
+    for parent_type in parent_types:
+        parent_model = entity_types[parent_type]
+        if parent_model not in entity_type.__mro__ and parent_model not in base_types:
+            base_types.append(parent_model)
+
+    if len(base_types) == 1:
+        return entity_type
+    merged_config: dict[str, Any] = {}
+    for parent_type in reversed(parent_types):
+        merged_config.update(entity_types[parent_type].model_config)
+    merged_config.update(entity_type.model_config)
+    return new_class(
+        f'{type_name}WithAncestors',
+        tuple(base_types),
+        exec_body=lambda namespace: namespace.update(
+            {'model_config': merged_config, '__module__': entity_type.__module__}
+        ),
+    )
 
 
 async def extract_attributes_only_from_nodes(
@@ -1043,6 +1097,7 @@ async def extract_attributes_only_from_nodes(
                 entity_type,
                 clients=clients,
                 validate_shape=validate_shape,
+                entity_types=entity_types,
             )
             for node, entity_type in extraction_inputs
         ],
@@ -1097,7 +1152,8 @@ async def extract_attributes_from_nodes(
         should_summarize_node,
         edges_by_node,
         skip_fact_appending=skip_fact_appending,
-        entity_types=entity_types if include_type_descriptions else None,
+        entity_types=entity_types,
+        include_type_descriptions=include_type_descriptions,
         clients=clients,
         max_coroutines=getattr(clients, 'max_coroutines', None),
     )
@@ -1116,6 +1172,7 @@ async def _extract_entity_attributes(
     *,
     clients: GraphitiClients | None = None,
     validate_shape: bool = True,
+    entity_types: dict[str, type[BaseModel]] | None = None,
 ) -> dict[str, Any]:
     if entity_type is None or len(entity_type.model_fields) == 0:
         # No applicable type means nothing to extract, not "extracted nothing": return the
@@ -1127,7 +1184,7 @@ async def _extract_entity_attributes(
         # should not include summary
         node_data={
             'name': node.name,
-            'entity_types': node.labels,
+            'entity_types': _entity_type_labels_for_node(node, entity_types),
             'attributes': node.attributes,
         },
         episode=episode,
@@ -1176,6 +1233,7 @@ async def _extract_entity_summaries_batch(
     *,
     skip_fact_appending: bool = False,
     entity_types: dict[str, type[BaseModel]] | None = None,
+    include_type_descriptions: bool = True,
     clients: GraphitiClients | None = None,
     max_coroutines: int | None = None,
 ) -> None:
@@ -1242,6 +1300,7 @@ async def _extract_entity_summaries_batch(
                 previous_episodes,
                 use_episode_prompt=skip_fact_appending,
                 entity_types=entity_types,
+                include_type_descriptions=include_type_descriptions,
                 clients=clients,
             )
             for flight in node_flights
@@ -1258,15 +1317,30 @@ async def _process_summary_flight(
     *,
     use_episode_prompt: bool = False,
     entity_types: dict[str, type[BaseModel]] | None = None,
+    include_type_descriptions: bool = True,
     clients: GraphitiClients | None = None,
 ) -> None:
     """Process a single flight of nodes for batch summarization."""
     # Build entity type descriptions from docstrings, stripping GOOD/BAD
     # few-shot examples that are intended for extraction prompts only.
     entity_type_descriptions: dict[str, str] = {}
-    if entity_types is not None:
-        for type_name, type_model in entity_types.items():
-            if type_model.__doc__:
+    node_type_labels = {
+        node.uuid: _entity_type_labels_for_node(node, entity_types) for node in nodes
+    }
+    if include_type_descriptions and entity_types is not None:
+        has_subtype_nodes = any(
+            entity_type_depth(label, entity_types) > 0
+            for labels in node_type_labels.values()
+            for label in labels
+        )
+        type_names = (
+            dict.fromkeys(labels[-1] for labels in node_type_labels.values() if labels)
+            if has_subtype_nodes
+            else entity_types
+        )
+        for type_name in type_names:
+            type_model = entity_types.get(type_name)
+            if type_model is not None and type_model.__doc__:
                 entity_type_descriptions[type_name] = _truncate_type_description(type_model.__doc__)
 
     # Build context for batch summarization
@@ -1274,7 +1348,7 @@ async def _process_summary_flight(
         {
             'name': node.name,
             'summary': node.summary,
-            'entity_types': node.labels,
+            'entity_types': node_type_labels[node.uuid],
             'attributes': node.attributes,
         }
         for node in nodes

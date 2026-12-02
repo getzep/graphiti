@@ -151,6 +151,7 @@ async def main():
         llm_client=gliner2_client,
         embedder=gemini_embedder,
     )
+    group_id = 'gliner2-example'
 
     try:
         #################################################
@@ -257,8 +258,8 @@ async def main():
                 source=episode['type'],
                 source_description=episode['description'],
                 reference_time=datetime.now(timezone.utc),
+                group_id=group_id,
                 entity_types=entity_types,
-                group_id='default',
             )
 
             print(f'\n--- Episode: California Politics {i} ({episode["type"].value}) ---')
@@ -295,10 +296,10 @@ async def main():
 
         for query in queries:
             print(f"\nSearching for: '{query}'")
-            results = await graphiti.search(query, group_ids=['default'])
+            results = await graphiti.search(query, group_ids=[group_id])
 
             print('Results:')
-            for result in results:
+            for result in results.edges:
                 print(f'  Fact: {result.fact}')
                 if hasattr(result, 'valid_at') and result.valid_at:
                     print(f'  Valid from: {result.valid_at}')

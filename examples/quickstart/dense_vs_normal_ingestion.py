@@ -24,9 +24,14 @@ This example demonstrates how Graphiti handles different types of content:
 
 2. Dense Content (structured data with many entities):
    - High entity density (many entities per token)
-   - Processed as one episode
+   - Automatically chunked for reliable extraction
    - Examples: bulk data imports, cost reports, entity-dense JSON
 
+The chunking behavior is controlled by environment variables:
+- CHUNK_MIN_TOKENS: Minimum tokens before considering chunking (default: 1000)
+- CHUNK_DENSITY_THRESHOLD: Entity density threshold (default: 0.15)
+- CHUNK_TOKEN_SIZE: Target size per chunk (default: 3000)
+- CHUNK_OVERLAP_TOKENS: Overlap between chunks (default: 200)
 """
 
 import asyncio
@@ -224,6 +229,7 @@ Assistant: For CI/CD with ECS Fargate, I recommend AWS CodePipeline integrated w
 
 async def main():
     graphiti = Graphiti(graph_driver=Neo4jDriver(neo4j_uri, neo4j_user, neo4j_password))
+    group_id = 'dense-vs-normal'
 
     try:
         #################################################
@@ -247,7 +253,7 @@ async def main():
             source=EpisodeType.text,
             source_description='Meeting transcript',
             reference_time=datetime.now(timezone.utc),
-            group_id='default',
+            group_id=group_id,
         )
         print('Successfully added normal episode\n')
 
@@ -274,7 +280,7 @@ async def main():
             source=EpisodeType.json,
             source_description='AWS cost breakdown by service',
             reference_time=datetime.now(timezone.utc),
-            group_id='default',
+            group_id=group_id,
         )
         print('Successfully added dense episode\n')
 
@@ -299,7 +305,7 @@ async def main():
             source=EpisodeType.message,
             source_description='Support conversation',
             reference_time=datetime.now(timezone.utc),
-            group_id='default',
+            group_id=group_id,
         )
         print('Successfully added message episode\n')
 
@@ -313,23 +319,23 @@ async def main():
 
         # Search for entities from normal content
         print("\nSearching for: 'Q4 planning meeting participants'")
-        results = await graphiti.search('Q4 planning meeting participants', group_ids=['default'])
-        print(f'Found {len(results)} results')
-        for r in results[:3]:
+        results = await graphiti.search('Q4 planning meeting participants', group_ids=[group_id])
+        print(f'Found {len(results.edges)} results')
+        for r in results.edges[:3]:
             print(f'  - {r.fact}')
 
         # Search for entities from dense content
         print("\nSearching for: 'AWS S3 costs'")
-        results = await graphiti.search('AWS S3 costs', group_ids=['default'])
-        print(f'Found {len(results)} results')
-        for r in results[:3]:
+        results = await graphiti.search('AWS S3 costs', group_ids=[group_id])
+        print(f'Found {len(results.edges)} results')
+        for r in results.edges[:3]:
             print(f'  - {r.fact}')
 
         # Search for entities from message content
         print("\nSearching for: 'ECS Fargate recommendations'")
-        results = await graphiti.search('ECS Fargate recommendations', group_ids=['default'])
-        print(f'Found {len(results)} results')
-        for r in results[:3]:
+        results = await graphiti.search('ECS Fargate recommendations', group_ids=[group_id])
+        print(f'Found {len(results.edges)} results')
+        for r in results.edges[:3]:
             print(f'  - {r.fact}')
 
     finally:
