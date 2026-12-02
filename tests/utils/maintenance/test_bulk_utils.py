@@ -1,6 +1,7 @@
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
+from pydantic import create_model
 
 from graphiti_core.edges import EntityEdge
 from graphiti_core.graphiti_types import GraphitiClients
@@ -8,7 +9,7 @@ from graphiti_core.nodes import EntityNode, EpisodeType, EpisodicNode
 from graphiti_core.utils import bulk_utils
 from graphiti_core.utils.bulk_utils import extract_nodes_and_edges_bulk
 from graphiti_core.utils.datetime_utils import utc_now
-from graphiti_core.utils.maintenance import combined_extraction
+from graphiti_core.utils.maintenance import combined_extraction, entity_type_hierarchy
 
 
 def _make_episode(uuid_suffix: str, group_id: str = 'group') -> EpisodicNode:
@@ -120,6 +121,173 @@ async def test_dedupe_nodes_bulk_merges_identity_matches_before_name_comparison(
     assert uuid_map[extracted_two.uuid] == extracted_one.uuid
     assert extracted_one.attributes['email'] == 'shared@example.com'
     assert extracted_one.attributes['title'] == 'engineer'
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('match_by_identity', [False, True])
+async def test_dedupe_nodes_bulk_promotes_labels_for_name_and_identity_matches(
+    monkeypatch,
+    match_by_identity,
+):
+    clients = _make_clients()
+    person_type = create_model('Person')
+    employee_type = create_model('Employee')
+    setattr(employee_type, entity_type_hierarchy.PARENT_ENTITY_TYPE_ATTR, 'Person')
+    entity_types = {'Person': person_type, 'Employee': employee_type}
+    identity = {'email': 'mira@example.com'} if match_by_identity else {}
+    canonical = EntityNode(
+        name='Mira Silva',
+        group_id='group',
+        labels=['Entity', 'Person'],
+        attributes=identity,
+    )
+    extracted = EntityNode(
+        name='Mira Silva' if not match_by_identity else 'Mira S.',
+        group_id='group',
+        labels=['Entity', 'Person', 'Employee'],
+        attributes=identity,
+    )
+    episode_one = _make_episode('promote-1')
+    episode_two = _make_episode('promote-2')
+
+    async def fake_resolve(
+        clients_arg,
+        nodes_arg,
+        episode_arg,
+        previous_episodes_arg,
+        entity_types_arg,
+        **kwargs,
+    ):
+        return nodes_arg, {node.uuid: node.uuid for node in nodes_arg}, []
+
+    monkeypatch.setattr(bulk_utils, 'resolve_extracted_nodes', fake_resolve)
+
+    nodes_by_episode, uuid_map = await bulk_utils.dedupe_nodes_bulk(
+        clients,
+        [[canonical], [extracted]],
+        [(episode_one, []), (episode_two, [])],
+        entity_types=entity_types,
+        identity_properties={'Person': ['email']} if match_by_identity else None,
+    )
+
+    assert nodes_by_episode[episode_one.uuid] == [canonical]
+    assert nodes_by_episode[episode_two.uuid] == [canonical]
+    assert uuid_map[extracted.uuid] == canonical.uuid
+    assert canonical.labels == ['Entity', 'Person', 'Employee']
+
+
+@pytest.mark.asyncio
+async def test_dedupe_nodes_bulk_matches_parent_identity_after_subtype_promotion(monkeypatch):
+    clients = _make_clients()
+    person_type = create_model('Person')
+    employee_type = create_model('Employee')
+    setattr(employee_type, entity_type_hierarchy.PARENT_ENTITY_TYPE_ATTR, 'Person')
+    entity_types = {'Person': person_type, 'Employee': employee_type}
+    identity_properties = {'Person': ['email'], 'Employee': ['employee_id']}
+    canonical = EntityNode(
+        name='Alice Smith',
+        group_id='group',
+        labels=['Entity', 'Person'],
+        attributes={'email': 'alice@example.com'},
+    )
+    promoted_employee = EntityNode(
+        name='Alice Smith',
+        group_id='group',
+        labels=['Entity', 'Person', 'Employee'],
+        attributes={'email': 'alice@example.com', 'employee_id': 'employee-1'},
+    )
+    parent_mention = EntityNode(
+        name='Unrelated alternate name',
+        group_id='group',
+        labels=['Entity', 'Person'],
+        attributes={'email': 'alice@example.com'},
+    )
+    episodes = [_make_episode(str(index)) for index in range(3)]
+
+    async def fake_resolve(
+        clients_arg,
+        nodes_arg,
+        episode_arg,
+        previous_episodes_arg,
+        entity_types_arg,
+        **kwargs,
+    ):
+        return nodes_arg, {node.uuid: node.uuid for node in nodes_arg}, []
+
+    monkeypatch.setattr(bulk_utils, 'resolve_extracted_nodes', fake_resolve)
+
+    nodes_by_episode, uuid_map = await bulk_utils.dedupe_nodes_bulk(
+        clients,
+        [[canonical], [promoted_employee], [parent_mention]],
+        [(episode, []) for episode in episodes],
+        entity_types=entity_types,
+        identity_properties=identity_properties,
+    )
+
+    assert nodes_by_episode[episodes[0].uuid] == [canonical]
+    assert nodes_by_episode[episodes[1].uuid] == [canonical]
+    assert nodes_by_episode[episodes[2].uuid] == [canonical]
+    assert uuid_map[promoted_employee.uuid] == canonical.uuid
+    assert uuid_map[parent_mention.uuid] == canonical.uuid
+    assert canonical.labels == ['Entity', 'Person', 'Employee']
+
+
+@pytest.mark.asyncio
+async def test_dedupe_nodes_bulk_removes_stale_identity_keys(monkeypatch):
+    clients = _make_clients()
+    episodes = [_make_episode(str(index)) for index in range(3)]
+    canonical = EntityNode(
+        name='Alice Smith',
+        group_id='group',
+        labels=['Entity', 'Person'],
+        attributes={'email': 'old@example.com'},
+    )
+    updated_mention = EntityNode(
+        name='Alice Smith, engineer',
+        group_id='group',
+        labels=['Entity', 'Person'],
+        attributes={'email': 'new@example.com'},
+    )
+    old_identity_mention = EntityNode(
+        name='Unrelated person',
+        group_id='group',
+        labels=['Entity', 'Person'],
+        attributes={'email': 'old@example.com'},
+    )
+
+    async def fake_resolve(
+        clients_arg,
+        nodes_arg,
+        episode_arg,
+        previous_episodes_arg,
+        entity_types_arg,
+        **kwargs,
+    ):
+        return nodes_arg, {node.uuid: node.uuid for node in nodes_arg}, []
+
+    def fake_resolve_with_similarity(nodes_arg, indexes, state, entity_types_arg=None):
+        node = nodes_arg[0]
+        if node is updated_mention:
+            canonical.attributes['email'] = node.attributes['email']
+            state.resolved_nodes[0] = canonical
+            state.uuid_map[node.uuid] = canonical.uuid
+            state.duplicate_pairs.append((node, canonical))
+
+    monkeypatch.setattr(bulk_utils, 'resolve_extracted_nodes', fake_resolve)
+    monkeypatch.setattr(bulk_utils, '_resolve_with_similarity', fake_resolve_with_similarity)
+
+    nodes_by_episode, uuid_map = await bulk_utils.dedupe_nodes_bulk(
+        clients,
+        [[canonical], [updated_mention], [old_identity_mention]],
+        [(episode, []) for episode in episodes],
+        identity_properties={'Person': ['email']},
+    )
+
+    assert canonical.attributes['email'] == 'new@example.com'
+    assert nodes_by_episode[episodes[0].uuid] == [canonical]
+    assert nodes_by_episode[episodes[1].uuid] == [canonical]
+    assert nodes_by_episode[episodes[2].uuid] == [old_identity_mention]
+    assert uuid_map[old_identity_mention.uuid] == old_identity_mention.uuid
 
 
 @pytest.mark.asyncio

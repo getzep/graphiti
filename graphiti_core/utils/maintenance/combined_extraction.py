@@ -31,6 +31,7 @@ from graphiti_core.prompts.extract_nodes_and_edges import CombinedExtraction, Co
 from graphiti_core.utils.datetime_utils import utc_now
 from graphiti_core.utils.maintenance.dangling_endpoints import materialize_dangling_endpoint_node
 from graphiti_core.utils.maintenance.dedup_helpers import _normalize_string_exact
+from graphiti_core.utils.maintenance.edge_type_hierarchy import top_level_edge_types
 from graphiti_core.utils.maintenance.node_operations import (
     _build_entity_types_context,
     _collapse_exact_duplicate_extracted_nodes,
@@ -119,10 +120,14 @@ async def extract_nodes_and_edges(
 
     # Build edge types context (same format as separate extraction path)
     edge_types_context: list[dict] = []
-    if edge_types and edge_type_map:
+    prompt_edge_types = top_level_edge_types(edge_types)
+    if prompt_edge_types and edge_type_map:
+        prompt_edge_type_names = set(prompt_edge_types)
         edge_type_signatures_map: dict[str, list] = {}
         for signature, type_names in edge_type_map.items():
             for type_name in type_names:
+                if type_name not in prompt_edge_type_names:
+                    continue
                 if type_name not in edge_type_signatures_map:
                     edge_type_signatures_map[type_name] = []
                 edge_type_signatures_map[type_name].append(signature)
@@ -135,14 +140,14 @@ async def extract_nodes_and_edges(
                 ),
                 'fact_type_description': type_model.__doc__,
             }
-            for type_name, type_model in edge_types.items()
+            for type_name, type_model in prompt_edge_types.items()
         ]
 
     if strict_edge_types and not edge_types_context:
         logger.debug('No edge types available for strict combined extraction')
         return [], [], {}
 
-    allowed_edge_type_names = set(edge_types or {}) if strict_edge_types else None
+    allowed_edge_type_names = set(prompt_edge_types or {}) if strict_edge_types else None
 
     # Build context for the combined prompt
     context = {
