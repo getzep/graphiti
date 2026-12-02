@@ -93,6 +93,24 @@ async def test_entity_node_update_round_trip(graph_driver):
 
 
 @pytest.mark.integration
+async def test_entity_node_update_preserves_embedding_when_name_is_unchanged(graph_driver):
+    if graph_driver.provider not in SUPPORTED_PROVIDERS:
+        pytest.skip('This test requires Neo4j or FalkorDB')
+    graphiti = make_graphiti(for_group_database(graph_driver))
+    node = EntityNode(name='same', group_id=group_id, labels=['Person'])
+    await graphiti.nodes.entity.save(node)
+
+    updated = await graphiti.nodes.entity.update(
+        node.uuid,
+        group_id=group_id,
+        summary='updated summary',
+    )
+    await graphiti.nodes.entity.load_name_embedding(updated, group_id)
+
+    assert updated.name_embedding == pytest.approx([0.1] * 384)
+
+
+@pytest.mark.integration
 async def test_entity_edge_update_round_trip(graph_driver):
     if graph_driver.provider not in SUPPORTED_PROVIDERS:
         pytest.skip('This test requires Neo4j or FalkorDB')
@@ -124,6 +142,34 @@ async def test_entity_edge_update_round_trip(graph_driver):
     assert stored.attributes['new'] is True
     assert 'old' not in stored.attributes
     assert stored.fact_embedding == pytest.approx([0.1] * 384)
+
+
+@pytest.mark.integration
+async def test_entity_edge_update_preserves_embedding_when_fact_is_unchanged(graph_driver):
+    if graph_driver.provider not in SUPPORTED_PROVIDERS:
+        pytest.skip('This test requires Neo4j or FalkorDB')
+    graphiti = make_graphiti(for_group_database(graph_driver))
+    source = EntityNode(name='source', group_id=group_id, labels=['Person'])
+    target = EntityNode(name='target', group_id=group_id, labels=['Person'])
+    await save_entity_nodes(graphiti, [source, target])
+    edge = EntityEdge(
+        source_node_uuid=source.uuid,
+        target_node_uuid=target.uuid,
+        name='RELATES_TO',
+        fact='same',
+        group_id=group_id,
+        created_at=NOW,
+    )
+    await graphiti.edges.entity.save(edge)
+
+    updated = await graphiti.edges.entity.update(
+        edge.uuid,
+        group_id=group_id,
+        attributes={'updated': True},
+    )
+    await graphiti.edges.entity.load_embeddings(updated, group_id)
+
+    assert updated.fact_embedding == pytest.approx([0.1] * 384)
 
 
 @pytest.mark.integration
