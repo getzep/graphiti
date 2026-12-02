@@ -48,6 +48,7 @@ from graphiti_core.utils.maintenance.dedup_helpers import (
     DedupResolutionState,
     _build_candidate_indexes,
     _normalize_string_exact,
+    _promote_resolved_node,
     _resolve_with_similarity,
 )
 from graphiti_core.utils.maintenance.edge_operations import extract_edges, resolve_extracted_edge
@@ -586,6 +587,9 @@ async def dedupe_nodes_bulk(
                     if identity_match is not None:
                         for key, value in node.attributes.items():
                             identity_match.attributes.setdefault(key, value)
+                        _promote_resolved_node(
+                            node, identity_match, entity_types, merge_attributes=False
+                        )
                         if identity_match.uuid != node.uuid:
                             duplicate_pairs.append((node.uuid, identity_match.uuid))
                         continue
@@ -600,6 +604,7 @@ async def dedupe_nodes_bulk(
                 None,
             )
             if exact_match is not None:
+                _promote_resolved_node(node, exact_match, entity_types, merge_attributes=False)
                 if exact_match.uuid != node.uuid:
                     duplicate_pairs.append((node.uuid, exact_match.uuid))
                 continue

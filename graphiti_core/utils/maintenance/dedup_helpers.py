@@ -176,9 +176,12 @@ def _promote_resolved_node(
     extracted_node: EntityNode,
     resolved_node: EntityNode,
     entity_types: dict[str, type[BaseModel]] | None = None,
+    *,
+    merge_attributes: bool = True,
 ) -> EntityNode:
     """Merge useful extracted data into the canonical node and promote its type if needed."""
-    _merge_non_empty_attributes(resolved_node, extracted_node)
+    if merge_attributes:
+        _merge_non_empty_attributes(resolved_node, extracted_node)
 
     resolved_specific_labels = [label for label in resolved_node.labels if label != 'Entity']
     extracted_specific_labels = [label for label in extracted_node.labels if label != 'Entity']
