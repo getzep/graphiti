@@ -40,6 +40,9 @@ def _make_clients():
     driver = MagicMock()
     driver.graph_operations_interface = None
     driver.execute_query = AsyncMock(return_value=([], None, None))
+    driver.entity_node_ops = MagicMock()
+    driver.entity_node_ops.get_by_attribute_values = AsyncMock(return_value=[])
+    driver.entity_node_ops.get_by_names = AsyncMock(return_value=[])
     embedder = MagicMock()
     cross_encoder = MagicMock()
     llm_client = MagicMock()
@@ -180,16 +183,13 @@ def test_identity_type_for_node_uses_matching_label_when_other_labels_do_not_mat
 async def test_resolve_nodes_identity_properties_match_before_llm(monkeypatch):
     clients, llm_generate = _make_clients()
 
-    clients.driver.graph_operations_interface = MagicMock()
     candidate = EntityNode(
         name='ACME',
         group_id='group',
         labels=['Entity', 'Company'],
         attributes={'domain': 'acme.example', 'size': 'enterprise'},
     )
-    clients.driver.graph_operations_interface.node_get_by_attribute_values = AsyncMock(
-        return_value=[candidate]
-    )
+    clients.driver.entity_node_ops.get_by_attribute_values = AsyncMock(return_value=[candidate])
     extracted = EntityNode(
         name='ACME Incorporated',
         group_id='group',
@@ -373,10 +373,7 @@ async def test_collect_exact_name_candidate_nodes_scopes_by_group(monkeypatch):
     ]
 
     get_by_names_mock = AsyncMock(return_value=[group_a_candidate, group_b_candidate])
-    monkeypatch.setattr(
-        'graphiti_core.utils.maintenance.node_operations.EntityNode.get_by_names',
-        get_by_names_mock,
-    )
+    monkeypatch.setattr(clients.driver.entity_node_ops, 'get_by_names', get_by_names_mock)
 
     result = await _collect_exact_name_candidate_nodes(clients, extracted_nodes)
 

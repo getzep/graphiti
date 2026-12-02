@@ -307,7 +307,6 @@ class OccurredAtEdge(BaseModel):
 @pytest.mark.asyncio
 async def test_resolve_extracted_edges_keeps_unknown_names(monkeypatch):
     monkeypatch.setattr(edge_ops, 'create_entity_edge_embeddings', AsyncMock(return_value=None))
-    monkeypatch.setattr(EntityEdge, 'get_between_nodes', AsyncMock(return_value=[]))
 
     async def immediate_gather(*aws, max_coroutines=None):
         return [await aw for aw in aws]
@@ -530,7 +529,6 @@ def test_enforce_edge_type_signatures_treats_unknown_endpoint_as_generic_entity(
 async def test_resolve_extracted_edges_applies_signature_before_dedupe(monkeypatch):
     embed = AsyncMock(return_value=None)
     monkeypatch.setattr(edge_ops, 'create_entity_edge_embeddings', embed)
-    monkeypatch.setattr(EntityEdge, 'get_between_nodes', AsyncMock(return_value=[]))
 
     async def immediate_gather(*aws, max_coroutines=None):
         return [await aw for aw in aws]
@@ -706,7 +704,6 @@ async def test_resolve_extracted_edge_uses_integer_indices_for_duplicates(mock_l
 async def test_resolve_extracted_edges_fast_path_deduplication(monkeypatch):
     """Test that resolve_extracted_edges deduplicates exact matches before parallel processing."""
     monkeypatch.setattr(edge_ops, 'create_entity_edge_embeddings', AsyncMock(return_value=None))
-    monkeypatch.setattr(EntityEdge, 'get_between_nodes', AsyncMock(return_value=[]))
 
     # Track how many times resolve_extracted_edge is called
     resolve_call_count = 0
@@ -831,7 +828,6 @@ async def test_resolve_extracted_edges_fast_path_deduplicates_reverse_direction_
     monkeypatch, reverse_fact, reverse_name, expected_edge_uuids
 ):
     monkeypatch.setattr(edge_ops, 'create_entity_edge_embeddings', AsyncMock(return_value=None))
-    monkeypatch.setattr(EntityEdge, 'get_between_nodes', AsyncMock(return_value=[]))
 
     resolve_call_count = 0
 

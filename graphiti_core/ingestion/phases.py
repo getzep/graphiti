@@ -25,6 +25,16 @@ from uuid import NAMESPACE_URL, uuid4, uuid5
 
 from pydantic import BaseModel, Field
 
+from graphiti_core.driver.operation_utils import (
+    require_entity_edge_ops,
+    require_has_episode_edge_ops,
+    require_next_episode_edge_ops,
+    require_saga_node_ops,
+)
+from graphiti_core.driver.operations.episode_node_ops import (
+    get_episode_by_uuid,
+    get_episodes_by_uuids,
+)
 from graphiti_core.edges import EntityEdge, EpisodicEdge, HasEpisodeEdge, NextEpisodeEdge
 from graphiti_core.errors import (
     NodeNotFoundError,
@@ -342,7 +352,7 @@ async def _written_episodes(
     """
     if not episode_uuids:
         return {}
-    episodes = await EpisodicNode.get_by_uuids(driver, episode_uuids, group_id=group_id)
+    episodes = await get_episodes_by_uuids(driver, episode_uuids, group_id=group_id)
     return {episode.uuid: episode for episode in episodes}
 
 
@@ -360,7 +370,7 @@ async def admit_episode(
     config: ConcurrentIngestionConfig,
     *,
     unit_id: str,
-    group_id: str | None,
+    group_id: str,
     name: str,
     episode_body: str,
     source_description: str,
@@ -401,15 +411,12 @@ async def admit_episode(
                         driver=driver,
                     )
                     if previous_episode_uuids is None
-                    else await EpisodicNode.get_by_uuids(
-                        driver,
-                        previous_episode_uuids,
-                        group_id=group_id,
-                        require_all=True,
+                    else await get_episodes_by_uuids(
+                        driver, previous_episode_uuids, group_id=group_id, require_all=True
                     )
                 )
                 if uuid is not None:
-                    episode = await EpisodicNode.get_by_uuid(driver, uuid, group_id=group_id)
+                    episode = await get_episode_by_uuid(driver, uuid, group_id=group_id)
                 else:
                     episode_uuid = _episode_uuid(group_id, unit_id)
                     written = await _written_episodes(driver, [episode_uuid], group_id)
@@ -472,7 +479,7 @@ async def admit_bulk(
     config: ConcurrentIngestionConfig,
     *,
     unit_id: str,
-    group_id: str | None,
+    group_id: str,
     bulk_episodes: list[RawEpisode],
     wait: WaitFn | None = None,
 ) -> AdmittedUnit:
@@ -510,9 +517,7 @@ async def admit_bulk(
                 for index, raw_episode in enumerate(bulk_episodes):
                     if raw_episode.uuid is not None:
                         episodes.append(
-                            await EpisodicNode.get_by_uuid(
-                                driver, raw_episode.uuid, group_id=group_id
-                            )
+                            await get_episode_by_uuid(driver, raw_episode.uuid, group_id=group_id)
                         )
                         continue
                     episode_uuid = _episode_uuid(group_id, unit_id, index)
@@ -1110,8 +1115,9 @@ async def _repair_edges(
         - set(current)
         - own_uuids
     )
-    for edge in await reader.edges_by_uuids(sorted(missing)):
-        current[edge.uuid] = edge
+    if missing:
+        for edge in await reader.edges_by_uuids(sorted(missing), edges[0].group_id):
+            current[edge.uuid] = edge
 
     collided: list[tuple[EntityEdge, list[EntityEdge], list[EntityEdge]]] = []
     for index, edge in enumerate(edges):
@@ -1259,9 +1265,14 @@ async def _episodes_with_stored_links(
     change set. A commit thus removes no link that an earlier commit wrote, and a
     second apply writes the same list.
     """
+    if not episodes:
+        return []
+
     stored = {
         episode.uuid: episode
-        for episode in await reader.episodes_by_uuids([episode.uuid for episode in episodes])
+        for episode in await reader.episodes_by_uuids(
+            [episode.uuid for episode in episodes], episodes[0].group_id
+        )
     }
     written: list[EpisodicNode] = []
     for episode in episodes:
@@ -1294,13 +1305,16 @@ async def _write_saga_links(
     try:
         # The saga is in the graph. The apply changes only the episode fields of the
         # stored node, so the summary and its dates stay.
-        saga_node = await SagaNode.get_by_uuid(driver, change_set.saga_node.uuid)
+        saga_ops = require_saga_node_ops(driver)
+        saga_node = await saga_ops.get_by_uuid(
+            driver, change_set.saga_node.uuid, change_set.group_id
+        )
     except NodeNotFoundError:
         saga_node = change_set.saga_node.model_copy()
         if change_set.create_saga:
             # The saga is new. Its node is the first saga write. A second apply reads
             # the node that the first apply wrote.
-            await asyncio.wait_for(saga_node.save(driver), await write_budget())
+            await asyncio.wait_for(saga_ops.save(driver, saga_node), await write_budget())
     else:
         if saga_node.group_id != change_set.group_id:
             raise NodeNotFoundError(change_set.saga_node.uuid)
@@ -1313,7 +1327,10 @@ async def _write_saga_links(
                 group_id=change_set.group_id,
                 created_at=link.created_at,
             )
-            await asyncio.wait_for(next_episode_edge.save(driver), await write_budget())
+            await asyncio.wait_for(
+                require_next_episode_edge_ops(driver).save(driver, next_episode_edge),
+                await write_budget(),
+            )
         has_episode_edge = HasEpisodeEdge(
             uuid=link.has_episode_edge_uuid,
             source_node_uuid=link.saga_uuid,
@@ -1321,13 +1338,18 @@ async def _write_saga_links(
             group_id=change_set.group_id,
             created_at=link.created_at,
         )
-        await asyncio.wait_for(has_episode_edge.save(driver), await write_budget())
+        await asyncio.wait_for(
+            require_has_episode_edge_ops(driver).save(driver, has_episode_edge),
+            await write_budget(),
+        )
 
     # Track the first and the last episode on the saga node, as serial ingestion does.
     if saga_node.first_episode_uuid is None:
         saga_node.first_episode_uuid = links[0].episode_uuid
     saga_node.last_episode_uuid = links[-1].episode_uuid
-    await asyncio.wait_for(saga_node.save(driver), await write_budget())
+    await asyncio.wait_for(
+        require_saga_node_ops(driver).save(driver, saga_node), await write_budget()
+    )
 
 
 async def apply_change_set(
@@ -1368,7 +1390,9 @@ async def apply_change_set(
 
     operations = change_set.edge_operations()
     edge_uuids = list(dict.fromkeys(operation.edge_uuid for operation in operations))
-    current = {edge.uuid: edge for edge in await reader.edges_by_uuids(edge_uuids)}
+    current = {
+        edge.uuid: edge for edge in await reader.edges_by_uuids(edge_uuids, change_set.group_id)
+    }
     result = ApplyResult()
     changed: dict[str, EntityEdge] = {}
     for operation in operations:
@@ -1382,7 +1406,7 @@ async def apply_change_set(
             changed[edge.uuid] = edge
     for edge in changed.values():
         if edge.fact_embedding is None:
-            await edge.load_fact_embedding(driver)
+            await require_entity_edge_ops(driver).load_embeddings(driver, edge, edge.group_id)
     result.changed_edges = list(changed.values())
 
     await add_nodes_and_edges_bulk(
@@ -1547,7 +1571,9 @@ async def _build_saga_links(
         if saga.group_id != unit.group_id:
             raise ValueError(f'saga {saga.uuid} does not belong to group {unit.group_id}')
         try:
-            stored_saga = await SagaNode.get_by_uuid(driver, saga.uuid)
+            stored_saga = await require_saga_node_ops(driver).get_by_uuid(
+                driver, saga.uuid, unit.group_id
+            )
         except NodeNotFoundError:
             pass
         else:

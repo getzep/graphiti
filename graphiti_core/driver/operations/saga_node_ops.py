@@ -60,6 +60,7 @@ class SagaNodeOperations(ABC):
         self,
         executor: QueryExecutor,
         uuids: list[str],
+        group_id: str,
         tx: Transaction | None = None,
         batch_size: int = 100,
     ) -> None: ...
@@ -69,6 +70,7 @@ class SagaNodeOperations(ABC):
         self,
         executor: QueryExecutor,
         uuid: str,
+        group_id: str,
     ) -> SagaNode: ...
 
     @abstractmethod
@@ -76,6 +78,7 @@ class SagaNodeOperations(ABC):
         self,
         executor: QueryExecutor,
         uuids: list[str],
+        group_id: str,
     ) -> list[SagaNode]: ...
 
     @abstractmethod

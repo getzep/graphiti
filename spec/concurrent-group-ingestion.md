@@ -1020,8 +1020,9 @@ results = await asyncio.gather(
 )
 ```
 
-The signatures and the result types of `add_episode` and `add_episode_bulk` do
-not change. `AddEpisodeResults.nodes` has the nodes after enrichment.
+The result types do not change. `add_episode` requires `group_id` as a
+keyword-only parameter. `add_episode_bulk` requires `group_id` as its second
+parameter. `AddEpisodeResults.nodes` has the nodes after enrichment.
 `AddEpisodeResults.edges` has the created edges and the stored edges that the
 commit changed.
 
@@ -1233,7 +1234,7 @@ One addition is new code and is used only on the new path:
 and one `asyncio.Condition` for each `group_id`.
 
 ```text
-async def add_episode(...):
+async def add_episode(..., *, group_id: str):
     validate the arguments; reject update_communities=True
     async with window_slot[group_id]:          # first await of the call
         async with admit_lock[group_id]:       # FIFO: call order = seq order

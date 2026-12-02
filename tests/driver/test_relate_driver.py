@@ -63,7 +63,6 @@ from graphiti_core.nodes import (  # noqa: E402
     EntityNode,
     EpisodeType,
     EpisodicNode,
-    Node,
     SagaNode,
 )
 from graphiti_core.search.search_filters import SearchFilters  # noqa: E402
@@ -278,16 +277,16 @@ async def test_node_crud_and_attribute_lookup(driver: RelateDriver):
         summary='Alice summary',
         attributes={'role': 'engineer', 'level': 3},
     )
-    await entity.save(driver)
+    await driver.entity_node_ops.save(driver, entity)
 
-    fetched = await EntityNode.get_by_uuid(driver, 'ent-1')
+    fetched = await driver.entity_node_ops.get_by_uuid(driver, 'ent-1')
     assert fetched.name == 'Alice'
     assert set(fetched.labels) == {'Entity', 'Person'}
     assert fetched.attributes == {'role': 'engineer', 'level': 3}
-    await fetched.load_name_embedding(driver)
+    await driver.entity_node_ops.load_embeddings(driver, fetched)
     assert fetched.name_embedding == [1.0, 0.0, 0.0]
 
-    by_attr = await EntityNode.get_by_attribute_values(
+    by_attr = await driver.entity_node_ops.get_by_attribute_values(
         driver, 'grp-1', {'role': 'engineer'}, labels=['Person']
     )
     assert [n.uuid for n in by_attr] == ['ent-1']
@@ -337,12 +336,15 @@ async def test_node_crud_and_attribute_lookup(driver: RelateDriver):
     assert got_saga.summary == 'Saga summary'
     assert got_saga.first_episode_uuid == 'ep-1'
 
-    # Model-level delete_by_uuids and delete_by_group_id must not fail in explicit txn mode.
-    await Node.delete_by_uuids(driver, ['comm-1'])
+    await driver.entity_node_ops.delete_by_uuids(driver, ['comm-1'])
+    await driver.episode_node_ops.delete_by_uuids(driver, ['comm-1'])
+    await driver.community_node_ops.delete_by_uuids(driver, ['comm-1'])
     with pytest.raises(NodeNotFoundError):
         await driver.community_node_ops.get_by_uuid(driver, 'comm-1')
 
-    await Node.delete_by_group_id(driver, 'grp-1')
+    await driver.entity_node_ops.delete_by_group_id(driver, 'grp-1')
+    await driver.episode_node_ops.delete_by_group_id(driver, 'grp-1')
+    await driver.community_node_ops.delete_by_group_id(driver, 'grp-1')
     with pytest.raises(NodeNotFoundError):
         await driver.entity_node_ops.get_by_uuid(driver, 'ent-1')
 

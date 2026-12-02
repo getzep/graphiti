@@ -24,6 +24,7 @@ from pydantic import BaseModel
 from typing_extensions import LiteralString
 
 from graphiti_core.driver.driver import GraphDriver, GraphProvider
+from graphiti_core.driver.operation_utils import require_entity_node_ops
 from graphiti_core.edges import (
     CommunityEdge,
     EntityEdge,
@@ -529,7 +530,7 @@ async def resolve_extracted_edges(
     if referenced_node_uuids:
         # Limit the lookup to the edge group.
         edge_group_id = extracted_edges[0].group_id
-        missing_nodes = await EntityNode.get_by_uuids(
+        missing_nodes = await require_entity_node_ops(driver).get_by_uuids(
             driver, list(referenced_node_uuids), group_id=edge_group_id
         )
         for node in missing_nodes:
