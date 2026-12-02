@@ -97,7 +97,7 @@ docker-compose up
 ### Environment Variables
 
 - `OPENAI_API_KEY` - Required for LLM inference and embeddings
-- Provider-specific keys: `ANTHROPIC_API_KEY`, `GOOGLE_API_KEY`, `VOYAGE_API_KEY`
+- Provider-specific keys: `ANTHROPIC_API_KEY`, `GOOGLE_API_KEY`, `GROQ_API_KEY`, `VOYAGE_API_KEY`
 
 ### Database Setup
 
