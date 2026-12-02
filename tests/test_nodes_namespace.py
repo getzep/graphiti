@@ -57,6 +57,7 @@ async def test_entity_namespace_get_by_attribute_values_uses_operations():
 
 def make_node_namespace():
     driver = Mock()
+    driver.saga_node_ops = None
     operations = {}
     for name in ('entity_node_ops', 'episode_node_ops', 'community_node_ops'):
         ops = Mock()
