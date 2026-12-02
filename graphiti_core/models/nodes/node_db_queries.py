@@ -17,6 +17,15 @@ limitations under the License.
 from typing import Any
 
 from graphiti_core.driver.driver import GraphProvider
+from graphiti_core.driver.hydradb.cypher import (
+    COMMUNITY_NODE_FIELDS,
+    ENTITY_NODE_FIELDS,
+    ENTITY_NODE_READ_FIELDS,
+    EPISODE_NODE_FIELDS,
+    SAGA_NODE_FIELDS,
+    node_update_query,
+    node_upsert_query,
+)
 from graphiti_core.helpers import validate_node_labels
 
 
@@ -29,6 +38,9 @@ def _validate_entity_labels(labels: str | list[str]) -> list[str]:
 
 def get_episode_node_save_query(provider: GraphProvider) -> str:
     match provider:
+        case GraphProvider.HYDRADB:
+            # Edgeless nodes are the UNWIND MERGE SET batch. One label per statement.
+            return node_upsert_query('Episodic', EPISODE_NODE_FIELDS)
         case GraphProvider.NEPTUNE:
             return """
                 MERGE (n:Episodic {uuid: $uuid})
@@ -54,6 +66,8 @@ def get_episode_node_save_query(provider: GraphProvider) -> str:
 
 def get_episode_node_save_bulk_query(provider: GraphProvider) -> str:
     match provider:
+        case GraphProvider.HYDRADB:
+            return get_episode_node_save_query(provider)
         case GraphProvider.NEPTUNE:
             return """
                 UNWIND $episodes AS episode
@@ -111,6 +125,11 @@ def get_entity_node_save_query(provider: GraphProvider, labels: str, has_aoss: b
     labels = ':'.join(validated_labels)
 
     match provider:
+        case GraphProvider.HYDRADB:
+            # The batch sets the Entity label only. Further labels are separate
+            # statements in HydraDBEntityNodeOperations, because one UNWIND MERGE
+            # SET accepts exactly one label.
+            return node_upsert_query('Entity', ENTITY_NODE_FIELDS)
         case GraphProvider.FALKORDB:
             return f"""
                 MERGE (n:Entity {{uuid: $entity_data.uuid}})
@@ -164,6 +183,8 @@ def get_entity_node_save_bulk_query(
         _validate_entity_labels(node.get('labels', []))
 
     match provider:
+        case GraphProvider.HYDRADB:
+            return node_upsert_query('Entity', ENTITY_NODE_FIELDS)
         case GraphProvider.FALKORDB:
             queries = []
             for node in nodes:
@@ -243,6 +264,13 @@ def get_entity_node_update_bulk_query(
     is not created again. The result has the form of `get_entity_node_save_bulk_query`.
     """
 
+    if provider == GraphProvider.HYDRADB:
+        for node in nodes:
+            _validate_entity_labels(node.get('labels', []))
+        # MATCH, not MERGE: an update must not create a missing vertex, and
+        # UNWIND MATCH SET is rejected so the statement is one node.
+        return node_update_query('Entity', ENTITY_NODE_FIELDS)
+
     def to_update(query: str) -> str:
         if query.count('MERGE (n:Entity {uuid: ') != 1:
             raise ValueError(f'no update query for the entity node save query of {provider}')
@@ -259,6 +287,13 @@ def get_entity_node_update_bulk_query(
 
 def get_entity_node_return_query(provider: GraphProvider) -> str:
     # `name_embedding` is not returned by default and must be loaded manually using `load_name_embedding()`.
+    if provider == GraphProvider.HYDRADB:
+        # labels() and properties() are not in the RETURN subset. Labels and
+        # extra attributes are stored as JSON strings.
+        columns = ',\n        '.join(f'n.{field} AS {field}' for field in ENTITY_NODE_READ_FIELDS)
+        return f"""
+        {columns}
+    """
     return """
         n.uuid AS uuid,
         n.name AS name,
@@ -272,6 +307,8 @@ def get_entity_node_return_query(provider: GraphProvider) -> str:
 
 def get_community_node_save_query(provider: GraphProvider) -> str:
     match provider:
+        case GraphProvider.HYDRADB:
+            return node_upsert_query('Community', COMMUNITY_NODE_FIELDS)
         case GraphProvider.FALKORDB:
             return """
                 MERGE (n:Community {uuid: $uuid})
@@ -321,6 +358,8 @@ COMMUNITY_NODE_RETURN_NEPTUNE = """
 
 def get_saga_node_save_query(provider: GraphProvider) -> str:
     match provider:
+        case GraphProvider.HYDRADB:
+            return node_upsert_query('Saga', SAGA_NODE_FIELDS)
         case _:  # Neo4j, FalkorDB, Neptune
             return """
                 MERGE (n:Saga {uuid: $uuid})

@@ -1210,6 +1210,9 @@ google-genai = [
 groq = [
     { name = "groq" },
 ]
+hydradb = [
+    { name = "neo4j" },
+]
 neo4j-opensearch = [
     { name = "boto3" },
     { name = "opensearch-py" },
@@ -1259,6 +1262,7 @@ requires-dist = [
     { name = "langgraph", marker = "extra == 'dev'", specifier = ">=1.0.10" },
     { name = "langsmith", marker = "extra == 'dev'", specifier = ">=0.1.108" },
     { name = "neo4j", specifier = ">=5.26.0" },
+    { name = "neo4j", marker = "extra == 'hydradb'", specifier = ">=5.26.0" },
     { name = "numpy", specifier = ">=1.0.0" },
     { name = "openai", specifier = ">=1.91.0" },
     { name = "opensearch-py", marker = "extra == 'dev'", specifier = ">=3.0.0" },
@@ -1283,7 +1287,7 @@ requires-dist = [
     { name = "voyageai", marker = "extra == 'dev'", specifier = ">=0.2.3" },
     { name = "voyageai", marker = "extra == 'voyageai'", specifier = ">=0.2.3" },
 ]
-provides-extras = ["anthropic", "groq", "google-genai", "falkordb", "falkordblite", "voyageai", "gliner2", "neo4j-opensearch", "sentence-transformers", "neptune", "relate", "tracing", "dev"]
+provides-extras = ["anthropic", "groq", "google-genai", "falkordb", "falkordblite", "voyageai", "gliner2", "neo4j-opensearch", "sentence-transformers", "neptune", "relate", "hydradb", "tracing", "dev"]
 
 [[package]]
 name = "groq"

@@ -61,6 +61,7 @@ class GraphProvider(Enum):
     FALKORDB = 'falkordb'
     NEPTUNE = 'neptune'
     RELATE = 'relate'
+    HYDRADB = 'hydradb'
 
 
 class GraphDriverSession(ABC):

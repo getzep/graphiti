@@ -19,6 +19,10 @@ NEO4J_TO_FALKORDB_MAPPING = {
 
 
 def get_range_indices(provider: GraphProvider) -> list[LiteralString]:
+    if provider == GraphProvider.HYDRADB:
+        # HydraDB does not accept CREATE INDEX. Identity lookup is the integer
+        # vertex id. See INDEX_UNSUPPORTED in driver/hydradb/cypher.py.
+        return []
     if provider == GraphProvider.FALKORDB:
         return [
             # Entity node
@@ -73,6 +77,9 @@ def get_range_indices(provider: GraphProvider) -> list[LiteralString]:
 
 
 def get_fulltext_indices(provider: GraphProvider) -> list[LiteralString]:
+    if provider == GraphProvider.HYDRADB:
+        # No CREATE FULLTEXT INDEX and no db.index.fulltext procedure.
+        return []
     if provider == GraphProvider.FALKORDB:
         from typing import cast
 
@@ -111,6 +118,11 @@ def get_fulltext_indices(provider: GraphProvider) -> list[LiteralString]:
 
 
 def get_nodes_query(name: str, query: str, limit: int, provider: GraphProvider) -> str:
+    if provider == GraphProvider.HYDRADB:
+        raise NotImplementedError(
+            'HydraDB has no fulltext index procedure (db.index.fulltext.queryNodes) '
+            'and rejects CONTAINS. Fulltext search is not available.'
+        )
     if provider == GraphProvider.FALKORDB:
         label = NEO4J_TO_FALKORDB_MAPPING[name]
         return f"CALL db.idx.fulltext.queryNodes('{label}', {query})"
@@ -121,6 +133,11 @@ def get_nodes_query(name: str, query: str, limit: int, provider: GraphProvider) 
 
 
 def get_vector_cosine_func_query(vec1, vec2, provider: GraphProvider) -> str:
+    if provider == GraphProvider.HYDRADB:
+        raise NotImplementedError(
+            'HydraDB has no vector.similarity.cosine and no vector index. '
+            'Embeddings are stored as JSON strings for round-trip only.'
+        )
     if provider == GraphProvider.FALKORDB:
         # FalkorDB uses a different syntax for regular cosine similarity and Neo4j uses normalized cosine similarity
         return f'(2 - vec.cosineDistance({vec1}, vecf32({vec2})))/2'
@@ -129,6 +146,11 @@ def get_vector_cosine_func_query(vec1, vec2, provider: GraphProvider) -> str:
 
 
 def get_relationships_query(name: str, limit: int, provider: GraphProvider) -> str:
+    if provider == GraphProvider.HYDRADB:
+        raise NotImplementedError(
+            'HydraDB has no fulltext index procedure (db.index.fulltext.queryRelationships). '
+            'Fulltext search over relationships is not available.'
+        )
     if provider == GraphProvider.FALKORDB:
         label = NEO4J_TO_FALKORDB_MAPPING[name]
         return f"CALL db.idx.fulltext.queryRelationships('{label}', $query)"
