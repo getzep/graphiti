@@ -86,7 +86,7 @@ class IdentityPropertyValidationError(GraphitiError):
 class GroupIdValidationError(GraphitiError):
     """Raised when a group_id contains invalid characters."""
 
-    def __init__(self, group_id: str):
+    def __init__(self, group_id: str | None):
         self.message = f'group_id "{group_id}" must contain only alphanumeric characters, dashes, or underscores'
         super().__init__(self.message)
 

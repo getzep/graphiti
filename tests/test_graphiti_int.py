@@ -23,7 +23,7 @@ from graphiti_core.graphiti import Graphiti
 from graphiti_core.search.search_filters import ComparisonOperator, DateFilter, SearchFilters
 from graphiti_core.search.search_helpers import search_results_to_context_string
 from graphiti_core.utils.datetime_utils import utc_now
-from tests.helpers_test import GraphProvider
+from tests.helpers_test import GraphProvider, group_id
 
 pytestmark = pytest.mark.integration
 pytest_plugins = ('pytest_asyncio',)
@@ -72,6 +72,7 @@ async def test_graphiti_init(graph_driver):
     results = await graphiti.search_(
         query='Who is Tania',
         search_filter=search_filter,
+        group_ids=[group_id],
     )
 
     pretty_results = search_results_to_context_string(results)

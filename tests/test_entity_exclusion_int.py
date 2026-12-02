@@ -344,7 +344,7 @@ async def _cleanup_test_nodes(graphiti: Graphiti, group_id: str):
 
         # Delete all found nodes
         for node in search_results.nodes:
-            await node.delete(graphiti.driver)
+            await graphiti.driver.entity_node_ops.delete(graphiti.driver, node)
 
     except Exception as e:
         # Log but don't fail the test if cleanup fails

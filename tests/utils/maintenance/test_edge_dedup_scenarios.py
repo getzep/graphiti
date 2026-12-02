@@ -157,11 +157,6 @@ async def run_scenario(scenario: dict) -> dict:
         ranked = sorted(pool, key=lambda e: -_dot(_text_vec(e.fact), query_vec))
         return SearchResults(edges=ranked[:10])
 
-    async def fake_between(driver, s, t, **kw):
-        # Only exercised by baseline runs against refs that still fetch
-        # between-nodes candidates; the current design searches instead.
-        return [e for e in graph_edges if (e.source_node_uuid, e.target_node_uuid) == (s, t)]
-
     def parse_list(message: str, tag: str) -> list[dict]:
         m = re.search(rf'<{tag}>\s*(\[.*?\])\s*</{tag}>', message, re.S)
         return ast.literal_eval(m.group(1)) if m else []
@@ -226,10 +221,7 @@ async def run_scenario(scenario: dict) -> dict:
         cross_encoder=MagicMock(),
     )
 
-    with (
-        patch.object(edge_ops, 'search', side_effect=fake_search),
-        patch.object(EntityEdge, 'get_between_nodes', AsyncMock(side_effect=fake_between)),
-    ):
+    with patch.object(edge_ops, 'search', side_effect=fake_search):
         resolved, invalidated, _ = await edge_ops.resolve_extracted_edges(
             clients, [extracted], episode, nodes, {}, {}
         )

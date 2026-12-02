@@ -102,19 +102,20 @@ class RelateGraphOperationsInterface(GraphOperationsInterface):
         group_id: str | None = None,
         batch_size: int = 100,
     ) -> None:
+        if group_id is None:
+            raise NotImplementedError
         for ops in _ops_of_class(driver, _cls, _NODE_OPS):
-            await ops.delete_by_uuids(driver, uuids, batch_size=batch_size)
+            await ops.delete_by_uuids(driver, uuids, group_id, batch_size=batch_size)
 
     async def node_get_by_uuid(self, _cls: Any, driver: Any, uuid: str) -> Any:
-        return await driver.entity_node_ops.get_by_uuid(driver, uuid)
+        raise NotImplementedError
 
     async def node_get_by_uuids(
         self, _cls: Any, driver: Any, uuids: list[str], group_id: str | None = None
     ) -> list[Any]:
-        nodes = await driver.entity_node_ops.get_by_uuids(driver, uuids)
-        if group_id is not None:
-            nodes = [node for node in nodes if node.group_id == group_id]
-        return nodes
+        if group_id is None:
+            raise NotImplementedError
+        return await driver.entity_node_ops.get_by_uuids(driver, uuids, group_id)
 
     async def node_get_by_group_ids(
         self,
@@ -123,8 +124,11 @@ class RelateGraphOperationsInterface(GraphOperationsInterface):
         group_ids: list[str],
         limit: int | None = None,
         uuid_cursor: str | None = None,
+        with_embeddings: bool = False,
     ) -> list[Any]:
-        return await driver.entity_node_ops.get_by_group_ids(driver, group_ids, limit, uuid_cursor)
+        return await driver.entity_node_ops.get_by_group_ids(
+            driver, group_ids, limit, uuid_cursor, with_embeddings
+        )
 
     async def node_get_by_attribute_values(
         self,
@@ -140,12 +144,18 @@ class RelateGraphOperationsInterface(GraphOperationsInterface):
         )
 
     async def node_load_embeddings(self, node: Any, driver: Any) -> None:
-        await driver.entity_node_ops.load_embeddings(driver, node)
+        await driver.entity_node_ops.load_embeddings(driver, node, node.group_id)
 
     async def node_load_embeddings_bulk(
         self, driver: Any, nodes: list[Any], batch_size: int = 100
     ) -> dict[str, list[float]]:
-        await driver.entity_node_ops.load_embeddings_bulk(driver, nodes, batch_size)
+        nodes_by_group: dict[str, list[Any]] = {}
+        for node in nodes:
+            nodes_by_group.setdefault(node.group_id, []).append(node)
+        for group_id, group_nodes in nodes_by_group.items():
+            await driver.entity_node_ops.load_embeddings_bulk(
+                driver, group_nodes, group_id, batch_size
+            )
         return {node.uuid: node.name_embedding for node in nodes if node.name_embedding}
 
     # --- Episodes ---
@@ -172,12 +182,12 @@ class RelateGraphOperationsInterface(GraphOperationsInterface):
         await driver.episodic_edge_ops.save_bulk(driver, episodic_edges, transaction, batch_size)
 
     async def episodic_node_get_by_uuid(self, _cls: Any, driver: Any, uuid: str) -> Any:
-        return await driver.episode_node_ops.get_by_uuid(driver, uuid)
+        raise NotImplementedError
 
     async def episodic_node_get_by_uuids(
         self, _cls: Any, driver: Any, uuids: list[str]
     ) -> list[Any]:
-        return await driver.episode_node_ops.get_by_uuids(driver, uuids)
+        raise NotImplementedError
 
     async def episodic_node_get_by_group_ids(
         self,
@@ -192,7 +202,7 @@ class RelateGraphOperationsInterface(GraphOperationsInterface):
     async def episodic_node_get_by_entity_node_uuid(
         self, _cls: Any, driver: Any, entity_node_uuid: str
     ) -> list[Any]:
-        return await driver.episode_node_ops.get_by_entity_node_uuid(driver, entity_node_uuid)
+        raise NotImplementedError
 
     async def retrieve_episodes(
         self,
@@ -207,9 +217,9 @@ class RelateGraphOperationsInterface(GraphOperationsInterface):
             driver,
             reference_time,
             last_n,
-            group_ids,
             getattr(source, 'value', source),
             saga,
+            group_ids=group_ids,
         )
 
     # --- Communities ---
@@ -221,12 +231,12 @@ class RelateGraphOperationsInterface(GraphOperationsInterface):
         await driver.community_node_ops.delete(driver, node)
 
     async def community_node_get_by_uuid(self, _cls: Any, driver: Any, uuid: str) -> Any:
-        return await driver.community_node_ops.get_by_uuid(driver, uuid)
+        raise NotImplementedError
 
     async def community_node_get_by_uuids(
         self, _cls: Any, driver: Any, uuids: list[str]
     ) -> list[Any]:
-        return await driver.community_node_ops.get_by_uuids(driver, uuids)
+        raise NotImplementedError
 
     async def community_node_get_by_group_ids(
         self,
@@ -241,7 +251,7 @@ class RelateGraphOperationsInterface(GraphOperationsInterface):
         )
 
     async def community_node_load_name_embedding(self, node: Any, driver: Any) -> None:
-        await driver.community_node_ops.load_name_embedding(driver, node)
+        await driver.community_node_ops.load_name_embedding(driver, node, node.group_id)
 
     # --- Sagas ---
 
@@ -252,10 +262,10 @@ class RelateGraphOperationsInterface(GraphOperationsInterface):
         await driver.saga_node_ops.delete(driver, node)
 
     async def saga_node_get_by_uuid(self, _cls: Any, driver: Any, uuid: str) -> Any:
-        return await driver.saga_node_ops.get_by_uuid(driver, uuid)
+        raise NotImplementedError
 
     async def saga_node_get_by_uuids(self, _cls: Any, driver: Any, uuids: list[str]) -> list[Any]:
-        return await driver.saga_node_ops.get_by_uuids(driver, uuids)
+        raise NotImplementedError
 
     async def saga_node_get_by_group_ids(
         self,
@@ -288,14 +298,16 @@ class RelateGraphOperationsInterface(GraphOperationsInterface):
     async def edge_delete_by_uuids(
         self, _cls: Any, driver: Any, uuids: list[str], group_id: str | None = None
     ) -> None:
+        if group_id is None:
+            raise NotImplementedError
         for ops in _ops_of_class(driver, _cls, _EDGE_OPS):
-            await ops.delete_by_uuids(driver, uuids)
+            await ops.delete_by_uuids(driver, uuids, group_id)
 
     async def edge_get_by_uuid(self, _cls: Any, driver: Any, uuid: str) -> Any:
-        return await driver.entity_edge_ops.get_by_uuid(driver, uuid)
+        raise NotImplementedError
 
     async def edge_get_by_uuids(self, _cls: Any, driver: Any, uuids: list[str]) -> list[Any]:
-        return await driver.entity_edge_ops.get_by_uuids(driver, uuids)
+        raise NotImplementedError
 
     async def edge_get_by_group_ids(
         self,
@@ -304,26 +316,33 @@ class RelateGraphOperationsInterface(GraphOperationsInterface):
         group_ids: list[str],
         limit: int | None = None,
         uuid_cursor: str | None = None,
+        with_embeddings: bool = False,
     ) -> list[Any]:
-        return await driver.entity_edge_ops.get_by_group_ids(driver, group_ids, limit, uuid_cursor)
+        return await driver.entity_edge_ops.get_by_group_ids(
+            driver, group_ids, limit, uuid_cursor, with_embeddings
+        )
 
     async def edge_get_between_nodes(
         self, _cls: Any, driver: Any, source_node_uuid: str, target_node_uuid: str
     ) -> list[Any]:
-        return await driver.entity_edge_ops.get_between_nodes(
-            driver, source_node_uuid, target_node_uuid
-        )
+        raise NotImplementedError
 
     async def edge_get_by_node_uuid(self, _cls: Any, driver: Any, node_uuid: str) -> list[Any]:
-        return await driver.entity_edge_ops.get_by_node_uuid(driver, node_uuid)
+        raise NotImplementedError
 
     async def edge_load_embeddings(self, edge: Any, driver: Any) -> None:
-        await driver.entity_edge_ops.load_embeddings(driver, edge)
+        await driver.entity_edge_ops.load_embeddings(driver, edge, edge.group_id)
 
     async def edge_load_embeddings_bulk(
         self, driver: Any, edges: list[Any], batch_size: int = 100
     ) -> dict[str, list[float]]:
-        await driver.entity_edge_ops.load_embeddings_bulk(driver, edges, batch_size)
+        edges_by_group: dict[str, list[Any]] = {}
+        for edge in edges:
+            edges_by_group.setdefault(edge.group_id, []).append(edge)
+        for group_id, group_edges in edges_by_group.items():
+            await driver.entity_edge_ops.load_embeddings_bulk(
+                driver, group_edges, group_id, batch_size
+            )
         return {edge.uuid: edge.fact_embedding for edge in edges if edge.fact_embedding}
 
     # --- Episodic edges ---
@@ -332,12 +351,12 @@ class RelateGraphOperationsInterface(GraphOperationsInterface):
         await driver.episodic_edge_ops.save(driver, edge)
 
     async def episodic_edge_get_by_uuid(self, _cls: Any, driver: Any, uuid: str) -> Any:
-        return await driver.episodic_edge_ops.get_by_uuid(driver, uuid)
+        raise NotImplementedError
 
     async def episodic_edge_get_by_uuids(
         self, _cls: Any, driver: Any, uuids: list[str]
     ) -> list[Any]:
-        return await driver.episodic_edge_ops.get_by_uuids(driver, uuids)
+        raise NotImplementedError
 
     async def episodic_edge_get_by_group_ids(
         self,
@@ -357,12 +376,12 @@ class RelateGraphOperationsInterface(GraphOperationsInterface):
         await driver.community_edge_ops.save(driver, edge)
 
     async def community_edge_get_by_uuid(self, _cls: Any, driver: Any, uuid: str) -> Any:
-        return await driver.community_edge_ops.get_by_uuid(driver, uuid)
+        raise NotImplementedError
 
     async def community_edge_get_by_uuids(
         self, _cls: Any, driver: Any, uuids: list[str]
     ) -> list[Any]:
-        return await driver.community_edge_ops.get_by_uuids(driver, uuids)
+        raise NotImplementedError
 
     async def community_edge_get_by_group_ids(
         self,
@@ -385,12 +404,12 @@ class RelateGraphOperationsInterface(GraphOperationsInterface):
         await driver.has_episode_edge_ops.delete(driver, edge)
 
     async def has_episode_edge_get_by_uuid(self, _cls: Any, driver: Any, uuid: str) -> Any:
-        return await driver.has_episode_edge_ops.get_by_uuid(driver, uuid)
+        raise NotImplementedError
 
     async def has_episode_edge_get_by_uuids(
         self, _cls: Any, driver: Any, uuids: list[str]
     ) -> list[Any]:
-        return await driver.has_episode_edge_ops.get_by_uuids(driver, uuids)
+        raise NotImplementedError
 
     async def has_episode_edge_get_by_group_ids(
         self,
@@ -413,12 +432,12 @@ class RelateGraphOperationsInterface(GraphOperationsInterface):
         await driver.next_episode_edge_ops.delete(driver, edge)
 
     async def next_episode_edge_get_by_uuid(self, _cls: Any, driver: Any, uuid: str) -> Any:
-        return await driver.next_episode_edge_ops.get_by_uuid(driver, uuid)
+        raise NotImplementedError
 
     async def next_episode_edge_get_by_uuids(
         self, _cls: Any, driver: Any, uuids: list[str]
     ) -> list[Any]:
-        return await driver.next_episode_edge_ops.get_by_uuids(driver, uuids)
+        raise NotImplementedError
 
     async def next_episode_edge_get_by_group_ids(
         self,

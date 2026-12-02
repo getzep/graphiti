@@ -247,6 +247,7 @@ async def main():
             source=EpisodeType.text,
             source_description='Meeting transcript',
             reference_time=datetime.now(timezone.utc),
+            group_id='default',
         )
         print('Successfully added normal episode\n')
 
@@ -273,6 +274,7 @@ async def main():
             source=EpisodeType.json,
             source_description='AWS cost breakdown by service',
             reference_time=datetime.now(timezone.utc),
+            group_id='default',
         )
         print('Successfully added dense episode\n')
 
@@ -297,6 +299,7 @@ async def main():
             source=EpisodeType.message,
             source_description='Support conversation',
             reference_time=datetime.now(timezone.utc),
+            group_id='default',
         )
         print('Successfully added message episode\n')
 
@@ -310,21 +313,21 @@ async def main():
 
         # Search for entities from normal content
         print("\nSearching for: 'Q4 planning meeting participants'")
-        results = await graphiti.search('Q4 planning meeting participants')
+        results = await graphiti.search('Q4 planning meeting participants', group_ids=['default'])
         print(f'Found {len(results)} results')
         for r in results[:3]:
             print(f'  - {r.fact}')
 
         # Search for entities from dense content
         print("\nSearching for: 'AWS S3 costs'")
-        results = await graphiti.search('AWS S3 costs')
+        results = await graphiti.search('AWS S3 costs', group_ids=['default'])
         print(f'Found {len(results)} results')
         for r in results[:3]:
             print(f'  - {r.fact}')
 
         # Search for entities from message content
         print("\nSearching for: 'ECS Fargate recommendations'")
-        results = await graphiti.search('ECS Fargate recommendations')
+        results = await graphiti.search('ECS Fargate recommendations', group_ids=['default'])
         print(f'Found {len(results)} results')
         for r in results[:3]:
             print(f'  - {r.fact}')
