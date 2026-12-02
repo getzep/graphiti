@@ -89,7 +89,7 @@ class EntityEdgeNamespace:
             edge.attributes = attributes
         if fact_changed:
             await edge.generate_embedding(self._embedder)
-        else:
+        elif edge.fact_embedding is None:
             await self.load_embeddings(edge, group_id)
         await self._ops.save(self._driver, edge, tx=tx)
         return edge

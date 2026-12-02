@@ -95,7 +95,7 @@ class EntityNodeNamespace:
             node.attributes = attributes
         if name_changed:
             await node.generate_name_embedding(self._embedder)
-        else:
+        elif node.name_embedding is None:
             await self.load_name_embedding(node, group_id)
         await self._ops.save(self._driver, node, tx=tx)
         return node
