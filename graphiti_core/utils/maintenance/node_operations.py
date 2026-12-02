@@ -19,7 +19,7 @@ from collections.abc import Awaitable, Callable
 from time import time
 from typing import TYPE_CHECKING, Any
 
-from pydantic import BaseModel
+from pydantic import BaseModel, create_model
 
 from graphiti_core.edges import EntityEdge
 from graphiti_core.graphiti_types import GraphitiClients, generate_prompt_response
@@ -58,6 +58,7 @@ from graphiti_core.utils.maintenance.dedup_helpers import (
 from graphiti_core.utils.maintenance.entity_type_hierarchy import (
     entity_type_depth,
     most_specific_entity_type_name,
+    parent_entity_type,
     top_level_entity_types,
 )
 from graphiti_core.utils.text_utils import (
@@ -1025,7 +1026,34 @@ def _entity_type_for_node(
     if entity_types is None:
         return None
     type_name = most_specific_entity_type_name(node.labels, entity_types)
-    return entity_types.get(type_name) if type_name is not None else None
+    if type_name is None:
+        return None
+
+    entity_type = entity_types[type_name]
+    parent_types: list[str] = []
+    visited = {type_name}
+    current = type_name
+    while current in entity_types:
+        parent = parent_entity_type(entity_types[current])
+        if not parent or parent not in entity_types or parent in visited:
+            break
+        visited.add(parent)
+        parent_types.append(parent)
+        current = parent
+
+    inherited_fields = {}
+    for parent_type in reversed(parent_types):
+        for field_name, field_info in entity_types[parent_type].model_fields.items():
+            if field_name not in entity_type.model_fields:
+                inherited_fields[field_name] = (field_info.annotation, field_info)
+
+    if not inherited_fields:
+        return entity_type
+    return create_model(
+        f'{type_name}WithAncestors',
+        __base__=entity_type,
+        **inherited_fields,
+    )
 
 
 async def extract_attributes_only_from_nodes(

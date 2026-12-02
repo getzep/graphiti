@@ -9,6 +9,7 @@ from graphiti_core.nodes import EntityNode, EpisodeType, EpisodicNode
 from graphiti_core.utils.maintenance import entity_type_hierarchy as hierarchy
 from graphiti_core.utils.maintenance import node_operations
 from graphiti_core.utils.maintenance.dedup_helpers import (
+    _identity_key_for_node,
     _identity_type_for_node,
     _promote_resolved_node,
 )
@@ -125,6 +126,46 @@ async def test_attribute_extraction_uses_the_most_specific_type(monkeypatch):
     assert kwargs['response_model'] is employee_type
     assert args[3]['node']['entity_types'] == ['Employee']
     assert node.attributes == {'title': 'Engineer'}
+
+
+@pytest.mark.asyncio
+async def test_subtype_attribute_extraction_includes_parent_identity_fields(monkeypatch):
+    person_type = create_model(
+        'Person',
+        email=(str | None, None),
+        level=(str | None, None),
+    )
+    employee_type = create_model(
+        'Employee',
+        level=(int | None, None),
+        role=(str | None, None),
+    )
+    setattr(employee_type, hierarchy.PARENT_ENTITY_TYPE_ATTR, 'Person')
+    generate_prompt = AsyncMock(
+        return_value={'email': 'mira@example.com', 'level': 2, 'role': 'engineer'}
+    )
+    monkeypatch.setattr(node_operations, 'generate_prompt_response', generate_prompt)
+    node = EntityNode(
+        name='Mira',
+        group_id='hierarchy-test',
+        labels=['Entity', 'Person', 'Employee'],
+    )
+
+    await node_operations.extract_attributes_only_from_nodes(
+        _clients(),
+        [node],
+        _episode(),
+        entity_types={'Person': person_type, 'Employee': employee_type},
+    )
+
+    _, kwargs = generate_prompt.await_args
+    response_model = kwargs['response_model']
+    assert set(response_model.model_fields) == {'email', 'level', 'role'}
+    assert response_model.model_fields['level'].annotation == int | None
+    assert _identity_key_for_node(node, {'Person': ['email']}, {'Person': person_type}) == (
+        'Person',
+        (('email', 'mira@example.com'),),
+    )
 
 
 @pytest.mark.asyncio
