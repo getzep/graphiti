@@ -33,7 +33,7 @@ jobs:
       - name: Run Pyright for graphiti-core
         shell: bash
         run: |
-          uv run pyright ./graphiti_core
+          uv run pyright
       - name: Install graph-service dependencies
         shell: bash
         run: |
