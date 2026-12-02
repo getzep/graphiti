@@ -43,22 +43,6 @@ _ENV_VAR = 'GRAPHITI_ATTRIBUTE_MAX_LENGTH'
 _warned_invalid_env: set[str] = set()
 
 
-# Merge semantics shared by node and edge call sites:
-#
-#   merge_mode='overlay'  (node attributes)
-#       prior overlaid by kept fields. LLM-omitted fields retain prior values;
-#       cap-dropped fields also retain prior values (because they are absent
-#       from kept and overlay never overwrites with absence).
-#
-#   merge_mode='replace'  (edge attributes)
-#       kept fully replaces prior, BUT cap-dropped fields are restored from
-#       prior. LLM-omitted fields are cleared (replace semantics).
-#
-# The asymmetry exists because edge-attribute extraction historically used
-# wholesale replacement, while node attributes have always been incrementally
-# merged. The unified helper makes the choice explicit at each call site.
-
-
 def _resolve_default_max_length(default_max_length: int) -> int:
     raw = os.environ.get(_ENV_VAR)
     if raw is None or raw.strip() == '':
@@ -220,11 +204,13 @@ def apply_capped_attributes(
     entity_uuid: str = '',
     group_id: str = '',
 ) -> tuple[dict[str, Any], set[str]]:
-    """Cap the LLM response and merge it with prior attributes per the merge mode.
+    """Cap response attributes and merge them with prior attributes.
 
-    See the module-level docstring for the semantics of each ``merge_mode``. The
-    return value is ``(merged, dropped)``; the dropped set is exposed for callers
-    that want to log or react to it independently.
+    ``overlay`` keeps prior fields that the response omits or the cap drops.
+    ``replace`` clears omitted fields and restores prior values for fields that
+    the cap drops. A null field value keeps a prior non-null value.
+
+    Returns ``(merged, dropped)``.
     """
     kept, dropped = cap_string_attributes(
         response,
