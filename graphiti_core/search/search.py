@@ -443,9 +443,7 @@ async def edge_search(
                         driver, source_uuids, center_node_uuid, min_score=reranker_min_score
                     )
 
-                for node_uuid, node_score in zip(
-                    reranked_node_uuids, node_scores, strict=True
-                ):
+                for node_uuid, node_score in zip(reranked_node_uuids, node_scores, strict=True):
                     edge_uuids = source_to_edge_uuid_map[node_uuid]
                     reranked_uuids.extend(edge_uuids)
                     edge_scores.extend([node_score] * len(edge_uuids))
