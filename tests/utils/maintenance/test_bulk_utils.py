@@ -9,8 +9,7 @@ from graphiti_core.nodes import EntityNode, EpisodeType, EpisodicNode
 from graphiti_core.utils import bulk_utils
 from graphiti_core.utils.bulk_utils import extract_nodes_and_edges_bulk
 from graphiti_core.utils.datetime_utils import utc_now
-from graphiti_core.utils.maintenance import combined_extraction
-from graphiti_core.utils.maintenance import entity_type_hierarchy
+from graphiti_core.utils.maintenance import combined_extraction, entity_type_hierarchy
 
 
 def _make_episode(uuid_suffix: str, group_id: str = 'group') -> EpisodicNode:

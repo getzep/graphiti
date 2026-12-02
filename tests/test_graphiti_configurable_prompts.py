@@ -13,8 +13,8 @@ from graphiti_core.prompts import create_prompt_library, default_chat_prompt_lib
 from graphiti_core.prompts.classify_edge_subtype import DefaultEdgeSubtypePrompts
 from graphiti_core.prompts.classify_entity_subtype import DefaultEntitySubtypePrompts
 from graphiti_core.prompts.lib import (
-    ChatPromptLibrary,
     PROMPT_GROUPS,
+    ChatPromptLibrary,
     ensure_prompt_library_wrapped,
     validate_prompt_library,
 )
@@ -126,7 +126,10 @@ def test_duck_typed_prompt_library_gets_missing_subtype_defaults():
         'classify_edge_subtype',
     }
     legacy_library = SimpleNamespace(
-        **{group_name: getattr(default_chat_prompt_library, group_name) for group_name in legacy_groups}
+        **{
+            group_name: getattr(default_chat_prompt_library, group_name)
+            for group_name in legacy_groups
+        }
     )
 
     wrapped = ensure_prompt_library_wrapped(legacy_library)
