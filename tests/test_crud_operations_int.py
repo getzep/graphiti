@@ -24,6 +24,7 @@ from graphiti_core.nodes import (
     EpisodicNode,
     SagaNode,
 )
+from graphiti_core.utils.bulk_utils import add_nodes_and_edges_bulk
 from tests.helpers_test import group_id, group_id_2
 
 NOW = datetime(2026, 1, 1, tzinfo=timezone.utc)
@@ -205,6 +206,28 @@ async def test_episode_update_round_trip(graph_driver):
     stored = await graphiti.nodes.episode.get_by_uuid(episode.uuid, group_id)
 
     assert stored.episode_metadata == {'after': True}
+
+
+@pytest.mark.integration
+async def test_bulk_episode_metadata_reingestion(graph_driver):
+    if graph_driver.provider not in SUPPORTED_PROVIDERS:
+        pytest.skip('This test requires Neo4j or FalkorDB')
+    driver = for_group_database(graph_driver)
+    episode = make_episode(group_id)
+    episode.episode_metadata = {'k': 'v'}
+    embedder = Mock(spec=EmbedderClient)
+
+    await driver.episode_node_ops.save(driver, episode)
+    stored = await driver.episode_node_ops.get_by_uuid(driver, episode.uuid, group_id)
+    assert stored.episode_metadata == {'k': 'v'}
+
+    await add_nodes_and_edges_bulk(driver, [stored], [], [], [], embedder)
+    reloaded = await driver.episode_node_ops.get_by_uuid(driver, episode.uuid, group_id)
+    assert reloaded.episode_metadata == {'k': 'v'}
+
+    await add_nodes_and_edges_bulk(driver, [reloaded], [], [], [], embedder)
+    reloaded_again = await driver.episode_node_ops.get_by_uuid(driver, episode.uuid, group_id)
+    assert reloaded_again.episode_metadata == {'k': 'v'}
 
 
 @pytest.mark.integration
