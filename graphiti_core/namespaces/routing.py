@@ -75,6 +75,20 @@ def _merge_group_results(results: list[Any]) -> Any:
     return results
 
 
+def _validate_transaction_group(driver: Any, tx: Any, group_id: str) -> None:
+    if tx is None:
+        return
+    tx_graph = getattr(tx, 'graph', None)
+    tx_graph_name = getattr(tx_graph, 'name', None)
+    if not isinstance(tx_graph_name, str):
+        tx_graph_name = getattr(driver, '_database', None)
+    if tx_graph_name != group_id:
+        raise ValueError(
+            f'A FalkorDB transaction applies to one graph and cannot be used for '
+            f'group {group_id!r}.'
+        )
+
+
 def route_grouped_namespace(namespace_class: type[Any]) -> type[Any]:
     for name, method in vars(namespace_class).items():
         if name.startswith('_') or not iscoroutinefunction(method):
@@ -92,6 +106,7 @@ def route_grouped_namespace(namespace_class: type[Any]) -> type[Any]:
             arguments = dict(bound.arguments)
             if 'group_id' in arguments:
                 group_id = require_group_id(arguments['group_id'])
+                _validate_transaction_group(driver, arguments.get('tx'), group_id)
                 return await _call_with_arguments(
                     __method,
                     __signature,
@@ -101,6 +116,8 @@ def route_grouped_namespace(namespace_class: type[Any]) -> type[Any]:
 
             if 'group_ids' in arguments:
                 group_ids = require_group_ids(arguments['group_ids'])
+                for group_id in dict.fromkeys(group_ids):
+                    _validate_transaction_group(driver, arguments.get('tx'), group_id)
                 results = []
                 for group_id in dict.fromkeys(group_ids):
                     grouped_arguments = arguments.copy()
@@ -119,6 +136,7 @@ def route_grouped_namespace(namespace_class: type[Any]) -> type[Any]:
                 item = arguments.get(parameter)
                 if item is not None:
                     group_id = require_group_id(item.group_id)
+                    _validate_transaction_group(driver, arguments.get('tx'), group_id)
                     return await _call_with_arguments(
                         __method,
                         __signature,
@@ -132,6 +150,7 @@ def route_grouped_namespace(namespace_class: type[Any]) -> type[Any]:
                     items_by_group: dict[str, list[Any]] = {}
                     for item in items:
                         group_id = require_group_id(item.group_id)
+                        _validate_transaction_group(driver, arguments.get('tx'), group_id)
                         items_by_group.setdefault(group_id, []).append(item)
                     results = []
                     for group_id, grouped_items in items_by_group.items():
