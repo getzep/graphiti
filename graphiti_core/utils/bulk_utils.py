@@ -556,10 +556,15 @@ async def dedupe_nodes_bulk(
 
     canonical_nodes: dict[str, EntityNode] = {}
     identity_index: dict[tuple[str, tuple[tuple[str, object], ...]], EntityNode] = {}
+    identity_keys_by_uuid: dict[str, set[tuple[str, tuple[tuple[str, object], ...]]]] = {}
 
     def index_identity_keys(node: EntityNode) -> None:
         if not identity_properties:
             return
+        for previous_key in identity_keys_by_uuid.pop(node.uuid, set()):
+            if identity_index.get(previous_key) is node:
+                del identity_index[previous_key]
+        current_keys: set[tuple[str, tuple[tuple[str, object], ...]]] = set()
         for identity_type in node.labels:
             if identity_type not in identity_properties:
                 continue
@@ -571,6 +576,8 @@ async def dedupe_nodes_bulk(
             )
             if identity_key is not None:
                 identity_index[identity_key] = node
+                current_keys.add(identity_key)
+        identity_keys_by_uuid[node.uuid] = current_keys
 
     for _, resolved_nodes in episode_resolutions:
         for node in resolved_nodes:

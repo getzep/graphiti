@@ -233,6 +233,64 @@ async def test_dedupe_nodes_bulk_matches_parent_identity_after_subtype_promotion
 
 
 @pytest.mark.asyncio
+async def test_dedupe_nodes_bulk_removes_stale_identity_keys(monkeypatch):
+    clients = _make_clients()
+    episodes = [_make_episode(str(index)) for index in range(3)]
+    canonical = EntityNode(
+        name='Alice Smith',
+        group_id='group',
+        labels=['Entity', 'Person'],
+        attributes={'email': 'old@example.com'},
+    )
+    updated_mention = EntityNode(
+        name='Alice Smith, engineer',
+        group_id='group',
+        labels=['Entity', 'Person'],
+        attributes={'email': 'new@example.com'},
+    )
+    old_identity_mention = EntityNode(
+        name='Unrelated person',
+        group_id='group',
+        labels=['Entity', 'Person'],
+        attributes={'email': 'old@example.com'},
+    )
+
+    async def fake_resolve(
+        clients_arg,
+        nodes_arg,
+        episode_arg,
+        previous_episodes_arg,
+        entity_types_arg,
+        **kwargs,
+    ):
+        return nodes_arg, {node.uuid: node.uuid for node in nodes_arg}, []
+
+    def fake_resolve_with_similarity(nodes_arg, indexes, state, entity_types_arg=None):
+        node = nodes_arg[0]
+        if node is updated_mention:
+            canonical.attributes['email'] = node.attributes['email']
+            state.resolved_nodes[0] = canonical
+            state.uuid_map[node.uuid] = canonical.uuid
+            state.duplicate_pairs.append((node, canonical))
+
+    monkeypatch.setattr(bulk_utils, 'resolve_extracted_nodes', fake_resolve)
+    monkeypatch.setattr(bulk_utils, '_resolve_with_similarity', fake_resolve_with_similarity)
+
+    nodes_by_episode, uuid_map = await bulk_utils.dedupe_nodes_bulk(
+        clients,
+        [[canonical], [updated_mention], [old_identity_mention]],
+        [(episode, []) for episode in episodes],
+        identity_properties={'Person': ['email']},
+    )
+
+    assert canonical.attributes['email'] == 'new@example.com'
+    assert nodes_by_episode[episodes[0].uuid] == [canonical]
+    assert nodes_by_episode[episodes[1].uuid] == [canonical]
+    assert nodes_by_episode[episodes[2].uuid] == [old_identity_mention]
+    assert uuid_map[old_identity_mention.uuid] == old_identity_mention.uuid
+
+
+@pytest.mark.asyncio
 async def test_dedupe_nodes_bulk_handles_empty_batch(monkeypatch):
     clients = _make_clients()
 
