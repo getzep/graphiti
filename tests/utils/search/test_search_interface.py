@@ -2,13 +2,16 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
 import pytest
+from pydantic import ValidationError
 
+from graphiti_core.errors import GroupIdValidationError
 from graphiti_core.graphiti import Graphiti
+from graphiti_core.search.search import search
 from graphiti_core.search.search_config import (
-    CommunitySearchMethod,
-    EdgeSearchMethod,
-    EpisodeSearchMethod,
-    NodeSearchMethod,
+    CommunitySearchConfig,
+    EdgeSearchConfig,
+    EpisodeSearchConfig,
+    NodeSearchConfig,
     Reranker,
     SearchConfig,
     SearchMethod,
@@ -26,12 +29,12 @@ from graphiti_core.search.search_filters import SearchFilters
 @pytest.mark.parametrize(
     ('scope', 'expected_methods'),
     [
-        (SearchScope.edges, [EdgeSearchMethod.bm25, EdgeSearchMethod.cosine_similarity]),
-        (SearchScope.nodes, [NodeSearchMethod.bm25, NodeSearchMethod.cosine_similarity]),
-        (SearchScope.episodes, [EpisodeSearchMethod.bm25]),
+        (SearchScope.edges, [SearchMethod.bm25, SearchMethod.cosine_similarity]),
+        (SearchScope.nodes, [SearchMethod.bm25, SearchMethod.cosine_similarity]),
+        (SearchScope.episodes, [SearchMethod.bm25]),
         (
             SearchScope.communities,
-            [CommunitySearchMethod.bm25, CommunitySearchMethod.cosine_similarity],
+            [SearchMethod.bm25, SearchMethod.cosine_similarity],
         ),
     ],
 )
@@ -59,15 +62,15 @@ def test_build_search_config_adds_bfs_for_edge_and_node_defaults():
 
     assert config.edge_config is not None
     assert config.edge_config.search_methods == [
-        EdgeSearchMethod.bm25,
-        EdgeSearchMethod.cosine_similarity,
-        EdgeSearchMethod.bfs,
+        SearchMethod.bm25,
+        SearchMethod.cosine_similarity,
+        SearchMethod.bfs,
     ]
     assert config.node_config is not None
     assert config.node_config.search_methods == [
-        NodeSearchMethod.bm25,
-        NodeSearchMethod.cosine_similarity,
-        NodeSearchMethod.bfs,
+        SearchMethod.bm25,
+        SearchMethod.cosine_similarity,
+        SearchMethod.bfs,
     ]
 
 
@@ -85,22 +88,22 @@ def test_build_search_config_subsets_explicit_methods_per_scope():
 
     assert config.edge_config is not None
     assert config.edge_config.search_methods == [
-        EdgeSearchMethod.bm25,
-        EdgeSearchMethod.cosine_similarity,
-        EdgeSearchMethod.bfs,
+        SearchMethod.bm25,
+        SearchMethod.cosine_similarity,
+        SearchMethod.bfs,
     ]
     assert config.node_config is not None
     assert config.node_config.search_methods == [
-        NodeSearchMethod.bm25,
-        NodeSearchMethod.cosine_similarity,
-        NodeSearchMethod.bfs,
+        SearchMethod.bm25,
+        SearchMethod.cosine_similarity,
+        SearchMethod.bfs,
     ]
     assert config.episode_config is not None
-    assert config.episode_config.search_methods == [EpisodeSearchMethod.bm25]
+    assert config.episode_config.search_methods == [SearchMethod.bm25]
     assert config.community_config is not None
     assert config.community_config.search_methods == [
-        CommunitySearchMethod.bm25,
-        CommunitySearchMethod.cosine_similarity,
+        SearchMethod.bm25,
+        SearchMethod.cosine_similarity,
     ]
 
 
@@ -159,7 +162,7 @@ def test_build_search_config_coerces_strings_and_deduplicates_scopes():
 
     assert config.edge_config is None
     assert config.node_config is not None
-    assert config.node_config.search_methods == [NodeSearchMethod.bm25, NodeSearchMethod.bfs]
+    assert config.node_config.search_methods == [SearchMethod.bm25, SearchMethod.bfs]
 
 
 def test_build_search_config_matches_edge_hybrid_rrf_recipe():
@@ -190,16 +193,29 @@ def test_build_search_config_matches_combined_cross_encoder_recipe():
 def test_build_search_config_returns_independent_configs():
     first = build_search_config(scopes=[SearchScope.edges])
     assert first.edge_config is not None
-    first.edge_config.search_methods.clear()
 
     second = build_search_config(scopes=[SearchScope.edges])
 
     assert second.edge_config is not None
-    assert second.edge_config.search_methods == [
-        EdgeSearchMethod.bm25,
-        EdgeSearchMethod.cosine_similarity,
-    ]
     assert first is not second
+    assert first.edge_config is not second.edge_config
+    assert first.edge_config.search_methods is not second.edge_config.search_methods
+    assert first.edge_config.search_methods == [
+        SearchMethod.bm25,
+        SearchMethod.cosine_similarity,
+    ]
+    assert second.edge_config.search_methods == [
+        SearchMethod.bm25,
+        SearchMethod.cosine_similarity,
+    ]
+
+
+def test_build_search_config_supports_edges_and_episodes_with_defaults():
+    config = build_search_config(scopes=[SearchScope.edges, SearchScope.episodes])
+
+    assert config.edge_config is not None
+    assert config.episode_config is not None
+    assert not hasattr(config.episode_config, 'sim_min_score')
 
 
 @pytest.mark.asyncio
@@ -233,23 +249,29 @@ async def test_graphiti_search_builds_config_and_calls_low_level_search():
 
     assert results is expected_results
     args, kwargs = low_level_search.await_args
-    assert args[:3] == (client.clients, 'query', ['tenant'])
-    assert isinstance(args[3], SearchConfig)
-    assert args[3].edge_config is not None
-    assert args[3].edge_config.search_methods == [
-        EdgeSearchMethod.bm25,
-        EdgeSearchMethod.cosine_similarity,
+    assert args == (client.clients, 'query')
+    config = kwargs['config']
+    assert isinstance(config, SearchConfig)
+    assert config.edge_config is not None
+    assert config.edge_config.search_methods == [
+        SearchMethod.bm25,
+        SearchMethod.cosine_similarity,
     ]
-    assert args[3].edge_config.mmr_lambda == 0.3
-    assert args[3].edge_config.sim_min_score == 0.7
-    assert args[3].edge_config.bfs_max_depth == 4
-    assert args[3].episode_config is not None
-    assert args[3].episode_config.search_methods == [EpisodeSearchMethod.bm25]
-    assert args[3].limit == 7
-    assert args[3].reranker_min_score == 0.2
-    assert args[4] is search_filters
-    assert args[5] == 'center'
+    assert config.edge_config.mmr_lambda == 0.3
+    assert config.edge_config.sim_min_score == 0.7
+    assert config.edge_config.bfs_max_depth == 4
+    assert config.episode_config is not None
+    assert config.episode_config.search_methods == [SearchMethod.bm25]
+    assert config.limit == 7
+    assert config.reranker_min_score == 0.2
+    assert kwargs['group_ids'] == ['tenant']
+    assert kwargs['search_filter'] is search_filters
+    assert kwargs['center_node_uuid'] == 'center'
     assert kwargs == {
+        'group_ids': ['tenant'],
+        'config': config,
+        'search_filter': search_filters,
+        'center_node_uuid': 'center',
         'bfs_origin_node_uuids': ['origin'],
         'query_vector': [0.1, 0.2],
         'driver': None,
@@ -286,6 +308,116 @@ async def test_graphiti_search_accepts_a_single_scope_string():
     ) as low_level_search:
         await client.search('query', group_ids=['tenant'], scope='nodes')
 
-    config = low_level_search.await_args.args[3]
+    config = low_level_search.await_args.kwargs['config']
     assert config.edge_config is None
     assert config.node_config is not None
+
+
+@pytest.mark.parametrize(
+    ('config_type', 'scope', 'unsupported_method', 'unsupported_reranker'),
+    [
+        (EdgeSearchConfig, 'edges', 'not_a_method', 'not_a_reranker'),
+        (NodeSearchConfig, 'nodes', 'not_a_method', 'not_a_reranker'),
+        (EpisodeSearchConfig, 'episodes', 'cosine_similarity', 'mmr'),
+        (CommunitySearchConfig, 'communities', 'breadth_first_search', 'node_distance'),
+    ],
+)
+def test_layer_search_configs_reject_unsupported_values(
+    config_type,
+    scope,
+    unsupported_method,
+    unsupported_reranker,
+):
+    with pytest.raises(ValidationError) as method_error:
+        config_type(search_methods=[unsupported_method])
+    assert scope in str(method_error.value)
+    assert unsupported_method in str(method_error.value)
+
+    with pytest.raises(ValidationError) as reranker_error:
+        config_type(search_methods=['bm25'], reranker=unsupported_reranker)
+    assert scope in str(reranker_error.value)
+    assert unsupported_reranker in str(reranker_error.value)
+
+
+@pytest.mark.parametrize(
+    ('config_type', 'method', 'reranker'),
+    [
+        (EdgeSearchConfig, 'bm25', 'rrf'),
+        (NodeSearchConfig, 'breadth_first_search', 'node_distance'),
+        (EpisodeSearchConfig, 'bm25', 'cross_encoder'),
+        (CommunitySearchConfig, 'cosine_similarity', 'mmr'),
+    ],
+)
+def test_layer_search_configs_coerce_strings_to_enums(config_type, method, reranker):
+    config = config_type(search_methods=[method], reranker=reranker)
+
+    assert config.search_methods == [SearchMethod(method)]
+    assert config.reranker is Reranker(reranker)
+
+
+def test_layer_search_configs_forbid_unsupported_fields():
+    with pytest.raises(ValidationError):
+        EpisodeSearchConfig(search_methods=['bm25'], sim_min_score=0.5)
+
+    with pytest.raises(ValidationError):
+        CommunitySearchConfig(search_methods=['bm25'], bfs_max_depth=2)
+
+
+def test_search_recipes_are_frozen_and_model_copy_returns_a_changed_copy():
+    recipe_limit = EDGE_HYBRID_SEARCH_RRF.limit
+
+    with pytest.raises(ValidationError):
+        EDGE_HYBRID_SEARCH_RRF.limit = 5
+
+    assert EDGE_HYBRID_SEARCH_RRF.limit == recipe_limit
+
+    updated_recipe = EDGE_HYBRID_SEARCH_RRF.model_copy(update={'limit': 5})
+
+    assert updated_recipe is not EDGE_HYBRID_SEARCH_RRF
+    assert updated_recipe.limit == 5
+    assert EDGE_HYBRID_SEARCH_RRF.limit == recipe_limit
+
+
+@pytest.mark.asyncio
+async def test_low_level_search_requires_keyword_group_ids():
+    with pytest.raises(TypeError):
+        await search(SimpleNamespace(), 'query', ['tenant'], config=SearchConfig())
+
+
+@pytest.mark.parametrize('group_ids', [None, []])
+@pytest.mark.asyncio
+async def test_low_level_search_rejects_missing_or_empty_group_ids(group_ids):
+    with pytest.raises(GroupIdValidationError):
+        await search(
+            SimpleNamespace(),
+            'query',
+            group_ids=group_ids,
+            config=SearchConfig(),
+        )
+
+
+@pytest.mark.asyncio
+async def test_low_level_search_defaults_to_an_empty_search_filter(monkeypatch):
+    captured_filters = []
+
+    async def fake_edge_search(*args, **kwargs):
+        captured_filters.append(args[6])
+        return [], []
+
+    monkeypatch.setattr('graphiti_core.search.search.edge_search', fake_edge_search)
+
+    clients = SimpleNamespace(
+        driver=SimpleNamespace(),
+        embedder=SimpleNamespace(),
+        cross_encoder=SimpleNamespace(),
+    )
+    await search(
+        clients,
+        'query',
+        group_ids=['tenant'],
+        config=SearchConfig(
+            edge_config=EdgeSearchConfig(search_methods=[SearchMethod.bm25]),
+        ),
+    )
+
+    assert captured_filters == [SearchFilters()]

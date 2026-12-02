@@ -15,10 +15,11 @@ limitations under the License.
 """
 
 from collections.abc import Sequence
+from dataclasses import dataclass
 from enum import Enum
-from typing import cast
+from typing import Any, ClassVar, cast
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from graphiti_core.edges import EntityEdge
 from graphiti_core.nodes import CommunityNode, EntityNode, EpisodicNode
@@ -29,27 +30,6 @@ from graphiti_core.search.search_utils import (
 )
 
 DEFAULT_SEARCH_LIMIT = 10
-
-
-class EdgeSearchMethod(Enum):
-    cosine_similarity = 'cosine_similarity'
-    bm25 = 'bm25'
-    bfs = 'breadth_first_search'
-
-
-class NodeSearchMethod(Enum):
-    cosine_similarity = 'cosine_similarity'
-    bm25 = 'bm25'
-    bfs = 'breadth_first_search'
-
-
-class EpisodeSearchMethod(Enum):
-    bm25 = 'bm25'
-
-
-class CommunitySearchMethod(Enum):
-    cosine_similarity = 'cosine_similarity'
-    bm25 = 'bm25'
 
 
 class SearchScope(str, Enum):
@@ -73,66 +53,116 @@ class Reranker(str, Enum):
     cross_encoder = 'cross_encoder'
 
 
-class EdgeReranker(Enum):
-    rrf = 'reciprocal_rank_fusion'
-    node_distance = 'node_distance'
-    episode_mentions = 'episode_mentions'
-    mmr = 'mmr'
-    cross_encoder = 'cross_encoder'
+@dataclass(frozen=True)
+class _ScopeSearchSupport:
+    methods: tuple[SearchMethod, ...]
+    rerankers: tuple[Reranker, ...]
 
 
-class NodeReranker(Enum):
-    rrf = 'reciprocal_rank_fusion'
-    node_distance = 'node_distance'
-    episode_mentions = 'episode_mentions'
-    mmr = 'mmr'
-    cross_encoder = 'cross_encoder'
+_SCOPE_SEARCH_SUPPORT: dict[SearchScope, _ScopeSearchSupport] = {
+    SearchScope.edges: _ScopeSearchSupport(
+        methods=(SearchMethod.bm25, SearchMethod.cosine_similarity, SearchMethod.bfs),
+        rerankers=(
+            Reranker.rrf,
+            Reranker.mmr,
+            Reranker.node_distance,
+            Reranker.episode_mentions,
+            Reranker.cross_encoder,
+        ),
+    ),
+    SearchScope.nodes: _ScopeSearchSupport(
+        methods=(SearchMethod.bm25, SearchMethod.cosine_similarity, SearchMethod.bfs),
+        rerankers=(
+            Reranker.rrf,
+            Reranker.mmr,
+            Reranker.node_distance,
+            Reranker.episode_mentions,
+            Reranker.cross_encoder,
+        ),
+    ),
+    SearchScope.episodes: _ScopeSearchSupport(
+        methods=(SearchMethod.bm25,),
+        rerankers=(Reranker.rrf, Reranker.cross_encoder),
+    ),
+    SearchScope.communities: _ScopeSearchSupport(
+        methods=(SearchMethod.bm25, SearchMethod.cosine_similarity),
+        rerankers=(Reranker.rrf, Reranker.mmr, Reranker.cross_encoder),
+    ),
+}
 
 
-class EpisodeReranker(Enum):
-    rrf = 'reciprocal_rank_fusion'
-    cross_encoder = 'cross_encoder'
+class _LayerSearchConfig(BaseModel):
+    model_config = ConfigDict(extra='forbid', frozen=True)
+
+    scope: ClassVar[SearchScope]
+    search_methods: list[SearchMethod]
+    reranker: Reranker = Field(default=Reranker.rrf)
+
+    @field_validator('search_methods', mode='before')
+    @classmethod
+    def validate_search_methods(cls, value: Any) -> Any:
+        if not isinstance(value, Sequence) or isinstance(value, str):
+            return value
+
+        for method_value in value:
+            try:
+                method = SearchMethod(method_value)
+            except (TypeError, ValueError):
+                raise ValueError(
+                    f'Search method {method_value!r} is not supported for the {cls.scope.value} scope'
+                ) from None
+            if method not in _SCOPE_SEARCH_SUPPORT[cls.scope].methods:
+                raise ValueError(
+                    f'Search method {method.value!r} is not supported for the {cls.scope.value} scope'
+                )
+
+        return value
+
+    @field_validator('reranker', mode='before')
+    @classmethod
+    def validate_reranker(cls, value: Any) -> Any:
+        try:
+            reranker = Reranker(value)
+        except (TypeError, ValueError):
+            raise ValueError(
+                f'Reranker {value!r} is not supported for the {cls.scope.value} scope'
+            ) from None
+
+        if reranker not in _SCOPE_SEARCH_SUPPORT[cls.scope].rerankers:
+            raise ValueError(
+                f'Reranker {reranker.value!r} is not supported for the {cls.scope.value} scope'
+            )
+
+        return value
 
 
-class CommunityReranker(Enum):
-    rrf = 'reciprocal_rank_fusion'
-    mmr = 'mmr'
-    cross_encoder = 'cross_encoder'
-
-
-class EdgeSearchConfig(BaseModel):
-    search_methods: list[EdgeSearchMethod]
-    reranker: EdgeReranker = Field(default=EdgeReranker.rrf)
+class EdgeSearchConfig(_LayerSearchConfig):
+    scope: ClassVar[SearchScope] = SearchScope.edges
     sim_min_score: float = Field(default=DEFAULT_MIN_SCORE)
     mmr_lambda: float = Field(default=DEFAULT_MMR_LAMBDA)
     bfs_max_depth: int = Field(default=MAX_SEARCH_DEPTH)
 
 
-class NodeSearchConfig(BaseModel):
-    search_methods: list[NodeSearchMethod]
-    reranker: NodeReranker = Field(default=NodeReranker.rrf)
+class NodeSearchConfig(_LayerSearchConfig):
+    scope: ClassVar[SearchScope] = SearchScope.nodes
     sim_min_score: float = Field(default=DEFAULT_MIN_SCORE)
     mmr_lambda: float = Field(default=DEFAULT_MMR_LAMBDA)
     bfs_max_depth: int = Field(default=MAX_SEARCH_DEPTH)
 
 
-class EpisodeSearchConfig(BaseModel):
-    search_methods: list[EpisodeSearchMethod]
-    reranker: EpisodeReranker = Field(default=EpisodeReranker.rrf)
-    sim_min_score: float = Field(default=DEFAULT_MIN_SCORE)
-    mmr_lambda: float = Field(default=DEFAULT_MMR_LAMBDA)
-    bfs_max_depth: int = Field(default=MAX_SEARCH_DEPTH)
+class EpisodeSearchConfig(_LayerSearchConfig):
+    scope: ClassVar[SearchScope] = SearchScope.episodes
 
 
-class CommunitySearchConfig(BaseModel):
-    search_methods: list[CommunitySearchMethod]
-    reranker: CommunityReranker = Field(default=CommunityReranker.rrf)
+class CommunitySearchConfig(_LayerSearchConfig):
+    scope: ClassVar[SearchScope] = SearchScope.communities
     sim_min_score: float = Field(default=DEFAULT_MIN_SCORE)
     mmr_lambda: float = Field(default=DEFAULT_MMR_LAMBDA)
-    bfs_max_depth: int = Field(default=MAX_SEARCH_DEPTH)
 
 
 class SearchConfig(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
     edge_config: EdgeSearchConfig | None = Field(default=None)
     node_config: NodeSearchConfig | None = Field(default=None)
     episode_config: EpisodeSearchConfig | None = Field(default=None)
@@ -141,15 +171,11 @@ class SearchConfig(BaseModel):
     reranker_min_score: float = Field(default=0)
 
 
-_SCOPE_CONFIG_TYPES: dict[SearchScope, tuple[type[Enum], type[Enum], type[BaseModel]]] = {
-    SearchScope.edges: (EdgeSearchMethod, EdgeReranker, EdgeSearchConfig),
-    SearchScope.nodes: (NodeSearchMethod, NodeReranker, NodeSearchConfig),
-    SearchScope.episodes: (EpisodeSearchMethod, EpisodeReranker, EpisodeSearchConfig),
-    SearchScope.communities: (
-        CommunitySearchMethod,
-        CommunityReranker,
-        CommunitySearchConfig,
-    ),
+_SEARCH_CONFIG_TYPES: dict[SearchScope, type[BaseModel]] = {
+    SearchScope.edges: EdgeSearchConfig,
+    SearchScope.nodes: NodeSearchConfig,
+    SearchScope.episodes: EpisodeSearchConfig,
+    SearchScope.communities: CommunitySearchConfig,
 }
 
 _LAYER_SEARCH_CONFIGS = (
@@ -217,37 +243,31 @@ def build_search_config(
     methods_by_scope: dict[SearchScope, list[SearchMethod]] = {}
     if search_methods is None:
         for scope in selected_scopes:
-            layer_search_method, _, _ = _SCOPE_CONFIG_TYPES[scope]
-            supported_names = layer_search_method.__members__
             methods = [
-                SearchMethod[name]
-                for name in ('bm25', 'cosine_similarity')
-                if name in supported_names
+                method
+                for method in (SearchMethod.bm25, SearchMethod.cosine_similarity)
+                if method in _SCOPE_SEARCH_SUPPORT[scope].methods
             ]
             if (
                 scope in (SearchScope.edges, SearchScope.nodes)
                 and bfs_origin_node_uuids
-                and 'bfs' in supported_names
+                and SearchMethod.bfs in _SCOPE_SEARCH_SUPPORT[scope].methods
             ):
                 methods.append(SearchMethod.bfs)
             methods_by_scope[scope] = methods
     else:
         selected_methods = list(dict.fromkeys(SearchMethod(method) for method in search_methods))
         for method in selected_methods:
-            if not any(
-                method.name in _SCOPE_CONFIG_TYPES[scope][0].__members__
-                for scope in selected_scopes
-            ):
+            if not any(method in _SCOPE_SEARCH_SUPPORT[scope].methods for scope in selected_scopes):
                 raise ValueError(
                     f'Search method {method.value!r} is not supported by any selected scope'
                 )
 
         for scope in selected_scopes:
-            layer_search_method, _, _ = _SCOPE_CONFIG_TYPES[scope]
             methods_by_scope[scope] = [
                 method
                 for method in selected_methods
-                if method.name in layer_search_method.__members__
+                if method in _SCOPE_SEARCH_SUPPORT[scope].methods
             ]
 
     for scope, methods in methods_by_scope.items():
@@ -255,8 +275,7 @@ def build_search_config(
             raise ValueError(f'No search methods are supported for scope {scope.value!r}')
 
     for scope in selected_scopes:
-        _, layer_reranker, _ = _SCOPE_CONFIG_TYPES[scope]
-        if selected_reranker.name not in layer_reranker.__members__:
+        if selected_reranker not in _SCOPE_SEARCH_SUPPORT[scope].rerankers:
             raise ValueError(
                 f'Reranker {selected_reranker.value!r} is not supported for scope {scope.value!r}'
             )
@@ -266,19 +285,20 @@ def build_search_config(
 
     layer_configs: dict[SearchScope, _LAYER_SEARCH_CONFIGS] = {}
     for scope in selected_scopes:
-        layer_search_method, layer_reranker, config_type = _SCOPE_CONFIG_TYPES[scope]
-        layer_config = config_type.model_validate(
-            {
-                'search_methods': [
-                    layer_search_method.__members__[method.name]
-                    for method in methods_by_scope[scope]
-                ],
-                'reranker': layer_reranker.__members__[selected_reranker.name],
-                'mmr_lambda': mmr_lambda,
-                'sim_min_score': sim_min_score,
-                'bfs_max_depth': bfs_max_depth,
-            }
-        )
+        layer_config_data: dict[str, Any] = {
+            'search_methods': methods_by_scope[scope],
+            'reranker': selected_reranker,
+        }
+        if scope in (SearchScope.edges, SearchScope.nodes):
+            layer_config_data.update(
+                sim_min_score=sim_min_score,
+                mmr_lambda=mmr_lambda,
+                bfs_max_depth=bfs_max_depth,
+            )
+        elif scope is SearchScope.communities:
+            layer_config_data.update(sim_min_score=sim_min_score, mmr_lambda=mmr_lambda)
+
+        layer_config = _SEARCH_CONFIG_TYPES[scope].model_validate(layer_config_data)
         layer_configs[scope] = cast(_LAYER_SEARCH_CONFIGS, layer_config)
 
     return SearchConfig(
