@@ -16,6 +16,7 @@ limitations under the License.
 
 from __future__ import annotations
 
+import logging
 from typing import Any, Generic, TypeVar
 
 from graphiti_core.driver.driver import GraphDriver, GraphProvider
@@ -24,9 +25,13 @@ from graphiti_core.edges import HasEpisodeEdge, NextEpisodeEdge
 from graphiti_core.errors import EdgeNotFoundError
 from graphiti_core.helpers import parse_db_date
 from graphiti_core.models.edges.edge_db_queries import (
-    HAS_EPISODE_EDGE_SAVE_BULK,
-    NEXT_EPISODE_EDGE_SAVE_BULK,
+    HAS_EPISODE_EDGE_RETURN,
+    HAS_EPISODE_EDGE_SAVE,
+    NEXT_EPISODE_EDGE_RETURN,
+    NEXT_EPISODE_EDGE_SAVE,
 )
+
+logger = logging.getLogger(__name__)
 
 EdgeT = TypeVar('EdgeT', HasEpisodeEdge, NextEpisodeEdge)
 
@@ -39,10 +44,10 @@ class SimpleEdgeOperations(Generic[EdgeT]):
     source_param: str
     target_param: str
     save_query: str
-    save_bulk_query: str
     return_query: str
     route_reads = False
     route_falkordb_groups = False
+    skip_empty_uuids = False
 
     async def _run(
         self,
@@ -67,12 +72,6 @@ class SimpleEdgeOperations(Generic[EdgeT]):
     def _routing_params(self) -> dict[str, str]:
         return {'routing_': 'r'} if self.route_reads else {}
 
-    def _match_query(self, where: str) -> str:
-        return (
-            f'MATCH (n:{self.source_label})-[e:{self.relationship_type}]->'
-            f'(m:{self.target_label})\n{where}'
-        )
-
     async def save(
         self,
         executor: QueryExecutor,
@@ -87,34 +86,17 @@ class SimpleEdgeOperations(Generic[EdgeT]):
             'created_at': edge.created_at,
         }
         await self._run(executor, tx, self.save_query, **params)
+        logger.debug(f'Saved Edge to Graph: {edge.uuid}')
 
     async def save_bulk(
         self,
         executor: QueryExecutor,
         edges: list[EdgeT],
         tx: Transaction | None = None,
-        batch_size: int = 100,
+        batch_size: int = 100,  # noqa: ARG002
     ) -> None:
-        if not edges:
-            return
-
-        edge_records = [
-            {
-                self.source_param: edge.source_node_uuid,
-                self.target_param: edge.target_node_uuid,
-                'uuid': edge.uuid,
-                'group_id': edge.group_id,
-                'created_at': edge.created_at,
-            }
-            for edge in edges
-        ]
-        for start in range(0, len(edge_records), batch_size):
-            await self._run(
-                executor,
-                tx,
-                self.save_bulk_query,
-                edges=edge_records[start : start + batch_size],
-            )
+        for edge in edges:
+            await self.save(executor, edge, tx=tx)
 
     async def delete(
         self,
@@ -122,25 +104,52 @@ class SimpleEdgeOperations(Generic[EdgeT]):
         edge: EdgeT,
         tx: Transaction | None = None,
     ) -> None:
-        query = self._match_query('WHERE e.uuid = $uuid\nDELETE e')
-        await self._run(executor, tx, query, uuid=edge.uuid)
+        query = f"""
+            MATCH (n:{self.source_label})-[e:{self.relationship_type} {{uuid: $uuid, group_id: $group_id}}]->(m:{self.target_label})
+            DELETE e
+        """
+        await self._run(executor, tx, query, uuid=edge.uuid, group_id=edge.group_id)
+        logger.debug(f'Deleted Edge: {edge.uuid}')
 
     async def delete_by_uuids(
         self,
         executor: QueryExecutor,
         uuids: list[str],
+        group_id: str,
         tx: Transaction | None = None,
     ) -> None:
-        if not uuids:
+        if not uuids and self.skip_empty_uuids:
             return
-        query = self._match_query('WHERE e.uuid IN $uuids\nDELETE e')
-        await self._run(executor, tx, query, uuids=uuids)
+        query = f"""
+            MATCH (n:{self.source_label})-[e:{self.relationship_type}]->(m:{self.target_label})
+            WHERE e.uuid IN $uuids AND e.group_id = $group_id
+            DELETE e
+        """
+        await self._run(executor, tx, query, uuids=uuids, group_id=group_id)
 
-    async def get_by_uuid(self, executor: QueryExecutor, uuid: str) -> EdgeT:
-        query = self._match_query('WHERE e.uuid = $uuid') + '\nRETURN\n' + self.return_query
+    async def delete_by_group_id(
+        self,
+        executor: QueryExecutor,
+        group_id: str,
+        tx: Transaction | None = None,
+        batch_size: int = 100,  # noqa: ARG002
+    ) -> None:
+        query = f"""
+            MATCH (:{self.source_label})-[r:{self.relationship_type}]->(:{self.target_label})
+            WHERE r.group_id = $group_id
+            DELETE r
+        """
+        await self._run(executor, tx, query, group_id=group_id)
+
+    async def get_by_uuid(self, executor: QueryExecutor, uuid: str, group_id: str) -> EdgeT:
+        query = f"""
+            MATCH (n:{self.source_label})-[e:{self.relationship_type} {{uuid: $uuid, group_id: $group_id}}]->(m:{self.target_label})
+            RETURN
+            """ + self.return_query
         records, _, _ = await executor.execute_query(
             query,
             uuid=uuid,
+            group_id=group_id,
             **self._routing_params(),
         )
         edges = [self._edge_from_record(record) for record in records]
@@ -148,13 +157,23 @@ class SimpleEdgeOperations(Generic[EdgeT]):
             raise EdgeNotFoundError(uuid)
         return edges[0]
 
-    async def get_by_uuids(self, executor: QueryExecutor, uuids: list[str]) -> list[EdgeT]:
-        if not uuids:
+    async def get_by_uuids(
+        self,
+        executor: QueryExecutor,
+        uuids: list[str],
+        group_id: str,
+    ) -> list[EdgeT]:
+        if not uuids and self.skip_empty_uuids:
             return []
-        query = self._match_query('WHERE e.uuid IN $uuids') + '\nRETURN\n' + self.return_query
+        query = f"""
+            MATCH (n:{self.source_label})-[e:{self.relationship_type}]->(m:{self.target_label})
+            WHERE e.uuid IN $uuids AND e.group_id = $group_id
+            RETURN
+            """ + self.return_query
         records, _, _ = await executor.execute_query(
             query,
             uuids=uuids,
+            group_id=group_id,
             **self._routing_params(),
         )
         return [self._edge_from_record(record) for record in records]
@@ -188,26 +207,28 @@ class SimpleEdgeOperations(Generic[EdgeT]):
                 edges.sort(key=lambda edge: edge.uuid, reverse=True)
                 return edges[:limit] if limit is not None else edges
 
-        conditions = ['e.group_id IN $group_ids']
-        params: dict[str, Any] = {'group_ids': group_ids}
-        if uuid_cursor is not None:
-            conditions.append('e.uuid < $uuid')
-            params['uuid'] = uuid_cursor
-        if limit is not None:
-            params['limit'] = limit
-
+        cursor_clause = 'AND e.uuid < $uuid' if uuid_cursor else ''
+        limit_clause = 'LIMIT $limit' if limit is not None else ''
         query = (
-            self._match_query('WHERE ' + ' AND '.join(conditions))
-            + '\nRETURN\n'
+            f"""
+            MATCH (n:{self.source_label})-[e:{self.relationship_type}]->(m:{self.target_label})
+            WHERE e.group_id IN $group_ids
+            """
+            + cursor_clause
+            + """
+            RETURN
+            """
             + self.return_query
-            + '\nORDER BY e.uuid DESC'
+            + """
+            ORDER BY e.uuid DESC
+            """
+            + limit_clause
         )
-        if limit is not None:
-            query += '\nLIMIT $limit'
-
         records, _, _ = await executor.execute_query(
             query,
-            **params,
+            group_ids=group_ids,
+            uuid=uuid_cursor,
+            limit=limit,
             **self._routing_params(),
         )
         return [self._edge_from_record(record) for record in records]
@@ -220,14 +241,8 @@ class HasEpisodeEdgeOperationsBase(SimpleEdgeOperations[HasEpisodeEdge]):
     target_label = 'Episodic'
     source_param = 'saga_uuid'
     target_param = 'episode_uuid'
-    save_bulk_query = HAS_EPISODE_EDGE_SAVE_BULK
-    return_query = """
-        e.uuid AS uuid,
-        e.group_id AS group_id,
-        n.uuid AS source_node_uuid,
-        m.uuid AS target_node_uuid,
-        e.created_at AS created_at
-    """
+    save_query = HAS_EPISODE_EDGE_SAVE
+    return_query = HAS_EPISODE_EDGE_RETURN
 
 
 class NextEpisodeEdgeOperationsBase(SimpleEdgeOperations[NextEpisodeEdge]):
@@ -237,11 +252,5 @@ class NextEpisodeEdgeOperationsBase(SimpleEdgeOperations[NextEpisodeEdge]):
     target_label = 'Episodic'
     source_param = 'source_episode_uuid'
     target_param = 'target_episode_uuid'
-    save_bulk_query = NEXT_EPISODE_EDGE_SAVE_BULK
-    return_query = """
-        e.uuid AS uuid,
-        e.group_id AS group_id,
-        n.uuid AS source_node_uuid,
-        m.uuid AS target_node_uuid,
-        e.created_at AS created_at
-    """
+    save_query = NEXT_EPISODE_EDGE_SAVE
+    return_query = NEXT_EPISODE_EDGE_RETURN

@@ -19,7 +19,10 @@ from datetime import datetime
 from typing import Any
 
 from graphiti_core.driver.driver import GraphDriver, GraphProvider
-from graphiti_core.driver.operations.episode_node_ops import EpisodeNodeOperations
+from graphiti_core.driver.operations.episode_node_ops import (
+    EpisodeNodeOperations,
+    serialize_episode_metadata,
+)
 from graphiti_core.driver.query_executor import QueryExecutor, Transaction
 from graphiti_core.driver.record_parsers import episodic_node_from_record
 from graphiti_core.errors import NodeNotFoundError
@@ -51,6 +54,7 @@ class FalkorEpisodeNodeOperations(EpisodeNodeOperations):
             'created_at': node.created_at,
             'valid_at': node.valid_at,
             'source': node.source.value,
+            'episode_metadata': serialize_episode_metadata(node.episode_metadata),
         }
         if tx is not None:
             await tx.run(query, **params)
@@ -71,6 +75,7 @@ class FalkorEpisodeNodeOperations(EpisodeNodeOperations):
             ep = dict(node)
             ep['source'] = str(ep['source'].value)
             ep.pop('labels', None)
+            ep['episode_metadata'] = serialize_episode_metadata(ep.get('episode_metadata'))
             episodes.append(ep)
 
         query = get_episode_node_save_bulk_query(GraphProvider.FALKORDB)

@@ -26,6 +26,14 @@ def test_prompt_override_groups_match_registry():
 
 def test_nested_route_and_override_fields_match_prompt_groups():
     group_classes = {
+        'classify_entity_subtype': (
+            PromptRoutes.ClassifyEntitySubtype,
+            LLMPromptOverrides.ClassifyEntitySubtype,
+        ),
+        'classify_edge_subtype': (
+            PromptRoutes.ClassifyEdgeSubtype,
+            LLMPromptOverrides.ClassifyEdgeSubtype,
+        ),
         'extract_nodes': (PromptRoutes.ExtractNodes, LLMPromptOverrides.ExtractNodes),
         'dedupe_nodes': (PromptRoutes.DedupeNodes, LLMPromptOverrides.DedupeNodes),
         'extract_edges': (PromptRoutes.ExtractEdges, LLMPromptOverrides.ExtractEdges),

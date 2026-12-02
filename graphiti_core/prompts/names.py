@@ -18,6 +18,8 @@ from typing import Literal
 
 # Keep in sync with PROMPT_GROUPS / BUILTIN_PROMPT_SPECS in lib.py.
 PromptGroup = Literal[
+    'classify_entity_subtype',
+    'classify_edge_subtype',
     'extract_nodes',
     'dedupe_nodes',
     'extract_edges',
@@ -29,6 +31,8 @@ PromptGroup = Literal[
 ]
 
 PromptName = Literal[
+    'classify_entity_subtype.classify',
+    'classify_edge_subtype.classify',
     'extract_nodes.extract_message',
     'extract_nodes.extract_json',
     'extract_nodes.extract_text',

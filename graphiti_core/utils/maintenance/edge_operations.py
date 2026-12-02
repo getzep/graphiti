@@ -57,6 +57,11 @@ from graphiti_core.utils.maintenance.dangling_endpoints import (
     prune_unreferenced_materialized_nodes,
 )
 from graphiti_core.utils.maintenance.dedup_helpers import normalize_string_exact
+from graphiti_core.utils.maintenance.edge_type_hierarchy import (
+    classify_edge_subtypes,
+    is_strict_ancestor,
+    top_level_edge_types,
+)
 from graphiti_core.utils.maintenance.extraction_utils import build_edge_types_context
 from graphiti_core.utils.maintenance.temporal_edge_utils import (
     apply_extracted_timestamps,
@@ -172,12 +177,17 @@ async def extract_edges(
     extract_edges_max_tokens = 16384
     llm_client = clients.llm_client
 
-    edge_types_context = build_edge_types_context(edge_types, edge_type_map)
+    prompt_edge_types = top_level_edge_types(edge_types)
+    edge_types_context = build_edge_types_context(
+        prompt_edge_types,
+        edge_type_map,
+        require_edge_type_map=True,
+    )
     if strict_edge_types and not edge_types_context:
         logger.debug('No edge types available for strict edge extraction')
         return [], []
 
-    allowed_edge_type_names = set(edge_types or {}) if strict_edge_types else None
+    allowed_edge_type_names = set(prompt_edge_types or {}) if strict_edge_types else None
 
     # Build normalized name-to-node mapping for validation / materialization
     name_to_node: dict[str, EntityNode] = {
@@ -490,6 +500,7 @@ async def resolve_extracted_edges(
     strict_edge_types: bool = False,
     invalidated_by: dict[str, list[str]] | None = None,
     trace: 'ResolutionTrace | None' = None,
+    custom_extraction_instructions: str | None = None,
 ) -> tuple[list[EntityEdge], list[EntityEdge], list[EntityEdge]]:
     """Resolve extracted edges against existing graph context.
 
@@ -548,6 +559,32 @@ async def resolve_extracted_edges(
     extracted_edges, edge_types_lst = enforce_edge_type_signatures(
         extracted_edges, edge_types_lst, edge_type_map, strict_edge_types
     )
+
+    if extracted_edges:
+        await classify_edge_subtypes(
+            clients,
+            extracted_edges,
+            episode,
+            uuid_entity_map,
+            edge_types,
+            edge_type_map,
+            custom_extraction_instructions,
+        )
+        edge_types_lst = []
+        signed_edge_types = {name for names in edge_type_map.values() for name in names}
+        for edge in extracted_edges:
+            matching_types = _edge_types_for_endpoints(
+                edge, uuid_entity_map, edge_types, edge_type_map
+            )
+            if edge.name in edge_types:
+                matching_types[edge.name] = edge_types[edge.name]
+            # Include stored subtype schemas so edge deduplication keeps subtype attributes.
+            for candidate_name, candidate_model in edge_types.items():
+                if is_strict_ancestor(edge.name, candidate_name, edge_types) and (
+                    candidate_name not in signed_edge_types or candidate_name in matching_types
+                ):
+                    matching_types[candidate_name] = candidate_model
+            edge_types_lst.append(matching_types)
 
     # Fast path: deduplicate same-direction and same-type reverse-direction matches
     seen: dict[tuple[str, str, str], EntityEdge] = {}

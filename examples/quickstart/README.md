@@ -75,7 +75,7 @@ python quickstart_neptune.py
 - **Adding Episodes**: Adding text content that will be analyzed and converted into knowledge graph nodes and edges
 - **Edge Search Functionality**: Performing hybrid searches that combine semantic similarity and BM25 retrieval to find relationships (edges)
 - **Graph-Aware Search**: Using the source node UUID from the top search result to rerank additional search results based on graph distance
-- **Node Search Using Recipes**: Using predefined search configurations like NODE_HYBRID_SEARCH_RRF to directly search for nodes rather than edges
+- **Node Search**: Using `scope='nodes'` to search for nodes rather than edges
 - **Result Processing**: Understanding the structure of search results including facts, nodes, and temporal metadata
 
 ## Next Steps
@@ -85,7 +85,7 @@ After running this example, you can:
 1. Modify the episode content to add your own information
 2. Try different search queries to explore the knowledge extraction
 3. Experiment with different center nodes for graph-distance-based reranking
-4. Try other predefined search recipes from `graphiti_core.search.search_config_recipes`
+4. Try other scopes and rerankers with `graphiti_core.search.search_config`
 5. Explore the more advanced examples in the other directories
 
 ## Troubleshooting

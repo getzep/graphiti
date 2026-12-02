@@ -31,6 +31,7 @@ from graphiti_core.prompts.extract_nodes_and_edges import CombinedExtraction, Co
 from graphiti_core.utils.datetime_utils import utc_now
 from graphiti_core.utils.maintenance.dangling_endpoints import materialize_dangling_endpoint_node
 from graphiti_core.utils.maintenance.dedup_helpers import normalize_string_exact
+from graphiti_core.utils.maintenance.edge_type_hierarchy import top_level_edge_types
 from graphiti_core.utils.maintenance.extraction_utils import build_edge_types_context
 from graphiti_core.utils.maintenance.node_operations import (
     _build_entity_types_context,
@@ -118,8 +119,9 @@ async def extract_nodes_and_edges(
         logger.debug('No entity types available for combined extraction after exclusions')
         return [], [], {}
 
+    prompt_edge_types = top_level_edge_types(edge_types)
     edge_types_context = build_edge_types_context(
-        edge_types,
+        prompt_edge_types,
         edge_type_map,
         require_edge_type_map=True,
     )
@@ -128,7 +130,7 @@ async def extract_nodes_and_edges(
         logger.debug('No edge types available for strict combined extraction')
         return [], [], {}
 
-    allowed_edge_type_names = set(edge_types or {}) if strict_edge_types else None
+    allowed_edge_type_names = set(prompt_edge_types or {}) if strict_edge_types else None
 
     # Build context for the combined prompt
     context = {

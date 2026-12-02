@@ -3,7 +3,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
-from pydantic import BaseModel
+from pydantic import BaseModel, create_model
 
 from graphiti_core.edges import EntityEdge
 from graphiti_core.nodes import EntityNode, EpisodicNode
@@ -13,6 +13,7 @@ from graphiti_core.prompts.extract_edges import (
 )
 from graphiti_core.search.search_config import SearchResults
 from graphiti_core.utils.maintenance import edge_operations as edge_ops
+from graphiti_core.utils.maintenance import edge_type_hierarchy
 from graphiti_core.utils.maintenance.edge_operations import (
     extract_edges,
     pair_search_filter,
@@ -603,6 +604,94 @@ async def test_resolve_extracted_edges_applies_signature_before_dedupe(monkeypat
     )
 
     assert [(edge.uuid, edge.name) for edge in resolved] == [(same_fact_valid.uuid, 'MEANS')]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    'use_default_edge_type_map',
+    [False, True],
+    ids=['declared-parent-signature', 'none-uses-default-entity-signature'],
+)
+async def test_resolve_parent_edge_with_stored_subtype_keeps_subtype_attributes(
+    monkeypatch,
+    use_default_edge_type_map,
+):
+    related_to_type = create_model('RELATED_TO')
+    works_for_type = create_model('WORKS_FOR', role=(str | None, None))
+    setattr(works_for_type, edge_type_hierarchy.PARENT_EDGE_TYPE_ATTR, 'RELATED_TO')
+    edge_types = {'RELATED_TO': related_to_type, 'WORKS_FOR': works_for_type}
+
+    extracted_edge = EntityEdge(
+        source_node_uuid='source_uuid',
+        target_node_uuid='target_uuid',
+        name='RELATED_TO',
+        group_id='group_1',
+        fact='Mira has an employment relationship with Acme.',
+        created_at=datetime.now(timezone.utc),
+        valid_at=datetime.now(timezone.utc),
+    )
+    stored_edge = EntityEdge(
+        source_node_uuid='source_uuid',
+        target_node_uuid='target_uuid',
+        name='WORKS_FOR',
+        group_id='group_1',
+        fact='Mira works for Acme.',
+        attributes={'role': 'engineer'},
+        created_at=datetime.now(timezone.utc),
+        valid_at=datetime.now(timezone.utc),
+    )
+    episode = EpisodicNode(
+        uuid='episode_uuid',
+        name='Episode',
+        group_id='group_1',
+        source='message',
+        source_description='desc',
+        content='Mira works for Acme.',
+        valid_at=datetime.now(timezone.utc),
+    )
+    source = EntityNode(uuid='source_uuid', name='Mira', group_id='group_1')
+    target = EntityNode(uuid='target_uuid', name='Acme', group_id='group_1')
+    generate_prompt = AsyncMock(
+        side_effect=[
+            {'duplicate_facts': [0], 'contradicted_facts': []},
+            {'role': 'manager'},
+        ]
+    )
+    monkeypatch.setattr(edge_ops, 'generate_prompt_response', generate_prompt)
+    monkeypatch.setattr(edge_ops, 'classify_edge_subtypes', AsyncMock(return_value=None))
+    monkeypatch.setattr(edge_ops, 'create_entity_edge_embeddings', AsyncMock())
+    monkeypatch.setattr(
+        edge_ops,
+        'search',
+        AsyncMock(
+            side_effect=[
+                SearchResults(edges=[stored_edge]),
+                SearchResults(edges=[]),
+            ]
+        ),
+    )
+    clients = SimpleNamespace(
+        driver=MagicMock(),
+        llm_client=MagicMock(),
+        embedder=MagicMock(),
+        cross_encoder=MagicMock(),
+    )
+
+    edge_type_map = None if use_default_edge_type_map else {('Entity', 'Entity'): ['RELATED_TO']}
+    default_edge_type_map = {('Entity', 'Entity'): list(edge_types)}
+    resolved, _, new_edges = await resolve_extracted_edges(
+        clients,
+        [extracted_edge],
+        episode,
+        [source, target],
+        edge_types,
+        edge_type_map or default_edge_type_map,
+    )
+
+    assert resolved[0].uuid == stored_edge.uuid
+    assert resolved[0].attributes == {'role': 'manager'}
+    assert new_edges == []
+    assert generate_prompt.await_args_list[1].kwargs['response_model'] is works_for_type
 
 
 @pytest.mark.asyncio

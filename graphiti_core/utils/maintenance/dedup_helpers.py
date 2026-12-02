@@ -25,8 +25,12 @@ from functools import lru_cache
 from hashlib import blake2b
 from typing import TYPE_CHECKING
 
+from pydantic import BaseModel
+
 if TYPE_CHECKING:
     from graphiti_core.nodes import EntityNode
+
+from graphiti_core.utils.maintenance.entity_type_hierarchy import entity_type_depth
 
 _NAME_ENTROPY_THRESHOLD = 1.5
 _MIN_NAME_LENGTH = 6
@@ -171,13 +175,30 @@ class DedupResolutionState:
 def promote_resolved_node(
     extracted_node: EntityNode,
     resolved_node: EntityNode,
+    entity_types: dict[str, type[BaseModel]] | None = None,
+    *,
+    merge_attributes: bool = True,
 ) -> EntityNode:
     """Merge useful extracted data into the canonical node and promote its type if needed."""
-    _merge_non_empty_attributes(resolved_node, extracted_node)
+    if merge_attributes:
+        _merge_non_empty_attributes(resolved_node, extracted_node)
 
     resolved_specific_labels = [label for label in resolved_node.labels if label != 'Entity']
     extracted_specific_labels = [label for label in extracted_node.labels if label != 'Entity']
     if not set(resolved_specific_labels) < set(extracted_specific_labels):
+        return resolved_node
+    if entity_types is not None:
+        resolved_depth = max(
+            (entity_type_depth(label, entity_types) for label in resolved_specific_labels),
+            default=0,
+        )
+        extracted_depth = max(
+            (entity_type_depth(label, entity_types) for label in extracted_specific_labels),
+            default=0,
+        )
+        if extracted_depth < resolved_depth:
+            return resolved_node
+    elif len(extracted_specific_labels) <= len(resolved_specific_labels):
         return resolved_node
 
     promoted_labels: list[str] = []
@@ -207,15 +228,21 @@ def _merge_non_empty_attributes(resolved_node: EntityNode, extracted_node: Entit
 def identity_type_for_node(
     node: EntityNode,
     identity_properties: dict[str, list[str]] | None,
+    entity_types: dict[str, type[BaseModel]] | None = None,
 ) -> str | None:
     if not identity_properties:
         return None
 
-    for label in reversed(node.labels):
-        if label != ENTITY_BASE_LABEL and label in identity_properties:
-            return label
-
-    return None
+    candidates = [
+        label
+        for label in node.labels
+        if label != ENTITY_BASE_LABEL and label in identity_properties
+    ]
+    return max(
+        reversed(candidates),
+        key=lambda label: entity_type_depth(label, entity_types),
+        default=None,
+    )
 
 
 def _normalize_identity_value(value: object) -> object | None:
@@ -236,9 +263,15 @@ def _normalize_identity_value(value: object) -> object | None:
 def identity_key_for_node(
     node: EntityNode,
     identity_properties: dict[str, list[str]] | None,
+    entity_types: dict[str, type[BaseModel]] | None = None,
+    identity_type: str | None = None,
 ) -> tuple[str, tuple[tuple[str, object], ...]] | None:
-    identity_type = identity_type_for_node(node, identity_properties)
+    identity_type = identity_type or identity_type_for_node(
+        node, identity_properties, entity_types
+    )
     if identity_type is None or identity_properties is None:
+        return None
+    if identity_type not in node.labels:
         return None
 
     property_names = identity_properties.get(identity_type) or []
@@ -261,6 +294,7 @@ def _resolve_with_identity_properties(
     indexes: DedupCandidateIndexes,
     state: DedupResolutionState,
     identity_properties: dict[str, list[str]] | None,
+    entity_types: dict[str, type[BaseModel]] | None = None,
 ) -> None:
     """Resolve nodes whose configured identity properties exactly match a candidate."""
     if not identity_properties:
@@ -270,7 +304,7 @@ def _resolve_with_identity_properties(
         if state.resolved_nodes[idx] is not None:
             continue
 
-        identity_key = identity_key_for_node(node, identity_properties)
+        identity_key = identity_key_for_node(node, identity_properties, entity_types)
         if identity_key is None:
             continue
 
@@ -278,13 +312,13 @@ def _resolve_with_identity_properties(
             candidate
             for candidate in indexes.existing_nodes
             if candidate.uuid != node.uuid
-            and identity_key_for_node(candidate, identity_properties) == identity_key
+            and identity_key_for_node(candidate, identity_properties, entity_types) == identity_key
         ]
         if not matches:
             continue
 
         matches.sort(key=lambda candidate: (candidate.created_at, candidate.uuid))
-        match = promote_resolved_node(node, matches[0])
+        match = promote_resolved_node(node, matches[0], entity_types)
         state.resolved_nodes[idx] = match
         state.uuid_map[node.uuid] = match.uuid
         state.duplicate_pairs.append((node, match))
@@ -322,6 +356,7 @@ def _resolve_with_similarity(
     extracted_nodes: list[EntityNode],
     indexes: DedupCandidateIndexes,
     state: DedupResolutionState,
+    entity_types: dict[str, type[BaseModel]] | None = None,
 ) -> None:
     """Attempt deterministic resolution using exact name hits and fuzzy MinHash comparisons.
 
@@ -336,7 +371,7 @@ def _resolve_with_similarity(
         # --- exact-name matching (always attempted) ---
         existing_matches = indexes.normalized_existing.get(normalized_exact, [])
         if len(existing_matches) == 1:
-            match = promote_resolved_node(node, existing_matches[0])
+            match = promote_resolved_node(node, existing_matches[0], entity_types)
             state.resolved_nodes[idx] = match
             state.uuid_map[node.uuid] = match.uuid
             if match.uuid != node.uuid:
@@ -370,7 +405,7 @@ def _resolve_with_similarity(
                 best_candidate = indexes.nodes_by_uuid.get(candidate_id)
 
         if best_candidate is not None and best_score >= FUZZY_JACCARD_THRESHOLD:
-            best_candidate = promote_resolved_node(node, best_candidate)
+            best_candidate = promote_resolved_node(node, best_candidate, entity_types)
             state.resolved_nodes[idx] = best_candidate
             state.uuid_map[node.uuid] = best_candidate.uuid
             if best_candidate.uuid != node.uuid:
