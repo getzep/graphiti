@@ -8,8 +8,8 @@ import pytest
 import pytest_asyncio
 from pydantic import BaseModel
 
-import graphiti_core.llm_client.jev_client as jev_module
 import graphiti_core.llm_client.decision_prompts as decision_prompts
+import graphiti_core.llm_client.jev_client as jev_module
 from graphiti_core.llm_client import (
     JevClient,
     JevInputTooLongError,
