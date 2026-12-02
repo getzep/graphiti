@@ -852,6 +852,21 @@ ingestion.
 - [Quick Start](https://help.getzep.com/graphiti/graphiti/quick-start)
 - [Building an agent with LangChain's LangGraph and Graphiti](https://help.getzep.com/graphiti/integrations/lang-graph-agent)
 
+## Versioning and maintenance
+
+Graphiti uses semantic versioning starting with 1.0.0. Breaking changes will appear only in a new major version.
+Minor versions from 1.1 onward will add features and internal changes without breaking the public API.
+
+After 1.0.0, 0.x versions will receive no new features or bug fixes. The final 0.x minor line, 0.32.x, will receive
+CVE security patches only. We will release these patches as patch versions. Versions before 0.32 will receive no
+patches.
+
+You can stay on a 0.x version. There is no forced migration or service cutoff. The 1.0 migration guide will be at
+`docs/migration-1.0.md`.
+
+This policy applies only to Graphiti. The Zep SDKs have their own support policy. The Graphiti team will announce the
+end date for 0.32.x security patches in this README.
+
 ## Telemetry
 
 Graphiti collects anonymous usage statistics to help us understand how the framework is being used and improve it for
