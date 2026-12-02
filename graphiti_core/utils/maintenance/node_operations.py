@@ -17,9 +17,10 @@ limitations under the License.
 import logging
 from collections.abc import Awaitable, Callable
 from time import time
+from types import new_class
 from typing import TYPE_CHECKING, Any
 
-from pydantic import BaseModel, create_model
+from pydantic import BaseModel
 
 from graphiti_core.edges import EntityEdge
 from graphiti_core.graphiti_types import GraphitiClients, generate_prompt_response
@@ -1049,9 +1050,16 @@ def _entity_type_for_node(
 
     if len(base_types) == 1:
         return entity_type
-    return create_model(
+    merged_config: dict[str, Any] = {}
+    for parent_type in reversed(parent_types):
+        merged_config.update(entity_types[parent_type].model_config)
+    merged_config.update(entity_type.model_config)
+    return new_class(
         f'{type_name}WithAncestors',
-        __base__=tuple(base_types),
+        tuple(base_types),
+        exec_body=lambda namespace: namespace.update(
+            {'model_config': merged_config, '__module__': entity_type.__module__}
+        ),
     )
 
 

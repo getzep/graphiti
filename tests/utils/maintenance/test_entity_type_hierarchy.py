@@ -223,6 +223,36 @@ def test_subtype_extraction_model_preserves_parent_validation_settings():
     assert response_model.model_fields['email'].alias == 'emailAddress'
 
 
+def test_subtype_extraction_model_uses_subtype_validation_settings():
+    person_type = create_model(
+        'Person',
+        name=(str, ...),
+        __config__=ConfigDict(extra='forbid'),
+    )
+    employee_type = create_model(
+        'Employee',
+        role=(str, ...),
+        __config__=ConfigDict(extra='allow'),
+    )
+    setattr(employee_type, hierarchy.PARENT_ENTITY_TYPE_ATTR, 'Person')
+    node = EntityNode(
+        name='Mira',
+        group_id='hierarchy-test',
+        labels=['Entity', 'Person', 'Employee'],
+    )
+    response_model = _entity_type_for_node(
+        node,
+        {'Person': person_type, 'Employee': employee_type},
+    )
+    assert response_model is not None
+
+    result = response_model.model_validate(
+        {'name': 'Mira', 'role': 'engineer', 'department': 'operations'}
+    )
+
+    assert result.department == 'operations'
+
+
 @pytest.mark.asyncio
 async def test_summary_extraction_uses_the_most_specific_type(monkeypatch):
     generate_prompt = AsyncMock(
