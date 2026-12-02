@@ -25,6 +25,7 @@ from dotenv import load_dotenv
 from openai import AsyncOpenAI
 
 from graphiti_core import Graphiti
+from graphiti_core.driver.neo4j_driver import Neo4jDriver
 from graphiti_core.embedder.azure_openai import AzureOpenAIEmbedderClient
 from graphiti_core.llm_client.azure_openai_client import AzureOpenAILLMClient
 from graphiti_core.llm_client.config import LLMConfig
@@ -91,9 +92,7 @@ async def main():
 
     # Initialize Graphiti with Neo4j connection and Azure OpenAI clients
     graphiti = Graphiti(
-        neo4j_uri,
-        neo4j_user,
-        neo4j_password,
+        graph_driver=Neo4jDriver(neo4j_uri, neo4j_user, neo4j_password),
         llm_client=llm_client,
         embedder=embedder_client,
     )

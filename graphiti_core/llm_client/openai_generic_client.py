@@ -60,17 +60,15 @@ class OpenAIGenericClient(LLMClient):
     def __init__(
         self,
         config: LLMConfig | None = None,
-        cache: bool = False,
         client: typing.Any = None,
         max_tokens: int = 16384,
         structured_output_mode: StructuredOutputMode = 'json_schema',
     ):
         """
-        Initialize the OpenAIGenericClient with the provided configuration, cache setting, and client.
+        Initialize the OpenAIGenericClient with the provided configuration and client.
 
         Args:
             config (LLMConfig | None): The configuration for the LLM client, including API key, model, base URL, temperature, and max tokens.
-            cache (bool): Whether to use caching for responses. Defaults to False.
             client (Any | None): An optional async client instance to use. If not provided, a new AsyncOpenAI client is created.
             max_tokens (int): The maximum number of tokens to generate. Defaults to 16384 (16K) for better compatibility with local models.
             structured_output_mode (StructuredOutputMode): Whether to request structured
@@ -81,14 +79,10 @@ class OpenAIGenericClient(LLMClient):
                 by the API.
 
         """
-        # removed caching to simplify the `generate_response` override
-        if cache:
-            raise NotImplementedError('Caching is not implemented for OpenAI')
-
         if config is None:
             config = LLMConfig()
 
-        super().__init__(config, cache)
+        super().__init__(config)
 
         # Override max_tokens to support higher limits for local models
         self.max_tokens = max_tokens
@@ -144,7 +138,7 @@ class OpenAIGenericClient(LLMClient):
         max_tokens: int = DEFAULT_MAX_TOKENS,
         model_size: ModelSize = ModelSize.medium,
         *,
-        model: str | None = None,
+        model: str | None,
     ) -> dict[str, typing.Any]:
         openai_messages: list[ChatCompletionMessageParam] = []
         for m in messages:

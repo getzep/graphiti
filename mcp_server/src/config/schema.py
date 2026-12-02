@@ -188,7 +188,6 @@ class Neo4jProviderConfig(BaseModel):
     username: str = 'neo4j'
     password: str | None = None
     database: str = 'neo4j'
-    use_parallel_runtime: bool = False
 
 
 class FalkorDBProviderConfig(BaseModel):

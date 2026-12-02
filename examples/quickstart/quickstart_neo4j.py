@@ -24,6 +24,7 @@ from logging import INFO
 from dotenv import load_dotenv
 
 from graphiti_core import Graphiti
+from graphiti_core.driver.neo4j_driver import Neo4jDriver
 from graphiti_core.nodes import EpisodeType
 from graphiti_core.search.search_config_recipes import NODE_HYBRID_SEARCH_RRF
 
@@ -64,7 +65,7 @@ async def main():
     #################################################
 
     # Initialize Graphiti with Neo4j connection
-    graphiti = Graphiti(neo4j_uri, neo4j_user, neo4j_password)
+    graphiti = Graphiti(graph_driver=Neo4jDriver(neo4j_uri, neo4j_user, neo4j_password))
 
     try:
         #################################################
@@ -192,17 +193,15 @@ async def main():
         # nodes directly instead of edges.
         #################################################
 
-        # Example: Perform a node search using _search method with standard recipes
-        print(
-            '\nPerforming node search using _search method with standard recipe NODE_HYBRID_SEARCH_RRF:'
-        )
+        # Example: Perform a node search with a standard recipe
+        print('\nPerforming node search with standard recipe NODE_HYBRID_SEARCH_RRF:')
 
         # Use a predefined search configuration recipe and modify its limit
         node_search_config = NODE_HYBRID_SEARCH_RRF.model_copy(deep=True)
         node_search_config.limit = 5  # Limit to 5 results
 
         # Execute the node search
-        node_search_results = await graphiti._search(
+        node_search_results = await graphiti.search_(
             query='California Governor',
             config=node_search_config,
         )

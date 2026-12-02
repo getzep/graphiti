@@ -29,7 +29,6 @@ from graphiti_core.cross_encoder.client import CrossEncoderClient
 from graphiti_core.cross_encoder.openai_reranker_client import OpenAIRerankerClient
 from graphiti_core.decorators import handle_multiple_group_ids
 from graphiti_core.driver.driver import GraphDriver
-from graphiti_core.driver.neo4j_driver import Neo4jDriver
 from graphiti_core.edges import (
     CommunityEdge,
     Edge,
@@ -239,14 +238,11 @@ class AddTripletResults(BaseModel):
 class Graphiti:
     def __init__(
         self,
-        uri: str | None = None,
-        user: str | None = None,
-        password: str | None = None,
+        graph_driver: GraphDriver,
         llm_client: LLMClient | None = None,
         embedder: EmbedderClient | None = None,
         cross_encoder: CrossEncoderClient | None = None,
         store_raw_episode_content: bool = True,
-        graph_driver: GraphDriver | None = None,
         max_coroutines: int | None = None,
         tracer: Tracer | None = None,
         trace_span_prefix: str = 'graphiti',
@@ -262,12 +258,6 @@ class Graphiti:
 
         Parameters
         ----------
-        uri : str
-            The URI of the Neo4j database.
-        user : str
-            The username for authenticating with the Neo4j database.
-        password : str
-            The password for authenticating with the Neo4j database.
         llm_client : LLMClient | None, optional
             An instance of LLMClient for natural language processing tasks.
             If not provided, a default OpenAIClient will be initialized.
@@ -280,17 +270,15 @@ class Graphiti:
             If not provided, a default OpenAIRerankerClient will be initialized.
         store_raw_episode_content : bool, optional
             Whether to store the raw content of episodes. Defaults to True.
-        graph_driver : GraphDriver | None, optional
+        graph_driver : GraphDriver
             An instance of GraphDriver for database operations.
-            If not provided, a default Neo4jDriver will be initialized.
         max_coroutines : int | None, optional
             The maximum number of concurrent operations allowed at each
             `semaphore_gather` call site across the Graphiti ingestion and search
             paths. When set, this value is propagated to all internal
             `semaphore_gather` calls via `GraphitiClients.max_coroutines`, making
             this the recommended way to tune concurrency on a per-instance basis.
-            If not set, the value falls back to the `SEMAPHORE_LIMIT` environment
-            variable (if defined) or the built-in default
+            If not set, the value falls back to the built-in default
             (`DEFAULT_SEMAPHORE_LIMIT`).
 
             Note: this is a per-`semaphore_gather` cap, not a global cap on
@@ -364,12 +352,7 @@ class Graphiti:
             if extras:
                 raise ValueError('llm_runtime cannot be combined with: ' + ', '.join(extras) + '.')
 
-        if graph_driver:
-            self.driver = graph_driver
-        else:
-            if uri is None:
-                raise ValueError('uri must be provided when graph_driver is None')
-            self.driver = Neo4jDriver(uri, user, password)
+        self.driver = graph_driver
 
         self.store_raw_episode_content = store_raw_episode_content
         self.max_coroutines = max_coroutines
@@ -518,7 +501,9 @@ class Graphiti:
         in a context manager or a shutdown hook.
 
         Example:
-            graphiti = Graphiti(uri, user, password)
+            from graphiti_core.driver.neo4j_driver import Neo4jDriver
+
+            graphiti = Graphiti(graph_driver=Neo4jDriver(uri, user, password))
             try:
                 # Use graphiti...
             finally:
@@ -2373,20 +2358,6 @@ class Graphiti:
         ).edges
 
         return edges
-
-    async def _search(
-        self,
-        query: str,
-        config: SearchConfig,
-        group_ids: list[str] | None = None,
-        center_node_uuid: str | None = None,
-        bfs_origin_node_uuids: list[str] | None = None,
-        search_filter: SearchFilters | None = None,
-    ) -> SearchResults:
-        """DEPRECATED"""
-        return await self.search_(
-            query, config, group_ids, center_node_uuid, bfs_origin_node_uuids, search_filter
-        )
 
     @handle_multiple_group_ids
     async def search_(

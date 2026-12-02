@@ -73,7 +73,6 @@ class AnthropicClient(LLMClient):
 
     Args:
         config: A configuration object for the LLM.
-        cache: Whether to cache the LLM responses.
         client: An optional client instance to use.
         max_tokens: The maximum number of tokens to generate.
 
@@ -91,7 +90,6 @@ class AnthropicClient(LLMClient):
     def __init__(
         self,
         config: LLMConfig | None = None,
-        cache: bool = False,
         client: AsyncAnthropic | None = None,
         max_tokens: int = DEFAULT_MAX_TOKENS,
     ) -> None:
@@ -103,7 +101,7 @@ class AnthropicClient(LLMClient):
         if config.model is None:
             config.model = DEFAULT_MODEL
 
-        super().__init__(config, cache)
+        super().__init__(config)
         if self.temperature not in (None, DEFAULT_TEMPERATURE):
             logger.warning(
                 'AnthropicClient ignores temperature=%s because anthropic SDK 1.0 and later do not '
@@ -231,7 +229,7 @@ class AnthropicClient(LLMClient):
         max_tokens: int | None = None,
         model_size: ModelSize = ModelSize.medium,
         *,
-        model: str | None = None,
+        model: str | None,
     ) -> tuple[dict[str, typing.Any], int, int]:
         """
         Generate a response from the Anthropic LLM using tool-based approach for all requests.

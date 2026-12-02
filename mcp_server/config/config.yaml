@@ -87,7 +87,6 @@ database:
       username: ${NEO4J_USER:neo4j}
       password: ${NEO4J_PASSWORD}
       database: ${NEO4J_DATABASE:neo4j}
-      use_parallel_runtime: ${USE_PARALLEL_RUNTIME:false}
 
 graphiti:
   group_id: ${GRAPHITI_GROUP_ID:main}

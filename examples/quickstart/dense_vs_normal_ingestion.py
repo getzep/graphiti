@@ -24,14 +24,9 @@ This example demonstrates how Graphiti handles different types of content:
 
 2. Dense Content (structured data with many entities):
    - High entity density (many entities per token)
-   - Automatically chunked for reliable extraction
+   - Processed as one episode
    - Examples: bulk data imports, cost reports, entity-dense JSON
 
-The chunking behavior is controlled by environment variables:
-- CHUNK_MIN_TOKENS: Minimum tokens before considering chunking (default: 1000)
-- CHUNK_DENSITY_THRESHOLD: Entity density threshold (default: 0.15)
-- CHUNK_TOKEN_SIZE: Target size per chunk (default: 3000)
-- CHUNK_OVERLAP_TOKENS: Overlap between chunks (default: 200)
 """
 
 import asyncio
@@ -44,6 +39,7 @@ from logging import INFO
 from dotenv import load_dotenv
 
 from graphiti_core import Graphiti
+from graphiti_core.driver.neo4j_driver import Neo4jDriver
 from graphiti_core.nodes import EpisodeType
 
 #################################################
@@ -227,7 +223,7 @@ Assistant: For CI/CD with ECS Fargate, I recommend AWS CodePipeline integrated w
 
 
 async def main():
-    graphiti = Graphiti(neo4j_uri, neo4j_user, neo4j_password)
+    graphiti = Graphiti(graph_driver=Neo4jDriver(neo4j_uri, neo4j_user, neo4j_password))
 
     try:
         #################################################

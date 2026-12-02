@@ -66,7 +66,6 @@ class GLiNER2Client(LLMClient):
     def __init__(
         self,
         config: LLMConfig | None = None,
-        cache: bool = False,
         threshold: float = DEFAULT_THRESHOLD,
         include_confidence: bool = False,
         llm_client: LLMClient | None = None,
@@ -81,7 +80,7 @@ class GLiNER2Client(LLMClient):
         if config is None:
             config = LLMConfig()
 
-        super().__init__(config, cache)
+        super().__init__(config)
 
         self.threshold = threshold
         self.include_confidence = include_confidence
@@ -227,7 +226,7 @@ class GLiNER2Client(LLMClient):
         max_tokens: int = DEFAULT_MAX_TOKENS,
         model_size: ModelSize = ModelSize.medium,
         *,
-        model: str | None = None,
+        model: str | None,
     ) -> dict[str, typing.Any]:
         # String model ids cannot select a GLiNER2 weight bound at init; ignore them.
         gliner_model = self._get_model_for_size(model_size)
@@ -292,26 +291,14 @@ class GLiNER2Client(LLMClient):
             attributes: dict[str, typing.Any] = {
                 'llm.provider': 'gliner2',
                 'model.size': model_size.value,
-                'cache.enabled': self.cache_enabled,
             }
             if prompt_name:
                 attributes['prompt.name'] = prompt_name
             span.add_attributes(attributes)
 
-            # Check cache
-            if self.cache_enabled and self.cache_dir is not None:
-                cache_key = self._get_cache_key(messages)
-                cached_response = self.cache_dir.get(cache_key)
-                if cached_response is not None:
-                    logger.debug('Cache hit for %s', cache_key)
-                    span.add_attributes({'cache.hit': True})
-                    return cached_response
-
-            span.add_attributes({'cache.hit': False})
-
             try:
                 response = await self._generate_response_with_retry(
-                    messages, response_model, max_tokens, model_size
+                    messages, response_model, max_tokens, model_size, model=model
                 )
 
                 text = self._extract_text_from_messages(messages)
@@ -322,10 +309,5 @@ class GLiNER2Client(LLMClient):
                 span.set_status('error', str(e))
                 span.record_exception(e)
                 raise
-
-            # Cache response
-            if self.cache_enabled and self.cache_dir is not None:
-                cache_key = self._get_cache_key(messages)
-                self.cache_dir.set(cache_key, response)
 
             return response

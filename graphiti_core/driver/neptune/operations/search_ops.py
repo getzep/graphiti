@@ -50,7 +50,7 @@ logger = logging.getLogger(__name__)
 
 
 class NeptuneSearchOperations(SearchOperations):
-    def __init__(self, driver: NeptuneDriver | None = None):
+    def __init__(self, driver: NeptuneDriver):
         self._driver = driver
 
     # --- Node search ---
@@ -63,8 +63,6 @@ class NeptuneSearchOperations(SearchOperations):
         group_ids: list[str] | None = None,
         limit: int = 10,
     ) -> list[EntityNode]:
-        if self._driver is None:
-            return []
         driver = self._driver
         res = driver.run_aoss_query('node_name_and_summary', query, limit=limit)
         if not res or res.get('hits', {}).get('total', {}).get('value', 0) == 0:
@@ -242,8 +240,6 @@ class NeptuneSearchOperations(SearchOperations):
         group_ids: list[str] | None = None,
         limit: int = 10,
     ) -> list[EntityEdge]:
-        if self._driver is None:
-            return []
         driver = self._driver
         res = driver.run_aoss_query('edge_name_and_fact', query)
         if not res or res.get('hits', {}).get('total', {}).get('value', 0) == 0:
@@ -439,8 +435,6 @@ class NeptuneSearchOperations(SearchOperations):
         group_ids: list[str] | None = None,
         limit: int = 10,
     ) -> list[EpisodicNode]:
-        if self._driver is None:
-            return []
         driver = self._driver
         res = driver.run_aoss_query('episode_content', query, limit=limit)
         if not res or res.get('hits', {}).get('total', {}).get('value', 0) == 0:
@@ -491,8 +485,6 @@ class NeptuneSearchOperations(SearchOperations):
         group_ids: list[str] | None = None,
         limit: int = 10,
     ) -> list[CommunityNode]:
-        if self._driver is None:
-            return []
         driver = self._driver
         res = driver.run_aoss_query('community_name', query, limit=limit)
         if not res or res.get('hits', {}).get('total', {}).get('value', 0) == 0:

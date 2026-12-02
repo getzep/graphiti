@@ -40,9 +40,9 @@ class Versions(TypedDict):
 
 
 def summarize_saga(context: dict[str, Any]) -> list[Message]:
-    saga_name = context.get('saga_name', 'Unknown')
-    existing_summary = context.get('existing_summary', '')
-    episodes = context.get('episodes', [])
+    saga_name = context['saga_name']
+    existing_summary = context['existing_summary']
+    episodes = context['episodes']
 
     episodes_text = '\n---\n'.join(episodes) if episodes else '(no messages)'
 

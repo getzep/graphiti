@@ -82,6 +82,8 @@ uv run azure_openai_neo4j.py
 The example shows how to configure Graphiti to use Azure OpenAI with the OpenAI v1 API:
 
 ```python
+from graphiti_core.driver.neo4j_driver import Neo4jDriver
+
 # Initialize Azure OpenAI client using the standard OpenAI client
 # with Azure's v1 API endpoint
 azure_client = AsyncOpenAI(
@@ -101,9 +103,7 @@ embedder_client = AzureOpenAIEmbedderClient(
 
 # Initialize Graphiti with custom clients
 graphiti = Graphiti(
-    neo4j_uri,
-    neo4j_user,
-    neo4j_password,
+    graph_driver=Neo4jDriver(neo4j_uri, neo4j_user, neo4j_password),
     llm_client=llm_client,
     embedder=embedder_client,
 )

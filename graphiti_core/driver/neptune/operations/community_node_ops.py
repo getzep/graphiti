@@ -37,7 +37,7 @@ logger = logging.getLogger(__name__)
 
 
 class NeptuneCommunityNodeOperations(CommunityNodeOperations):
-    def __init__(self, driver: NeptuneDriver | None = None):
+    def __init__(self, driver: NeptuneDriver):
         self._driver = driver
 
     async def save(
@@ -60,11 +60,10 @@ class NeptuneCommunityNodeOperations(CommunityNodeOperations):
         else:
             await executor.execute_query(query, **params)
 
-        if self._driver is not None:
-            self._driver.save_to_aoss(
-                'community_name',
-                [{'uuid': node.uuid, 'name': node.name, 'group_id': node.group_id}],
-            )
+        self._driver.save_to_aoss(
+            'community_name',
+            [{'uuid': node.uuid, 'name': node.name, 'group_id': node.group_id}],
+        )
 
         logger.debug(f'Saved Community Node to Graph: {node.uuid}')
 

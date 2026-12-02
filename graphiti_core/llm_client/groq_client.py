@@ -46,12 +46,12 @@ DEFAULT_MAX_TOKENS = 2048
 
 
 class GroqClient(LLMClient):
-    def __init__(self, config: LLMConfig | None = None, cache: bool = False):
+    def __init__(self, config: LLMConfig | None = None):
         if config is None:
             config = LLMConfig(max_tokens=DEFAULT_MAX_TOKENS)
         elif config.max_tokens is None:
             config.max_tokens = DEFAULT_MAX_TOKENS
-        super().__init__(config, cache)
+        super().__init__(config)
 
         self.client = AsyncGroq(api_key=config.api_key)
 
@@ -62,7 +62,7 @@ class GroqClient(LLMClient):
         max_tokens: int = DEFAULT_MAX_TOKENS,
         model_size: ModelSize = ModelSize.medium,
         *,
-        model: str | None = None,
+        model: str | None,
     ) -> dict[str, typing.Any]:
         msgs: list[ChatCompletionMessageParam] = []
         for m in messages:

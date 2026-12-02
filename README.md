@@ -268,12 +268,10 @@ pip install graphiti-core[neptune]
 Graphiti's ingestion pipelines are designed for high concurrency. By default, concurrency is set low to avoid LLM
 Provider 429 Rate Limit Errors. If you find Graphiti slow, please increase concurrency as described below.
 
-Concurrency controlled by the `SEMAPHORE_LIMIT` environment variable. By default, `SEMAPHORE_LIMIT` is set to `10`
-concurrent operations to help prevent `429` rate limit errors from your LLM provider. If you encounter such errors, try
-lowering this value.
+Set `max_coroutines` on `Graphiti` to control concurrent operations. The default is `20`. If your LLM provider returns
+`429` rate limit errors, set a lower value.
 
-If your LLM provider allows higher throughput, you can increase `SEMAPHORE_LIMIT` to boost episode ingestion
-performance.
+If your LLM provider allows higher throughput, set a higher `max_coroutines` value.
 
 ## Quick Start
 
@@ -456,6 +454,7 @@ Graphiti supports Azure OpenAI for both LLM inference and embeddings using Azure
 ```python
 from openai import AsyncOpenAI
 from graphiti_core import Graphiti
+from graphiti_core.driver.neo4j_driver import Neo4jDriver
 from graphiti_core.llm_client.azure_openai_client import AzureOpenAILLMClient
 from graphiti_core.llm_client.config import LLMConfig
 from graphiti_core.embedder.azure_openai import AzureOpenAIEmbedderClient
@@ -479,9 +478,11 @@ embedder_client = AzureOpenAIEmbedderClient(
 
 # Initialize Graphiti with Azure OpenAI clients
 graphiti = Graphiti(
-    "bolt://localhost:7687",
-    "neo4j",
-    "password",
+    graph_driver=Neo4jDriver(
+        uri="bolt://localhost:7687",
+        user="neo4j",
+        password="password",
+    ),
     llm_client=llm_client,
     embedder=embedder_client,
 )
@@ -515,6 +516,7 @@ pip install "graphiti-core[google-genai]"
 
 ```python
 from graphiti_core import Graphiti
+from graphiti_core.driver.neo4j_driver import Neo4jDriver
 from graphiti_core.llm_client.gemini_client import GeminiClient, LLMConfig
 from graphiti_core.embedder.gemini import GeminiEmbedder, GeminiEmbedderConfig
 from graphiti_core.cross_encoder.gemini_reranker_client import GeminiRerankerClient
@@ -524,9 +526,11 @@ api_key = "<your-google-api-key>"
 
 # Initialize Graphiti with Gemini clients
 graphiti = Graphiti(
-    "bolt://localhost:7687",
-    "neo4j",
-    "password",
+    graph_driver=Neo4jDriver(
+        uri="bolt://localhost:7687",
+        user="neo4j",
+        password="password",
+    ),
     llm_client=GeminiClient(
         config=LLMConfig(
             api_key=api_key,
@@ -573,6 +577,7 @@ ollama pull nomic-embed-text # embeddings
 
 ```python
 from graphiti_core import Graphiti
+from graphiti_core.driver.neo4j_driver import Neo4jDriver
 from graphiti_core.llm_client.config import LLMConfig
 from graphiti_core.llm_client.openai_generic_client import OpenAIGenericClient
 from graphiti_core.embedder.openai import OpenAIEmbedder, OpenAIEmbedderConfig
@@ -590,9 +595,11 @@ llm_client = OpenAIGenericClient(config=llm_config)
 
 # Initialize Graphiti with Ollama clients
 graphiti = Graphiti(
-    "bolt://localhost:7687",
-    "neo4j",
-    "password",
+    graph_driver=Neo4jDriver(
+        uri="bolt://localhost:7687",
+        user="neo4j",
+        password="password",
+    ),
     llm_client=llm_client,
     embedder=OpenAIEmbedder(
         config=OpenAIEmbedderConfig(
@@ -627,7 +634,7 @@ When using smaller or local models:
 - Prefer the most capable model you can run. Very small models frequently emit JSON that doesn't match the requested
   schema, which surfaces as extraction failures.
 - Responses wrapped in Markdown ` ```json ` code fences are stripped automatically.
-- Keep `SEMAPHORE_LIMIT` low (see [above](#default-to-low-concurrency-llm-provider-429-rate-limit-errors)) — local
+- Keep `max_coroutines` low (see [above](#default-to-low-concurrency-llm-provider-429-rate-limit-errors)) — local
   servers and some providers have limited concurrency.
 
 ## Identity properties
@@ -682,7 +689,7 @@ prompt_library = create_prompt_library({
     },
 })
 
-graphiti = Graphiti(..., prompt_library=prompt_library)
+graphiti = Graphiti(graph_driver=driver, prompt_library=prompt_library)
 ```
 
 Unspecified prompts keep the built-in defaults. Returning ``list[Message]`` from an override raises
@@ -736,7 +743,7 @@ runtime = LLMRuntime(
     ),
 )
 
-graphiti = Graphiti(..., llm_runtime=runtime)
+graphiti = Graphiti(graph_driver=driver, llm_runtime=runtime)
 ```
 
 ``LLMModel`` does not have a ``small_id`` field. The runtime passes
@@ -785,7 +792,7 @@ runtime = LLMRuntime(
         dedupe_edges=PromptRoutes.DedupeEdges(resolve_edge=jev_dedupe),
     ),
 )
-graphiti = Graphiti(..., llm_runtime=runtime)
+graphiti = Graphiti(graph_driver=driver, llm_runtime=runtime)
 ```
 
 ### OpenAI Decisions dedupe
@@ -824,7 +831,7 @@ Notes:
 - The mode is off when `concurrent_ingestion` is `None`. Serial ingestion is then the same as before.
 - `enabled_for_group` selects the graphs that use the mode. The other graphs use serial ingestion.
 - `window` is the number of episodes of one graph that are in progress at one time. Each episode also uses up to
-  `SEMAPHORE_LIMIT` concurrent LLM calls, so the mode can send `window x SEMAPHORE_LIMIT` calls at one time.
+  `max_coroutines` concurrent LLM calls, so the mode can send `window x max_coroutines` calls at one time.
   Decrease one of the two values if your LLM provider returns `429` rate limit errors.
 - The default state store is in memory and is for one process. `SQLiteIngestionStateStore` keeps the state in a
   file, so that more than one process on one machine can ingest into the same graph. A host application can supply
@@ -921,7 +928,7 @@ os.environ['GRAPHITI_TELEMETRY_ENABLED'] = 'false'
 # Then initialize Graphiti as usual
 from graphiti_core import Graphiti
 
-graphiti = Graphiti(...)
+graphiti = Graphiti(graph_driver=driver)
 ```
 
 Telemetry is automatically disabled during test runs (when `pytest` is detected).

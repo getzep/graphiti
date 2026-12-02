@@ -553,8 +553,6 @@ class DatabaseDriverFactory:
                     'user': username,
                     'password': password,
                     'database': database,
-                    # Note: use_parallel_runtime would need to be passed
-                    # to the driver after initialization if supported
                 }
 
             case 'falkordb':

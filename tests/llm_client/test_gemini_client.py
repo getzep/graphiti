@@ -51,7 +51,7 @@ def mock_gemini_client():
 def gemini_client(mock_gemini_client):
     """Fixture to create a GeminiClient with a mocked client."""
     config = LLMConfig(api_key='test_api_key', model='test-model', temperature=0.5, max_tokens=1000)
-    client = GeminiClient(config=config, cache=False)
+    client = GeminiClient(config=config)
     # Replace the client's client with our mock to ensure we're using the mock
     client.client = mock_gemini_client
     return client
@@ -66,7 +66,7 @@ class TestGeminiClientInitialization:
         config = LLMConfig(
             api_key='test_api_key', model='test-model', temperature=0.5, max_tokens=1000
         )
-        client = GeminiClient(config=config, cache=False, max_tokens=1000)
+        client = GeminiClient(config=config, max_tokens=1000)
 
         assert client.config == config
         assert client.model == 'test-model'
@@ -77,14 +77,14 @@ class TestGeminiClientInitialization:
     def test_init_with_default_model(self, mock_client):
         """Test initialization with default model when none is provided."""
         config = LLMConfig(api_key='test_api_key', model=DEFAULT_MODEL)
-        client = GeminiClient(config=config, cache=False)
+        client = GeminiClient(config=config)
 
         assert client.model == DEFAULT_MODEL
 
     @patch('google.genai.Client')
     def test_init_without_config(self, mock_client):
         """Test initialization without a config uses defaults."""
-        client = GeminiClient(cache=False)
+        client = GeminiClient()
 
         assert client.config is not None
         # When no config.model is set, it will be None, not DEFAULT_MODEL
@@ -403,9 +403,7 @@ class TestGeminiClientGenerateResponse:
         config = LLMConfig(
             api_key='test_api_key', model='test-model', temperature=0.5, max_tokens=1000
         )
-        client = GeminiClient(
-            config=config, cache=False, max_tokens=2000, client=mock_gemini_client
-        )
+        client = GeminiClient(config=config, max_tokens=2000, client=mock_gemini_client)
 
         messages = [Message(role='user', content='Test message')]
         await client.generate_response(messages)
@@ -417,7 +415,7 @@ class TestGeminiClientGenerateResponse:
 
         # Test case 2: No explicit max_tokens, no instance max_tokens, uses model mapping
         config = LLMConfig(api_key='test_api_key', model='gemini-2.5-flash', temperature=0.5)
-        client = GeminiClient(config=config, cache=False, client=mock_gemini_client)
+        client = GeminiClient(config=config, client=mock_gemini_client)
 
         messages = [Message(role='user', content='Test message')]
         await client.generate_response(messages)
@@ -469,7 +467,7 @@ class TestGeminiClientGenerateResponse:
         for model_name, expected_max_tokens in test_cases:
             # Create client with specific model, no explicit max_tokens to test mapping
             config = LLMConfig(api_key='test_api_key', model=model_name, temperature=0.5)
-            client = GeminiClient(config=config, cache=False, client=mock_gemini_client)
+            client = GeminiClient(config=config, client=mock_gemini_client)
 
             # Call method without explicit max_tokens to test model mapping fallback
             messages = [Message(role='user', content='Test message')]

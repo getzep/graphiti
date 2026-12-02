@@ -93,13 +93,7 @@ def _field_max_length(model: type[BaseModel], field_name: str) -> int | None:
 
 def _field_is_required(model: type[BaseModel], field_name: str) -> bool:
     field_info = model.model_fields.get(field_name)
-    if field_info is None:
-        return False
-    is_required = getattr(field_info, 'is_required', None)
-    if callable(is_required):
-        return bool(is_required())
-    # Older pydantic shape; fall back conservatively.
-    return False
+    return field_info is not None and field_info.is_required()
 
 
 def _check_value_against_cap(value: Any, max_len: int) -> tuple[bool, str, int, int]:

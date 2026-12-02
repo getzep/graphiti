@@ -20,6 +20,7 @@ from datetime import datetime, timezone
 import pandas as pd
 
 from graphiti_core import Graphiti
+from graphiti_core.driver.neo4j_driver import Neo4jDriver
 from graphiti_core.graphiti import AddEpisodeResults
 from graphiti_core.helpers import semaphore_gather
 from graphiti_core.llm_client import LLMConfig, OpenAIClient
@@ -105,7 +106,10 @@ async def build_graph(
 async def build_baseline_graph(multi_session_count: int, session_length: int):
     # Use gpt-6-luna for the graph building baseline
     llm_client = OpenAIClient(config=LLMConfig(model='gpt-6-luna'))
-    graphiti = Graphiti(NEO4J_URI, NEO4j_USER, NEO4j_PASSWORD, llm_client=llm_client)
+    graphiti = Graphiti(
+        graph_driver=Neo4jDriver(NEO4J_URI, NEO4j_USER, NEO4j_PASSWORD),
+        llm_client=llm_client,
+    )
 
     add_episode_results, _ = await build_graph(
         'baseline', multi_session_count, session_length, graphiti
@@ -125,7 +129,10 @@ async def build_baseline_graph(multi_session_count: int, session_length: int):
 async def eval_graph(multi_session_count: int, session_length: int, llm_client=None) -> float:
     if llm_client is None:
         llm_client = OpenAIClient(config=LLMConfig(model='gpt-6-luna'))
-    graphiti = Graphiti(NEO4J_URI, NEO4j_USER, NEO4j_PASSWORD, llm_client=llm_client)
+    graphiti = Graphiti(
+        graph_driver=Neo4jDriver(NEO4J_URI, NEO4j_USER, NEO4j_PASSWORD),
+        llm_client=llm_client,
+    )
     with open('baseline_graph_results.json') as file:
         baseline_results_raw = json.load(file)
 
