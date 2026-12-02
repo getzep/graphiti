@@ -177,6 +177,62 @@ async def test_dedupe_nodes_bulk_promotes_labels_for_name_and_identity_matches(
 
 
 @pytest.mark.asyncio
+async def test_dedupe_nodes_bulk_matches_parent_identity_after_subtype_promotion(monkeypatch):
+    clients = _make_clients()
+    person_type = create_model('Person')
+    employee_type = create_model('Employee')
+    setattr(employee_type, entity_type_hierarchy.PARENT_ENTITY_TYPE_ATTR, 'Person')
+    entity_types = {'Person': person_type, 'Employee': employee_type}
+    identity_properties = {'Person': ['email'], 'Employee': ['employee_id']}
+    canonical = EntityNode(
+        name='Alice Smith',
+        group_id='group',
+        labels=['Entity', 'Person'],
+        attributes={'email': 'alice@example.com'},
+    )
+    promoted_employee = EntityNode(
+        name='Alice Smith',
+        group_id='group',
+        labels=['Entity', 'Person', 'Employee'],
+        attributes={'email': 'alice@example.com', 'employee_id': 'employee-1'},
+    )
+    parent_mention = EntityNode(
+        name='Unrelated alternate name',
+        group_id='group',
+        labels=['Entity', 'Person'],
+        attributes={'email': 'alice@example.com'},
+    )
+    episodes = [_make_episode(str(index)) for index in range(3)]
+
+    async def fake_resolve(
+        clients_arg,
+        nodes_arg,
+        episode_arg,
+        previous_episodes_arg,
+        entity_types_arg,
+        **kwargs,
+    ):
+        return nodes_arg, {node.uuid: node.uuid for node in nodes_arg}, []
+
+    monkeypatch.setattr(bulk_utils, 'resolve_extracted_nodes', fake_resolve)
+
+    nodes_by_episode, uuid_map = await bulk_utils.dedupe_nodes_bulk(
+        clients,
+        [[canonical], [promoted_employee], [parent_mention]],
+        [(episode, []) for episode in episodes],
+        entity_types=entity_types,
+        identity_properties=identity_properties,
+    )
+
+    assert nodes_by_episode[episodes[0].uuid] == [canonical]
+    assert nodes_by_episode[episodes[1].uuid] == [canonical]
+    assert nodes_by_episode[episodes[2].uuid] == [canonical]
+    assert uuid_map[promoted_employee.uuid] == canonical.uuid
+    assert uuid_map[parent_mention.uuid] == canonical.uuid
+    assert canonical.labels == ['Entity', 'Person', 'Employee']
+
+
+@pytest.mark.asyncio
 async def test_dedupe_nodes_bulk_handles_empty_batch(monkeypatch):
     clients = _make_clients()
 

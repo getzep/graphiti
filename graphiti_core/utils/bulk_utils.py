@@ -555,6 +555,23 @@ async def dedupe_nodes_bulk(
         duplicate_pairs.extend((source.uuid, target.uuid) for source, target in duplicates)
 
     canonical_nodes: dict[str, EntityNode] = {}
+    identity_index: dict[tuple[str, tuple[tuple[str, object], ...]], EntityNode] = {}
+
+    def index_identity_keys(node: EntityNode) -> None:
+        if not identity_properties:
+            return
+        for identity_type in node.labels:
+            if identity_type not in identity_properties:
+                continue
+            identity_key = _identity_key_for_node(
+                node,
+                identity_properties,
+                entity_types,
+                identity_type=identity_type,
+            )
+            if identity_key is not None:
+                identity_index[identity_key] = node
+
     for _, resolved_nodes in episode_resolutions:
         for node in resolved_nodes:
             # NOTE: this loop is O(n^2) in the number of nodes inside the batch because we rebuild
@@ -564,6 +581,7 @@ async def dedupe_nodes_bulk(
             # processing.
             if not canonical_nodes:
                 canonical_nodes[node.uuid] = node
+                index_identity_keys(node)
                 continue
 
             existing_candidates = list(canonical_nodes.values())
@@ -571,25 +589,21 @@ async def dedupe_nodes_bulk(
                 # Attribute and summary hydration uses all episodes that mention an identity-typed
                 # node; name and similarity matches use the first episode (#2156).
                 identity_type = _identity_type_for_node(node, identity_properties, entity_types)
-                identity_key = _identity_key_for_node(node, identity_properties, entity_types)
+                identity_key = _identity_key_for_node(
+                    node,
+                    identity_properties,
+                    entity_types,
+                    identity_type=identity_type,
+                )
                 if identity_type is not None and identity_key is not None:
-                    identity_match = next(
-                        (
-                            candidate
-                            for candidate in existing_candidates
-                            if _identity_type_for_node(candidate, identity_properties, entity_types)
-                            == identity_type
-                            and _identity_key_for_node(candidate, identity_properties, entity_types)
-                            == identity_key
-                        ),
-                        None,
-                    )
+                    identity_match = identity_index.get(identity_key)
                     if identity_match is not None:
                         for key, value in node.attributes.items():
                             identity_match.attributes.setdefault(key, value)
                         _promote_resolved_node(
                             node, identity_match, entity_types, merge_attributes=False
                         )
+                        index_identity_keys(identity_match)
                         if identity_match.uuid != node.uuid:
                             duplicate_pairs.append((node.uuid, identity_match.uuid))
                         continue
@@ -605,6 +619,7 @@ async def dedupe_nodes_bulk(
             )
             if exact_match is not None:
                 _promote_resolved_node(node, exact_match, entity_types, merge_attributes=False)
+                index_identity_keys(exact_match)
                 if exact_match.uuid != node.uuid:
                     duplicate_pairs.append((node.uuid, exact_match.uuid))
                 continue
@@ -620,10 +635,12 @@ async def dedupe_nodes_bulk(
             resolved = state.resolved_nodes[0]
             if resolved is None:
                 canonical_nodes[node.uuid] = node
+                index_identity_keys(node)
                 continue
 
             canonical_uuid = resolved.uuid
-            canonical_nodes.setdefault(canonical_uuid, resolved)
+            canonical_node = canonical_nodes.setdefault(canonical_uuid, resolved)
+            index_identity_keys(canonical_node)
             if canonical_uuid != node.uuid:
                 duplicate_pairs.append((node.uuid, canonical_uuid))
 
