@@ -14,13 +14,21 @@ See the License for the specific language governing permissions and
 limitations under the License.
 """
 
+import json
 from abc import ABC, abstractmethod
 from datetime import datetime
+from typing import Any
 
 from graphiti_core.driver.driver import GraphDriver
 from graphiti_core.driver.query_executor import QueryExecutor, Transaction
 from graphiti_core.errors import NodeNotFoundError
 from graphiti_core.nodes import EpisodicNode
+
+
+def serialize_episode_metadata(metadata: dict[str, Any] | None) -> str | None:
+    if metadata is None:
+        return None
+    return json.dumps(metadata)
 
 
 async def get_episode_by_uuid(
