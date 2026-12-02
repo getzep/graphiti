@@ -524,6 +524,7 @@ async def resolve_extracted_edges(
             )
             if edge.name in edge_types:
                 matching_types[edge.name] = edge_types[edge.name]
+            # Include stored subtype schemas so edge deduplication keeps subtype attributes.
             for candidate_name, candidate_model in edge_types.items():
                 if is_strict_ancestor(edge.name, candidate_name, edge_types) and (
                     candidate_name not in signed_edge_types or candidate_name in matching_types
