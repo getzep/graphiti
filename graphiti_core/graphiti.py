@@ -53,7 +53,7 @@ from graphiti_core.edges import (
     create_entity_edge_embeddings,
 )
 from graphiti_core.embedder import EmbedderClient, OpenAIEmbedder
-from graphiti_core.errors import EdgeNotFoundError, NodeNotFoundError
+from graphiti_core.errors import EdgeNotFoundError, GroupIdValidationError, NodeNotFoundError
 from graphiti_core.graphiti_types import (
     GraphitiClients,
     generate_prompt_response,
@@ -169,6 +169,15 @@ def _validate_saga_group(saga: str | SagaNode | None, group_id: str) -> None:
         raise ValueError(f'saga {saga.uuid} does not belong to group {group_id}')
 
 
+async def _reject_uuid_in_another_group(
+    driver: GraphDriver, label: str, uuid: str, group_id: str
+) -> None:
+    query = f'MATCH (n:{label} {{uuid: $uuid}}) RETURN DISTINCT n.group_id AS group_id'
+    records, _, _ = await driver.execute_query(query, uuid=uuid)
+    if any(record['group_id'] != group_id for record in records):
+        raise GroupIdValidationError(group_id)
+
+
 async def _validate_saga_scope(
     saga: str | SagaNode | None, group_id: str, driver: GraphDriver
 ) -> None:
@@ -178,6 +187,7 @@ async def _validate_saga_scope(
     try:
         stored_saga = await require_saga_node_ops(driver).get_by_uuid(driver, saga.uuid, group_id)
     except NodeNotFoundError:
+        await _reject_uuid_in_another_group(driver, 'Saga', saga.uuid, group_id)
         return
     if stored_saga.group_id != group_id:
         raise NodeNotFoundError(saga.uuid)

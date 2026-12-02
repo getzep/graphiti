@@ -33,7 +33,7 @@ from graphiti_core.driver.operations.episode_node_ops import (
     get_episodes_by_uuids,
 )
 from graphiti_core.edges import EntityEdge, HasEpisodeEdge
-from graphiti_core.errors import EdgeNotFoundError, NodeNotFoundError
+from graphiti_core.errors import EdgeNotFoundError, GroupIdValidationError, NodeNotFoundError
 from graphiti_core.graphiti import Graphiti
 from graphiti_core.models.edges.edge_db_queries import (
     HAS_EPISODE_EDGE_SAVE,
@@ -417,6 +417,24 @@ async def test_summarize_saga_rejects_foreign_group_before_llm_or_write(monkeypa
     summary_fetch.assert_not_awaited()
     llm_call.assert_not_awaited()
     save_call.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_saga_uuid_in_another_group_is_rejected(monkeypatch):
+    driver = StubDriver([{'group_id': 'group-b'}])
+    saga = SagaNode(uuid='saga-a', name='saga', group_id='group-a')
+
+    async def get_saga(driver, uuid, group_id):
+        raise NodeNotFoundError(uuid)
+
+    monkeypatch.setattr(driver.saga_node_ops, 'get_by_uuid', get_saga)
+
+    with pytest.raises(GroupIdValidationError):
+        await graphiti_module._validate_saga_scope(saga, 'group-a', driver)
+
+    query, params = driver.calls[0]
+    assert 'MATCH (n:Saga {uuid: $uuid})' in query
+    assert params == {'uuid': 'saga-a'}
 
 
 @pytest.mark.asyncio
