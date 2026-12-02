@@ -18,7 +18,7 @@ import logging
 
 from graphiti_core.nodes import EntityNode
 from graphiti_core.utils.datetime_utils import utc_now
-from graphiti_core.utils.maintenance.dedup_helpers import _normalize_string_exact
+from graphiti_core.utils.maintenance.dedup_helpers import normalize_string_exact
 
 logger = logging.getLogger(__name__)
 
@@ -36,7 +36,7 @@ def materialize_dangling_endpoint_node(
     extracted entities (especially value-like endpoints such as version strings).
     Materializing the missing endpoint keeps the fact instead of dropping it.
     """
-    normalized = _normalize_string_exact(name)
+    normalized = normalize_string_exact(name)
     existing = name_to_node.get(normalized)
     if existing is not None:
         return existing

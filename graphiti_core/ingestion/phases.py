@@ -20,10 +20,11 @@ import logging
 import time
 from collections.abc import Awaitable, Callable
 from datetime import datetime
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 from uuid import NAMESPACE_URL, uuid4, uuid5
 
 from pydantic import BaseModel, Field
+from typing_extensions import TypedDict
 
 from graphiti_core.edges import EntityEdge, EpisodicEdge, HasEpisodeEdge, NextEpisodeEdge
 from graphiti_core.errors import (
@@ -33,7 +34,7 @@ from graphiti_core.errors import (
     UnitInProgressError,
 )
 from graphiti_core.graphiti_types import GraphitiClients, uses_prompt_routing
-from graphiti_core.helpers import semaphore_gather
+from graphiti_core.helpers import default_edge_type_map, semaphore_gather
 from graphiti_core.ingestion.change_set import (
     ChangeSet,
     PatchNode,
@@ -47,6 +48,7 @@ from graphiti_core.ingestion.graph_reader import GraphReader
 from graphiti_core.ingestion.state_store import (
     REASON_APPLY_FAILED,
     Admission,
+    AnalysisStart,
     CommitRecover,
     CommitTurn,
     CommitWait,
@@ -73,19 +75,19 @@ from graphiti_core.utils.bulk_utils import (
     update_entity_nodes_tx,
 )
 from graphiti_core.utils.datetime_utils import ensure_utc, utc_now
-from graphiti_core.utils.maintenance.dedup_helpers import _promote_resolved_node
+from graphiti_core.utils.maintenance.dedup_helpers import promote_resolved_node
 from graphiti_core.utils.maintenance.edge_operations import (
-    _apply_temporal_invalidation,
-    _same_pair_edges,
+    apply_temporal_invalidation,
     build_episodic_edges,
     decide_edge_against_candidates,
     find_exact_duplicate_edge,
+    same_pair_edges,
 )
 from graphiti_core.utils.maintenance.node_operations import (
-    _identity_type_for_node,
     extract_attributes_from_nodes,
     extract_attributes_only_from_nodes,
     extract_nodes,
+    identity_type_for_node,
     resolve_extracted_nodes,
     resolve_nodes_with_candidates,
 )
@@ -96,6 +98,33 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 WaitFn = Callable[[], Awaitable[None]]
+
+CommitReport = TypedDict(
+    'CommitReport',
+    {
+        'turn_wait_ms': float,
+        'duration_ms': float,
+        'delta.unit_count': int,
+        'node.checked': int,
+        'node.collided': int,
+        'node.merged': int,
+        'edge.checked': int,
+        'edge.collided': int,
+        'edge.deduplicated': int,
+        'edge.ended': int,
+        'repair.llm_calls': int,
+        'repair.duration_ms': float,
+        'repair.c3.node_merged': int,
+        'repair.c4a.edge_removed': int,
+        'repair.c5.edge_merged': int,
+        'repair.c6.edge_ended': int,
+        'operation.applied': int,
+        'operation.dropped': int,
+        'apply.attempts': int,
+        'recovered.count': int,
+        'retry': int,
+    },
+)
 
 REPORT_KEYS = (
     'turn_wait_ms',
@@ -122,9 +151,9 @@ REPORT_KEYS = (
 )
 
 
-def new_report() -> dict[str, float]:
+def new_report() -> CommitReport:
     """Return a commit report with each count at zero."""
-    return dict.fromkeys(REPORT_KEYS, 0)
+    return cast(CommitReport, dict.fromkeys(REPORT_KEYS, 0))
 
 
 class AdmittedUnit(BaseModel):
@@ -152,7 +181,7 @@ class CommitResult(BaseModel):
 
     change_set: ChangeSet
     edges: list[EntityEdge] = Field(default_factory=list)
-    report: dict[str, float] = Field(default_factory=dict)
+    report: CommitReport = Field(default_factory=lambda: cast(CommitReport, {}))
 
 
 class UnitLease:
@@ -217,7 +246,7 @@ def _default_wait(config: ConcurrentIngestionConfig) -> WaitFn:
     return wait
 
 
-async def _fail_unit(
+async def fail_unit(
     store: IngestionStateStore, group_id: str, seq: int, error: BaseException
 ) -> None:
     """Release the position of a unit that has no stored final change set."""
@@ -229,12 +258,11 @@ async def _fail_unit(
         logger.debug('could not mark ingestion unit %s of group %s as failed', seq, group_id)
 
 
-def _default_edge_type_map(
-    edge_types: dict[str, type[BaseModel]] | None,
-) -> dict[tuple[str, str], list[str]]:
-    if edge_types is not None:
-        return {('Entity', 'Entity'): list(edge_types.keys())}
-    return {('Entity', 'Entity'): []}
+async def _fail_unit_on_error(
+    store: IngestionStateStore, group_id: str, seq: int, error: BaseException
+) -> None:
+    if not isinstance(error, StaleCommitError):
+        await fail_unit(store, group_id, seq, error)
 
 
 def _written_episode(graphiti: 'Graphiti', episode: EpisodicNode, entity_edges: list[str]):
@@ -351,7 +379,7 @@ async def _fail_admission(
 ) -> None:
     # A unit that a different attempt admitted keeps its position.
     if not admission.existing:
-        await _fail_unit(store, group_id, admission.seq, error)
+        await fail_unit(store, group_id, admission.seq, error)
 
 
 async def admit_episode(
@@ -580,6 +608,30 @@ def _unique_by_uuid(records: list[Any]) -> list[Any]:
     return list(unique.values())
 
 
+def _change_set_from_trace(
+    unit: AdmittedUnit,
+    analysis: AnalysisStart,
+    trace: ResolutionTrace,
+    *,
+    group_id: str,
+    **specific: Any,
+) -> ChangeSet:
+    return ChangeSet(
+        group_id=group_id,
+        unit_id=unit.unit_id,
+        seq=unit.seq,
+        snapshot_seq=analysis.snapshot_seq,
+        analysis_started_at=analysis.started_at,
+        operations=list(trace.operations),
+        seen_node_candidates=trace.seen_node_candidates,
+        seen_node_labels=trace.seen_node_labels,
+        edges_ended_by_candidate=sorted(trace.ended_by_candidate),
+        seen_duplicate_candidates=trace.seen_duplicate_candidates,
+        seen_invalidation_candidates=trace.seen_invalidation_candidates,
+        **specific,
+    )
+
+
 async def _save_analysis(
     graphiti: 'Graphiti',
     store: IngestionStateStore,
@@ -646,7 +698,7 @@ async def analyze_episode(
                 [
                     node
                     for node in extracted_nodes
-                    if _identity_type_for_node(node, identity_properties) is not None
+                    if identity_type_for_node(node, identity_properties) is not None
                 ]
                 if identity_properties
                 else []
@@ -677,7 +729,7 @@ async def analyze_episode(
                 episode,
                 extracted_nodes,
                 previous_episodes,
-                edge_type_map or _default_edge_type_map(edge_types),
+                edge_type_map or default_edge_type_map(edge_types),
                 group_id,
                 edge_types,
                 nodes,
@@ -690,12 +742,11 @@ async def analyze_episode(
             )
 
             nodes = _unique_by_uuid(nodes)
-            change_set = ChangeSet(
+            change_set = _change_set_from_trace(
+                unit,
+                analysis,
+                trace,
                 group_id=group_id,
-                unit_id=unit.unit_id,
-                seq=unit.seq,
-                snapshot_seq=analysis.snapshot_seq,
-                analysis_started_at=analysis.started_at,
                 episodes=[
                     _written_episode(
                         graphiti,
@@ -708,22 +759,12 @@ async def analyze_episode(
                 episodic_edges=build_episodic_edges(
                     nodes, [episode.uuid], unit.created_at, node_episode_index_map
                 ),
-                operations=list(trace.operations),
                 node_uuids=[node.uuid for node in nodes],
                 node_first_episode={node.uuid: episode.uuid for node in nodes},
-                seen_node_candidates=trace.seen_node_candidates,
-                seen_node_labels=trace.seen_node_labels,
-                edges_ended_by_candidate=sorted(trace.ended_by_candidate),
-                seen_duplicate_candidates=trace.seen_duplicate_candidates,
-                seen_invalidation_candidates=trace.seen_invalidation_candidates,
             )
             await _save_analysis(graphiti, store, unit, change_set, clients, span, start)
-        except StaleCommitError:
-            # The unit has a stored change set from a different attempt. It keeps its
-            # position.
-            raise
         except BaseException as error:
-            await _fail_unit(store, group_id, unit.seq, error)
+            await _fail_unit_on_error(store, group_id, unit.seq, error)
             raise
         return change_set
 
@@ -750,7 +791,7 @@ async def analyze_bulk(
     """
     group_id, _driver, clients = _unit_request_scope(graphiti, unit)
     episode_context = list(zip(unit.episodes, unit.previous_episodes, strict=True))
-    resolved_edge_type_map = edge_type_map or _default_edge_type_map(edge_types)
+    resolved_edge_type_map = edge_type_map or default_edge_type_map(edge_types)
 
     with graphiti.tracer.start_span('ingest.analyze') as span:
         start = time.time()
@@ -833,12 +874,11 @@ async def analyze_bulk(
             edges_to_save = [*resolved_edges, *invalidated_edges]
             # An extracted edge is a key of the candidate record of the trace.
             created_edge_uuids = set(trace.seen_duplicate_candidates)
-            change_set = ChangeSet(
+            change_set = _change_set_from_trace(
+                unit,
+                analysis,
+                trace,
                 group_id=group_id,
-                unit_id=unit.unit_id,
-                seq=unit.seq,
-                snapshot_seq=analysis.snapshot_seq,
-                analysis_started_at=analysis.started_at,
                 episodes=[
                     _written_episode(
                         graphiti,
@@ -854,22 +894,12 @@ async def analyze_bulk(
                 episodic_edges=_unique_episodic_edges(
                     resolve_edge_pointers(episodic_edges, final_uuid_map)
                 ),
-                operations=list(trace.operations),
                 node_uuids=[node.uuid for node in nodes],
                 node_first_episode=node_first_episode,
-                seen_node_candidates=trace.seen_node_candidates,
-                seen_node_labels=trace.seen_node_labels,
-                edges_ended_by_candidate=sorted(trace.ended_by_candidate),
-                seen_duplicate_candidates=trace.seen_duplicate_candidates,
-                seen_invalidation_candidates=trace.seen_invalidation_candidates,
             )
             await _save_analysis(graphiti, store, unit, change_set, clients, span, start)
-        except StaleCommitError:
-            # The unit has a stored change set from a different attempt. It keeps its
-            # position.
-            raise
         except BaseException as error:
-            await _fail_unit(store, group_id, unit.seq, error)
+            await _fail_unit_on_error(store, group_id, unit.seq, error)
             raise
         return change_set
 
@@ -917,7 +947,7 @@ async def _repair_nodes(
     unit: AdmittedUnit,
     entity_types: dict[str, type[BaseModel]] | None,
     identity_properties: dict[str, list[str]] | None,
-    report: dict[str, float],
+    report: CommitReport,
 ) -> None:
     """Step C3: resolve each created node that has a candidate that the analysis did not see."""
     created = list(final.create_nodes)
@@ -963,7 +993,7 @@ async def _repair_nodes(
         # phase of an earlier unit possibly wrote a promoted label after that read.
         labels_before = set(final.seen_node_labels.get(node_uuid, node.labels))
         for patch in delta_patches:
-            _promote_resolved_node(patch_as_node(node, patch), node)
+            promote_resolved_node(patch_as_node(node, patch), node)
         patch_changed[node_uuid] = (
             any(patch.attributes for patch in delta_patches) or set(node.labels) != labels_before
         )
@@ -1032,7 +1062,7 @@ async def _repair_nodes(
     report['repair.c3.node_merged'] = len(merged)
 
 
-def _remap_edges(final: ChangeSet, report: dict[str, float]) -> None:
+def _remap_edges(final: ChangeSet, report: CommitReport) -> None:
     """Steps C4 and C4a: apply the UUID map to all edges, then remove exact duplicates."""
     if not final.uuid_map:
         return
@@ -1080,7 +1110,7 @@ async def _repair_edges(
     final: ChangeSet,
     delta: Delta,
     unit: AdmittedUnit,
-    report: dict[str, float],
+    report: CommitReport,
 ) -> None:
     """Steps C5 to C7: find and decide the edge duplicates and the edge contradictions."""
     edges = list(final.create_edges)
@@ -1123,7 +1153,7 @@ async def _repair_edges(
                 ]
             )
         )
-        duplicates = _same_pair_edges(
+        duplicates = same_pair_edges(
             edge,
             [
                 current[uuid]
@@ -1192,7 +1222,7 @@ async def _repair_edges(
             # Serial ingestion ends an edge at the earliest contradiction that starts
             # later, so an earlier one of this commit moves the end date.
             _move_end_date_to_earliest_contradiction(edge, decision.contradicted)
-        invalidated = _apply_temporal_invalidation(resolved_edge, list(decision.contradicted))
+        invalidated = apply_temporal_invalidation(resolved_edge, list(decision.contradicted))
         trace.mark_ended_as_candidate(invalidated)
         ended_uuids.extend(candidate.uuid for candidate in invalidated)
         ended_count += len(invalidated) + int(was_open and resolved_edge.expired_at is not None)
@@ -1215,7 +1245,7 @@ async def rebase_change_set(
     reader: GraphReader | None = None,
     entity_types: dict[str, type[BaseModel]] | None = None,
     identity_properties: dict[str, list[str]] | None = None,
-    report: dict[str, float] | None = None,
+    report: CommitReport | None = None,
 ) -> ChangeSet:
     """Repair a change set against the graph and the delta (steps C2a to C7).
 
@@ -1410,7 +1440,7 @@ async def _apply_with_retries(
     final: ChangeSet,
     write_budget: Callable[[], float],
     max_attempts: int,
-    report: dict[str, float],
+    report: CommitReport,
     reader: GraphReader,
     check_turn: Callable[[], Awaitable[None]],
 ) -> list[EntityEdge]:
@@ -1467,7 +1497,7 @@ async def _recover_unit(
     call_started_at: float,
     clock: Callable[[], float],
     turns: dict[int, int],
-    report: dict[str, float],
+    report: CommitReport,
     reader: GraphReader,
 ) -> None:
     """Apply the stored final change set of an earlier unit that stopped, and record its commit.
@@ -1673,7 +1703,7 @@ async def commit_unit(
                 final_saved = True
         except BaseException as error:
             if not final_saved:
-                await _fail_unit(store, group_id, unit.seq, error)
+                await fail_unit(store, group_id, unit.seq, error)
             raise
 
         try:
@@ -1808,7 +1838,7 @@ async def enrich_unit(
                 nodes = await reader.nodes_by_uuids(ready, group_id)
                 for node in nodes:
                     for patch in patches.get(node.uuid, []):
-                        _promote_resolved_node(patch_as_node(node, patch), node)
+                        promote_resolved_node(patch_as_node(node, patch), node)
                 failed_count += await _hydrate_nodes(clients, unit, final, nodes, entity_types)
                 if config.before_enrichment_write is not None:
                     nodes = await config.before_enrichment_write(nodes, unit)

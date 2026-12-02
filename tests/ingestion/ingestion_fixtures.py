@@ -38,8 +38,8 @@ from graphiti_core.nodes import EntityNode, EpisodeType, EpisodicNode
 from graphiti_core.tracer import Tracer, TracerSpan
 from graphiti_core.utils.bulk_utils import update_entity_edges_tx, update_entity_nodes_tx
 from graphiti_core.utils.maintenance.dedup_helpers import (
-    _identity_key_for_node,
-    _normalize_string_exact,
+    identity_key_for_node,
+    normalize_string_exact,
 )
 
 GROUP = 'g'
@@ -181,16 +181,16 @@ class FakeGraph:
         self.log.append('read:node_candidates')
         results = []
         for node in nodes:
-            key = _identity_key_for_node(node, identity_properties)
+            key = identity_key_for_node(node, identity_properties)
             candidates = []
             for stored in self.nodes.values():
                 if stored.uuid in self.hidden or stored.uuid == node.uuid:
                     continue
-                same_name = _normalize_string_exact(stored.name) == _normalize_string_exact(
+                same_name = normalize_string_exact(stored.name) == normalize_string_exact(
                     node.name
                 )
                 same_key = (
-                    key is not None and _identity_key_for_node(stored, identity_properties) == key
+                    key is not None and identity_key_for_node(stored, identity_properties) == key
                 )
                 similar = cosine(stored.name_embedding, node.name_embedding) >= 0.6
                 if same_name or same_key or similar:

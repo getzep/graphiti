@@ -476,7 +476,7 @@ class InMemoryIngestionStateStore(IngestionStateStore):
     async def finish_enrich(self, group_id: str, seq: int, node_uuids: list[str]) -> None:
         group = self._group(group_id)
         pending = group.enrich.get(seq, [])
-        done = set(node_uuids) if pending else set()
+        done = set(node_uuids)
         remaining = [uuid for uuid in pending if uuid not in done]
         if remaining:
             group.enrich[seq] = remaining

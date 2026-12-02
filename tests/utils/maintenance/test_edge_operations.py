@@ -14,11 +14,11 @@ from graphiti_core.prompts.extract_edges import (
 from graphiti_core.search.search_config import SearchResults
 from graphiti_core.utils.maintenance import edge_operations as edge_ops
 from graphiti_core.utils.maintenance.edge_operations import (
-    _pair_search_filter,
-    _same_pair_edges,
     extract_edges,
+    pair_search_filter,
     resolve_extracted_edge,
     resolve_extracted_edges,
+    same_pair_edges,
 )
 
 
@@ -1606,7 +1606,7 @@ def test_same_pair_edges_keeps_both_orientations_drops_strays():
     stray = _candidate_edge(4, 'stray', None)
     stray.source_node_uuid, stray.target_node_uuid = 'a', 'c'
 
-    result = _same_pair_edges(extracted, [forward, reverse, self_loop, stray])
+    result = same_pair_edges(extracted, [forward, reverse, self_loop, stray])
 
     assert [e.uuid for e in result] == ['candidate_1', 'candidate_2']
 
@@ -1620,13 +1620,13 @@ def test_same_pair_edges_self_loop_pair():
     other = _candidate_edge(2, 'other', None)
     other.source_node_uuid, other.target_node_uuid = 'a', 'b'
 
-    result = _same_pair_edges(extracted, [self_loop, other])
+    result = same_pair_edges(extracted, [self_loop, other])
 
     assert [e.uuid for e in result] == ['candidate_1']
 
 
 def test_pair_search_filter_sets_both_endpoint_lists(mock_extracted_edge):
-    search_filter = _pair_search_filter(mock_extracted_edge)
+    search_filter = pair_search_filter(mock_extracted_edge)
 
     assert search_filter.edge_source_node_uuids == ['source_uuid', 'target_uuid']
     assert search_filter.edge_target_node_uuids == ['source_uuid', 'target_uuid']
@@ -1711,15 +1711,13 @@ async def test_resolve_extracted_edges_pair_scopes_duplicate_search(monkeypatch)
 
 
 @pytest.mark.asyncio
-async def test_resolve_extracted_edges_merges_override_candidates(monkeypatch):
+async def test_resolve_extracted_edges_uses_search_candidates(monkeypatch):
     monkeypatch.setattr(edge_ops, 'create_entity_edge_embeddings', AsyncMock(return_value=None))
 
     async def immediate_gather(*aws, max_coroutines=None):
         return [await aw for aw in aws]
 
     monkeypatch.setattr(edge_ops, 'semaphore_gather', immediate_gather)
-    monkeypatch.setattr(edge_ops, 'search', AsyncMock(return_value=SearchResults()))
-
     seen_related: list[list[EntityEdge]] = []
 
     async def capture_resolve(
@@ -1747,6 +1745,9 @@ async def test_resolve_extracted_edges_merges_override_candidates(monkeypatch):
         created_at=datetime.now(timezone.utc),
         valid_at=None,
         invalid_at=None,
+    )
+    monkeypatch.setattr(
+        edge_ops, 'search', AsyncMock(return_value=SearchResults(edges=[override]))
     )
     extracted = EntityEdge(
         source_node_uuid='source_uuid',
@@ -1785,7 +1786,6 @@ async def test_resolve_extracted_edges_merges_override_candidates(monkeypatch):
         entities=nodes,
         edge_types={},
         edge_type_map={},
-        existing_edges_override=[override],
     )
 
     assert len(seen_related) == 1

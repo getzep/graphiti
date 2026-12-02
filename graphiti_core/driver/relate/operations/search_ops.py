@@ -102,7 +102,7 @@ class RelateSearchOperations(SearchOperations):
 
         cypher = (
             get_nodes_query(
-                'node_name_and_summary', '$query', limit=limit, provider=GraphProvider.RELATE
+                'node_name_and_summary', '$query', provider=GraphProvider.RELATE
             )
             + 'YIELD node AS n, score'
             + filter_query
@@ -253,7 +253,7 @@ class RelateSearchOperations(SearchOperations):
 
         cypher = (
             get_relationships_query(
-                'edge_name_and_fact', limit=limit, provider=GraphProvider.RELATE
+                'edge_name_and_fact', provider=GraphProvider.RELATE
             )
             + """
             YIELD relationship AS rel, score
@@ -415,7 +415,7 @@ class RelateSearchOperations(SearchOperations):
             filter_params['group_ids'] = group_ids
 
         cypher = (
-            get_nodes_query('episode_content', '$query', limit=limit, provider=GraphProvider.RELATE)
+            get_nodes_query('episode_content', '$query', provider=GraphProvider.RELATE)
             + """
             YIELD node AS episode, score
             MATCH (e:Episodic)
@@ -458,7 +458,7 @@ class RelateSearchOperations(SearchOperations):
             filter_params['group_ids'] = group_ids
 
         cypher = (
-            get_nodes_query('community_name', '$query', limit=limit, provider=GraphProvider.RELATE)
+            get_nodes_query('community_name', '$query', provider=GraphProvider.RELATE)
             + """
             YIELD node AS c, score
             WITH c, score

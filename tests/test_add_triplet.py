@@ -913,7 +913,7 @@ async def test_add_triplet_passes_caller_episode_to_edge_dedupe(
             new=AsyncMock(side_effect=EdgeNotFoundError(edge.uuid)),
         ),
         patch(
-            'graphiti_core.graphiti.search',
+            'graphiti_core.utils.maintenance.edge_operations.search',
             new=AsyncMock(return_value=Mock(edges=[])),
         ),
         patch(
@@ -990,7 +990,7 @@ async def test_add_triplet_builds_dedupe_episode_when_caller_omits_it(
             new=AsyncMock(side_effect=EdgeNotFoundError(edge.uuid)),
         ),
         patch(
-            'graphiti_core.graphiti.search',
+            'graphiti_core.utils.maintenance.edge_operations.search',
             new=AsyncMock(return_value=Mock(edges=[])),
         ),
         patch(

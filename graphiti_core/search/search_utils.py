@@ -259,7 +259,7 @@ async def edge_fulltext_search(
             return []
     else:
         query = (
-            get_relationships_query('edge_name_and_fact', limit=limit, provider=driver.provider)
+            get_relationships_query('edge_name_and_fact', provider=driver.provider)
             + match_query
             + filter_query
             + """
@@ -578,7 +578,7 @@ async def node_fulltext_search(
     else:
         query = (
             get_nodes_query(
-                'node_name_and_summary', '$query', limit=limit, provider=driver.provider
+                'node_name_and_summary', '$query', provider=driver.provider
             )
             + yield_query
             + filter_query
@@ -752,42 +752,37 @@ async def node_bfs_search(
     if filter_queries:
         filter_query = ' AND ' + (' AND '.join(filter_queries))
 
-    match_queries = [
+    match_query = (
+        f"""
+        UNWIND $bfs_origin_node_uuids AS origin_uuid
+        MATCH (origin {{uuid: origin_uuid}})-[e:RELATES_TO|MENTIONS*1..{bfs_max_depth}]->(n:Entity)
+        WHERE origin:Entity OR origin.Episode
+        AND n.group_id = origin.group_id
+        """
+        if driver.provider == GraphProvider.NEPTUNE
+        else
         f"""
         UNWIND $bfs_origin_node_uuids AS origin_uuid
         MATCH (origin {{uuid: origin_uuid}})-[:RELATES_TO|MENTIONS*1..{bfs_max_depth}]->(n:Entity)
         WHERE n.group_id = origin.group_id
         """
-    ]
+    )
 
-    if driver.provider == GraphProvider.NEPTUNE:
-        match_queries = [
-            f"""
-            UNWIND $bfs_origin_node_uuids AS origin_uuid
-            MATCH (origin {{uuid: origin_uuid}})-[e:RELATES_TO|MENTIONS*1..{bfs_max_depth}]->(n:Entity)
-            WHERE origin:Entity OR origin.Episode
-            AND n.group_id = origin.group_id
-            """
-        ]
-
-    records = []
-    for match_query in match_queries:
-        sub_records, _, _ = await driver.execute_query(
-            match_query
-            + filter_query
-            + """
-            RETURN
-            """
-            + get_entity_node_return_query(driver.provider)
-            + """
-            LIMIT $limit
-            """,
-            bfs_origin_node_uuids=bfs_origin_node_uuids,
-            limit=limit,
-            routing_='r',
-            **filter_params,
-        )
-        records.extend(sub_records)
+    records, _, _ = await driver.execute_query(
+        match_query
+        + filter_query
+        + """
+        RETURN
+        """
+        + get_entity_node_return_query(driver.provider)
+        + """
+        LIMIT $limit
+        """,
+        bfs_origin_node_uuids=bfs_origin_node_uuids,
+        limit=limit,
+        routing_='r',
+        **filter_params,
+    )
 
     nodes = [get_entity_node_from_record(record, driver.provider) for record in records]
 
@@ -859,7 +854,7 @@ async def episode_fulltext_search(
             return []
     else:
         query = (
-            get_nodes_query('episode_content', '$query', limit=limit, provider=driver.provider)
+            get_nodes_query('episode_content', '$query', provider=driver.provider)
             + """
             YIELD node AS episode, score
             MATCH (e:Episodic)
@@ -952,7 +947,7 @@ async def community_fulltext_search(
             return []
     else:
         query = (
-            get_nodes_query('community_name', '$query', limit=limit, provider=driver.provider)
+            get_nodes_query('community_name', '$query', provider=driver.provider)
             + yield_query
             + """
             WITH c, score
@@ -1212,7 +1207,6 @@ async def get_relevant_nodes(
         + get_nodes_query(
             'node_name_and_summary',
             'node.fulltext_query',
-            limit=limit,
             provider=driver.provider,
         )
         + """

@@ -771,7 +771,7 @@ async def test_add_triplet_passes_identity_properties_to_both_node_resolutions(m
     resolve = AsyncMock(side_effect=lambda _clients, nodes, **_kwargs: (nodes, {}, []))
     monkeypatch.setattr('graphiti_core.graphiti.resolve_extracted_nodes', resolve)
     monkeypatch.setattr(
-        'graphiti_core.graphiti.search',
+        'graphiti_core.utils.maintenance.edge_operations.search',
         AsyncMock(return_value=MagicMock(edges=[])),
     )
     monkeypatch.setattr(

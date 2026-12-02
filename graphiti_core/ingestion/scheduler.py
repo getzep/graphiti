@@ -30,13 +30,13 @@ from graphiti_core.ingestion.phases import (
     AdmittedUnit,
     CommitResult,
     UnitLease,
-    _fail_unit,
     admit_bulk,
     admit_episode,
     analyze_bulk,
     analyze_episode,
     commit_unit,
     enrich_unit,
+    fail_unit,
 )
 from graphiti_core.ingestion.state_store import IngestionStateStore
 from graphiti_core.nodes import EntityNode, EpisodeType, SagaNode
@@ -166,7 +166,7 @@ class ConcurrentIngestor:
         except BaseException as error:
             if commit_result is None:
                 # The call has no effect on a unit that has a stored final change set.
-                await _fail_unit(store, unit.group_id, unit.seq, error)
+                await fail_unit(store, unit.group_id, unit.seq, error)
             raise
         finally:
             heartbeat.cancel()
