@@ -812,10 +812,16 @@ async def episode_fulltext_search(
         return []
 
     filter_params: dict[str, Any] = {}
-    group_filter_query: LiteralString = ''
+    filter_queries: list[LiteralString] = []
     if group_ids is not None:
-        group_filter_query += '\nAND e.group_id IN $group_ids'
+        filter_queries.append('e.group_id IN $group_ids')
         filter_params['group_ids'] = group_ids
+
+    filter_query = ''
+    if filter_queries:
+        filter_query = ' WHERE ' + (' AND '.join(filter_queries))
+
+    yield_query = 'YIELD node AS e, score'
 
     if driver.provider == GraphProvider.NEPTUNE:
         res = driver.run_aoss_query('episode_content', query, limit=limit)  # pyright: ignore reportAttributeAccessIssue
@@ -831,7 +837,7 @@ async def episode_fulltext_search(
                 MATCH (e:Episodic)
                 WHERE e.uuid=i.id
                 """
-                + group_filter_query
+                + (' AND ' + ' AND '.join(filter_queries) if filter_queries else '')
                 + """
             RETURN
                     e.content AS content,
@@ -860,12 +866,11 @@ async def episode_fulltext_search(
     else:
         query = (
             get_nodes_query('episode_content', '$query', limit=limit, provider=driver.provider)
+            + yield_query
             + """
-            YIELD node AS episode, score
-            MATCH (e:Episodic)
-            WHERE e.uuid = episode.uuid
+            WITH e, score
             """
-            + group_filter_query
+            + filter_query
             + """
             RETURN
             """
