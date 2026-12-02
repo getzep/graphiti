@@ -5,7 +5,7 @@ This module provides database-agnostic query generation for Neo4j and FalkorDB,
 supporting index creation, fulltext search, and bulk operations.
 """
 
-from typing_extensions import LiteralString
+from typing import LiteralString
 
 from graphiti_core.driver.driver import GraphProvider
 

@@ -3,7 +3,7 @@ name = "mcp-server"
 version = "1.1.5"
 description = "Graphiti MCP Server"
 readme = "README.md"
-requires-python = ">=3.10,<4"
+requires-python = ">=3.11,<4"
 dependencies = [
     "mcp>=2,<3",
     "openai>=2.41.0",
@@ -23,13 +23,12 @@ providers = [
 ]
 
 [tool.uv]
-# Pillow 13 has the security fixes and needs Python 3.11+. On Python 3.10, uv resolves
-# voyageai 0.2.x, which does not use Pillow.
+# Pillow 13 has the security fixes and requires Python 3.11 or later.
 constraint-dependencies = ["pillow>=13.0.0"]
 
 [tool.pyright]
 include = ["src", "tests"]
-pythonVersion = "3.10"
+pythonVersion = "3.11"
 typeCheckingMode = "basic"
 
 [tool.ruff]

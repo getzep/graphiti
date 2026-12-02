@@ -161,7 +161,7 @@ particularly suitable for applications requiring real-time interaction and preci
 
 Requirements:
 
-- Python 3.10 or higher
+- Python 3.11 or higher
 - Neo4j 5.26 / FalkorDB 1.1.2 / Amazon Neptune Database Cluster or Neptune Analytics Graph + Amazon OpenSearch / Relate (embedded, Python 3.11+, no server)
   Serverless collection (serves as the full text search backend)
 - OpenAI API key (Graphiti defaults to OpenAI for LLM inference and embedding)

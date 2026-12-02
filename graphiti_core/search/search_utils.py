@@ -17,11 +17,10 @@ limitations under the License.
 import logging
 from collections import defaultdict
 from time import time
-from typing import Any
+from typing import Any, LiteralString
 
 import numpy as np
 from numpy.typing import NDArray
-from typing_extensions import LiteralString
 
 from graphiti_core.driver.driver import (
     GraphDriver,

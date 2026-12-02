@@ -18,11 +18,10 @@ import asyncio
 import logging
 from collections.abc import AsyncIterator, Coroutine
 from contextlib import asynccontextmanager, suppress
-from typing import Any
+from typing import Any, LiteralString
 
 from neo4j import AsyncGraphDatabase, EagerResult
 from neo4j.exceptions import ClientError
-from typing_extensions import LiteralString
 
 from graphiti_core.driver.driver import GraphDriver, GraphDriverSession, GraphProvider
 from graphiti_core.driver.neo4j.operations.community_edge_ops import Neo4jCommunityEdgeOperations

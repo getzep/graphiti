@@ -18,10 +18,10 @@ import asyncio
 import logging
 import typing
 from datetime import datetime
+from typing import Any
 
 import numpy as np
 from pydantic import BaseModel, Field
-from typing_extensions import Any
 
 from graphiti_core.driver.driver import (
     GraphDriver,
