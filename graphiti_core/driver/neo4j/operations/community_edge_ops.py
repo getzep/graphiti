@@ -18,6 +18,7 @@ import logging
 from typing import Any
 
 from graphiti_core.driver.driver import GraphProvider
+from graphiti_core.driver.neo4j.operations.utils import execute_batched_relationship_delete
 from graphiti_core.driver.operations.community_edge_ops import CommunityEdgeOperations
 from graphiti_core.driver.query_executor import QueryExecutor, Transaction
 from graphiti_core.edges import CommunityEdge
@@ -63,6 +64,16 @@ class Neo4jCommunityEdgeOperations(CommunityEdgeOperations):
 
         logger.debug(f'Saved Edge to Graph: {edge.uuid}')
 
+    async def save_bulk(
+        self,
+        executor: QueryExecutor,
+        edges: list[CommunityEdge],
+        tx: Transaction | None = None,
+        batch_size: int = 100,  # noqa: ARG002
+    ) -> None:
+        for edge in edges:
+            await self.save(executor, edge, tx=tx)
+
     async def delete(
         self,
         executor: QueryExecutor,
@@ -96,6 +107,21 @@ class Neo4jCommunityEdgeOperations(CommunityEdgeOperations):
             await tx.run(query, uuids=uuids, group_id=group_id)
         else:
             await executor.execute_query(query, uuids=uuids, group_id=group_id)
+
+    async def delete_by_group_id(
+        self,
+        executor: QueryExecutor,
+        group_id: str,
+        tx: Transaction | None = None,
+        batch_size: int = 100,
+    ) -> None:
+        match_query = """
+            MATCH ()-[r:HAS_MEMBER]->()
+            WHERE r.group_id = $group_id
+        """
+        await execute_batched_relationship_delete(
+            executor, tx, match_query, batch_size, group_id=group_id
+        )
 
     async def get_by_uuid(
         self,

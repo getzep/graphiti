@@ -37,3 +37,23 @@ async def execute_batched_node_delete(
             **parameters,
             batch_size=batch_size,
         )
+
+
+async def execute_batched_relationship_delete(
+    executor: QueryExecutor,
+    tx: Transaction | None,
+    match_query: str,
+    batch_size: int,
+    **parameters: Any,
+) -> None:
+    if tx is not None:
+        await tx.run(f'{match_query}\nDELETE r', **parameters)
+        return
+
+    async with cast(GraphDriver, executor).session() as session:
+        result = await session.run(
+            f'{match_query}\nCALL (r) {{\n    DELETE r\n}} IN TRANSACTIONS OF $batch_size ROWS',
+            **parameters,
+            batch_size=batch_size,
+        )
+        await result.consume()

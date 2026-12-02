@@ -71,6 +71,35 @@ class EntityNodeNamespace:
         await self._ops.save(self._driver, node, tx=tx)
         return node
 
+    async def update(
+        self,
+        uuid: str,
+        *,
+        group_id: str,
+        name: str | None = None,
+        summary: str | None = None,
+        attributes: dict[str, Any] | None = None,
+        tx: Transaction | None = None,
+    ) -> EntityNode:
+        """The read runs outside `tx`, and concurrent updates to one record use last-writer-wins.
+        The update generates the embedding again from the saved name with the configured embedder."""
+        group_id = require_group_id(group_id)
+        if name is None and summary is None and attributes is None:
+            raise ValueError('At least one field must be provided')
+
+        node = await self._ops.get_by_uuid(self._driver, uuid, group_id)
+        name_changed = name is not None and name != node.name
+        if name is not None:
+            node.name = name
+        if summary is not None:
+            node.summary = summary
+        if attributes is not None:
+            node.attributes = attributes
+        if name_changed or node.name_embedding is None:
+            await node.generate_name_embedding(self._embedder)
+        await self._ops.save(self._driver, node, tx=tx)
+        return node
+
     async def save_bulk(
         self,
         nodes: list[EntityNode],
@@ -181,6 +210,24 @@ class EpisodeNodeNamespace:
         tx: Transaction | None = None,
     ) -> EpisodicNode:
         require_group_id(node.group_id)
+        await self._ops.save(self._driver, node, tx=tx)
+        return node
+
+    async def update(
+        self,
+        uuid: str,
+        *,
+        group_id: str,
+        metadata: dict[str, Any] | None = None,
+        tx: Transaction | None = None,
+    ) -> EpisodicNode:
+        """The read runs outside `tx`, and concurrent updates to one record use last-writer-wins."""
+        group_id = require_group_id(group_id)
+        if metadata is None:
+            raise ValueError('At least one field must be provided')
+
+        node = await self._ops.get_by_uuid(self._driver, uuid, group_id)
+        node.episode_metadata = metadata
         await self._ops.save(self._driver, node, tx=tx)
         return node
 

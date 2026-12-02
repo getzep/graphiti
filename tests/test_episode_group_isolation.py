@@ -28,12 +28,12 @@ import graphiti_core.graphiti as graphiti_module
 from graphiti_core.driver.driver import GraphProvider
 from graphiti_core.driver.neo4j.operations.entity_edge_ops import Neo4jEntityEdgeOperations
 from graphiti_core.driver.neo4j.operations.episode_node_ops import Neo4jEpisodeNodeOperations
-from graphiti_core.driver.relate.graph_operations_interface import (
-    RelateGraphOperationsInterface,
-)
 from graphiti_core.driver.operations.episode_node_ops import (
     get_episode_by_uuid,
     get_episodes_by_uuids,
+)
+from graphiti_core.driver.relate.graph_operations_interface import (
+    RelateGraphOperationsInterface,
 )
 from graphiti_core.edges import EntityEdge, HasEpisodeEdge
 from graphiti_core.errors import EdgeNotFoundError, GroupIdValidationError, NodeNotFoundError
@@ -448,9 +448,7 @@ async def test_add_triplet_rejects_endpoint_uuid_in_another_group(monkeypatch):
         raise NodeNotFoundError(uuid)
 
     driver.entity_node_ops.get_by_uuid = AsyncMock(side_effect=node_not_found)
-    driver.entity_edge_ops.get_by_uuid = AsyncMock(
-        side_effect=EdgeNotFoundError('edge-a')
-    )
+    driver.entity_edge_ops.get_by_uuid = AsyncMock(side_effect=EdgeNotFoundError('edge-a'))
     source_node = EntityNode(
         uuid='source-a', name='source', group_id='group-a', name_embedding=[0.0]
     )

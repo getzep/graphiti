@@ -47,8 +47,14 @@ class RecordingSession:
     async def __aexit__(self, *_args: Any) -> None:
         return None
 
-    async def run(self, query: str, **params: Any) -> None:
+    async def run(self, query: str, **params: Any) -> RecordingResult:
         self.executor.calls.append((query, params))
+        return RecordingResult()
+
+
+class RecordingResult:
+    async def consume(self) -> None:
+        return None
 
 
 class RecordingSearchDriver:
@@ -155,6 +161,25 @@ def test_add_episode_bulk_group_id_is_keyword_only() -> None:
     group_id_parameter = inspect.signature(Graphiti.add_episode_bulk).parameters['group_id']
 
     assert group_id_parameter.kind is inspect.Parameter.KEYWORD_ONLY
+
+
+def test_group_filter_guard_includes_edge_group_deletes() -> None:
+    expected = {
+        (f'{provider}{edge_type}Operations', 'delete_by_group_id')
+        for provider in ('Neo4j', 'Falkor', 'Neptune', 'Relate')
+        for edge_type in (
+            'EntityEdge',
+            'EpisodicEdge',
+            'CommunityEdge',
+            'HasEpisodeEdge',
+            'NextEpisodeEdge',
+        )
+    }
+    guarded = {
+        (operations_class.__name__, method) for operations_class, method in GROUP_OPERATION_METHODS
+    }
+
+    assert expected <= guarded
 
 
 @pytest.mark.parametrize(

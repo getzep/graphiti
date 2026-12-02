@@ -111,6 +111,23 @@ class NeptuneEpisodicEdgeOperations(EpisodicEdgeOperations):
         else:
             await executor.execute_query(query, uuids=uuids, group_id=group_id)
 
+    async def delete_by_group_id(
+        self,
+        executor: QueryExecutor,
+        group_id: str,
+        tx: Transaction | None = None,
+        batch_size: int = 100,  # noqa: ARG002
+    ) -> None:
+        query = """
+            MATCH ()-[r:MENTIONS]->()
+            WHERE r.group_id = $group_id
+            DELETE r
+        """
+        if tx is not None:
+            await tx.run(query, group_id=group_id)
+        else:
+            await executor.execute_query(query, group_id=group_id)
+
     async def get_by_uuid(
         self,
         executor: QueryExecutor,

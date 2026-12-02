@@ -18,6 +18,7 @@ import logging
 from typing import Any
 
 from graphiti_core.driver.driver import GraphProvider
+from graphiti_core.driver.neo4j.operations.utils import execute_batched_relationship_delete
 from graphiti_core.driver.operations.episodic_edge_ops import EpisodicEdgeOperations
 from graphiti_core.driver.query_executor import QueryExecutor, Transaction
 from graphiti_core.edges import EpisodicEdge
@@ -110,6 +111,21 @@ class Neo4jEpisodicEdgeOperations(EpisodicEdgeOperations):
             await tx.run(query, uuids=uuids, group_id=group_id)
         else:
             await executor.execute_query(query, uuids=uuids, group_id=group_id)
+
+    async def delete_by_group_id(
+        self,
+        executor: QueryExecutor,
+        group_id: str,
+        tx: Transaction | None = None,
+        batch_size: int = 100,
+    ) -> None:
+        match_query = """
+            MATCH ()-[r:MENTIONS]->()
+            WHERE r.group_id = $group_id
+        """
+        await execute_batched_relationship_delete(
+            executor, tx, match_query, batch_size, group_id=group_id
+        )
 
     async def get_by_uuid(
         self,

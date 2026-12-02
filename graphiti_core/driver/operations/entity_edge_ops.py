@@ -56,6 +56,15 @@ class EntityEdgeOperations(ABC):
     ) -> None: ...
 
     @abstractmethod
+    async def delete_by_group_id(
+        self,
+        executor: QueryExecutor,
+        group_id: str,
+        tx: Transaction | None = None,
+        batch_size: int = 100,
+    ) -> None: ...
+
+    @abstractmethod
     async def get_by_uuid(
         self,
         executor: QueryExecutor,

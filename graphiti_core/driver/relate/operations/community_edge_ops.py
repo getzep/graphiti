@@ -63,6 +63,16 @@ class RelateCommunityEdgeOperations(CommunityEdgeOperations):
 
         logger.debug(f'Saved Edge to Graph: {edge.uuid}')
 
+    async def save_bulk(
+        self,
+        executor: QueryExecutor,
+        edges: list[CommunityEdge],
+        tx: Transaction | None = None,
+        batch_size: int = 100,  # noqa: ARG002
+    ) -> None:
+        for edge in edges:
+            await self.save(executor, edge, tx=tx)
+
     async def delete(
         self,
         executor: QueryExecutor,
@@ -98,6 +108,23 @@ class RelateCommunityEdgeOperations(CommunityEdgeOperations):
             await tx.run(query, uuids=uuids, group_id=group_id)
         else:
             await executor.execute_query(query, uuids=uuids, group_id=group_id)
+
+    async def delete_by_group_id(
+        self,
+        executor: QueryExecutor,
+        group_id: str,
+        tx: Transaction | None = None,
+        batch_size: int = 100,  # noqa: ARG002
+    ) -> None:
+        query = """
+            MATCH ()-[r:HAS_MEMBER]->()
+            WHERE r.group_id = $group_id
+            DELETE r
+        """
+        if tx is not None:
+            await tx.run(query, group_id=group_id)
+        else:
+            await executor.execute_query(query, group_id=group_id)
 
     async def get_by_uuid(
         self,
