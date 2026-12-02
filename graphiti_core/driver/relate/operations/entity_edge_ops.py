@@ -21,7 +21,7 @@ from graphiti_core.driver.driver import GraphProvider
 from graphiti_core.driver.operations.entity_edge_ops import EntityEdgeOperations
 from graphiti_core.driver.query_executor import QueryExecutor, Transaction
 from graphiti_core.driver.record_parsers import entity_edge_from_record
-from graphiti_core.edges import EntityEdge
+from graphiti_core.edges import EntityEdge, entity_edge_attributes_without_endpoint_keys
 from graphiti_core.errors import EdgeNotFoundError
 from graphiti_core.models.edges.edge_db_queries import (
     get_entity_edge_return_query,
@@ -55,7 +55,7 @@ class RelateEntityEdgeOperations(EntityEdgeOperations):
             'invalid_at': edge.invalid_at,
             'reference_time': edge.reference_time,
         }
-        for key, value in (edge.attributes or {}).items():
+        for key, value in entity_edge_attributes_without_endpoint_keys(edge).items():
             if key not in edge_data:
                 edge_data[key] = value
 
@@ -94,7 +94,7 @@ class RelateEntityEdgeOperations(EntityEdgeOperations):
                 'invalid_at': edge.invalid_at,
                 'reference_time': edge.reference_time,
             }
-            for key, value in (edge.attributes or {}).items():
+            for key, value in entity_edge_attributes_without_endpoint_keys(edge).items():
                 if key not in edge_data:
                     edge_data[key] = value
             prepared.append(edge_data)
