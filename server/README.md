@@ -34,46 +34,47 @@ Only stable releases are built automatically (pre-release versions are skipped).
 
 2. Add `zepai/graphiti:latest` to your service setup
 
-3. Make sure to pass the following environment variables to the service
+3. Set these environment variables in `.env` or in the service environment:
 
-   ```
-   OPENAI_API_KEY=your_openai_api_key
-   NEO4J_USER=your_neo4j_user
-   NEO4J_PASSWORD=your_neo4j_password
-   NEO4J_PORT=your_neo4j_port
-   ```
+   - `OPENAI_API_KEY`: Required API key.
+   - `OPENAI_BASE_URL`: Optional OpenAI-compatible API URL.
+   - `MODEL_NAME`: Optional LLM model name.
+   - `EMBEDDING_MODEL_NAME`: Optional embedding model name.
+   - `NEO4J_URI`: Optional Neo4j connection URI.
+   - `NEO4J_USER`: Optional Neo4j username.
+   - `NEO4J_PASSWORD`: Optional Neo4j password.
+   - `FALKORDB_HOST`: Optional FalkorDB host.
+   - `FALKORDB_PORT`: Optional FalkorDB port.
+   - `FALKORDB_DATABASE`: Optional FalkorDB database name.
+   - `DB_BACKEND`: Database backend. The default is `neo4j`.
 
 4. This service depends on having access to a neo4j instance, you may wish to add a neo4j image to your service setup as well. Or you may wish to use neo4j cloud or a desktop version if running this locally.
 
    An example of docker compose setup may look like this:
 
-   ```yml
-      version: '3.8'
+   ```yaml
+   services:
+     graph:
+       image: zepai/graphiti:latest
+       ports:
+         - "127.0.0.1:8000:8000"
+       environment:
+         - OPENAI_API_KEY=${OPENAI_API_KEY}
+         - NEO4J_URI=bolt://neo4j:7687
+         - NEO4J_USER=${NEO4J_USER}
+         - NEO4J_PASSWORD=${NEO4J_PASSWORD}
+     neo4j:
+       image: neo4j:5.26
+       ports:
+         - "127.0.0.1:7474:7474"
+         - "127.0.0.1:7687:7687"
+       volumes:
+         - neo4j_data:/data
+       environment:
+         - NEO4J_AUTH=${NEO4J_USER}/${NEO4J_PASSWORD}
 
-      services:
-      graph:
-         image: zepai/graphiti:latest
-         ports:
-            - "127.0.0.1:8000:8000"
-         
-         environment:
-            - OPENAI_API_KEY=${OPENAI_API_KEY}
-            - NEO4J_URI=bolt://neo4j:${NEO4J_PORT}
-            - NEO4J_USER=${NEO4J_USER}
-            - NEO4J_PASSWORD=${NEO4J_PASSWORD}
-      neo4j:
-         image: neo4j:5.22.0
-         
-         ports:
-            - "7474:7474"  # HTTP
-            - "${NEO4J_PORT}:${NEO4J_PORT}"  # Bolt
-         volumes:
-            - neo4j_data:/data
-         environment:
-            - NEO4J_AUTH=${NEO4J_USER}/${NEO4J_PASSWORD}
-
-      volumes:
-      neo4j_data:
+   volumes:
+     neo4j_data:
    ```
 
 5. Once you start the service, it will be available at `http://localhost:8000` (or the port you have specified in the docker compose file).
