@@ -66,7 +66,7 @@ class GraphReader:
                 )
                 for edge in edges
             ],
-            max_coroutines=getattr(self.clients, 'max_coroutines', None),
+            max_coroutines=self.clients.max_coroutines,
         )
         return [
             _same_pair_edges(edge, result.edges)
@@ -87,7 +87,7 @@ class GraphReader:
                 )
                 for edge in edges
             ],
-            max_coroutines=getattr(self.clients, 'max_coroutines', None),
+            max_coroutines=self.clients.max_coroutines,
         )
         return [list(result.edges) for result in results]
 

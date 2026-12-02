@@ -423,7 +423,7 @@ async def _extract_nodes_and_edges_bulk_combined(
             )
             for episode, previous_episodes in episode_tuples
         ],
-        max_coroutines=getattr(clients, 'max_coroutines', None),
+        max_coroutines=clients.max_coroutines,
     )
 
     nodes_bulk = [nodes for nodes, _, _ in results]
@@ -453,7 +453,7 @@ async def _extract_nodes_and_edges_bulk_separate(
             )
             for episode, previous_episodes in episode_tuples
         ],
-        max_coroutines=getattr(clients, 'max_coroutines', None),
+        max_coroutines=clients.max_coroutines,
     )
     extracted_nodes_bulk = [nodes for nodes, _ in extracted_results]
 
@@ -472,7 +472,7 @@ async def _extract_nodes_and_edges_bulk_separate(
             )
             for i, (episode, previous_episodes) in enumerate(episode_tuples)
         ],
-        max_coroutines=getattr(clients, 'max_coroutines', None),
+        max_coroutines=clients.max_coroutines,
     )
 
     extracted_edges_bulk: list[list[EntityEdge]] = []
@@ -538,7 +538,7 @@ async def dedupe_nodes_bulk(
             )
             for i, nodes in enumerate(extracted_nodes)
         ],
-        max_coroutines=getattr(clients, 'max_coroutines', None),
+        max_coroutines=clients.max_coroutines,
     )
 
     episode_resolutions: list[tuple[str, list[EntityNode]]] = []
@@ -664,7 +664,7 @@ async def dedupe_edges_bulk(
     # generate embeddings
     await semaphore_gather(
         *[create_entity_edge_embeddings(embedder, edges) for edges in extracted_edges],
-        max_coroutines=getattr(clients, 'max_coroutines', None),
+        max_coroutines=clients.max_coroutines,
     )
 
     # Find similar results
@@ -721,7 +721,7 @@ async def dedupe_edges_bulk(
             )
             for episode, edge, candidates in dedupe_tuples
         ],
-        max_coroutines=getattr(clients, 'max_coroutines', None),
+        max_coroutines=clients.max_coroutines,
     )
 
     # For now we won't track edge invalidation

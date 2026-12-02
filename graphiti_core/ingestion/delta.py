@@ -262,6 +262,10 @@ class Delta:
         if not self.digests:
             return results
 
+        patched_identity_keys: dict[
+            int, tuple[str, tuple[tuple[str, object], ...]] | None
+        ] = {}
+
         for index, node in enumerate(nodes):
             normalized_name = _normalize_string_exact(node.name)
             identity_key = _identity_key_for_node(node, identity_properties)
@@ -271,8 +275,12 @@ class Delta:
                     results[index].append(candidate.uuid)
                 if identity_key is not None:
                     for candidate in digest.nodes:
-                        patched = self._patched_copy(candidate)
-                        if _identity_key_for_node(patched, identity_properties) == identity_key:
+                        candidate_id = id(candidate)
+                        if candidate_id not in patched_identity_keys:
+                            patched_identity_keys[candidate_id] = _identity_key_for_node(
+                                self._patched_copy(candidate), identity_properties
+                            )
+                        if patched_identity_keys[candidate_id] == identity_key:
                             results[index].append(candidate.uuid)
                 fuzzy_match = _fuzzy_match(fuzzy_query, digest.node_indexes)
                 if fuzzy_match is not None:

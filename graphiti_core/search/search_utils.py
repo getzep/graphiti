@@ -20,7 +20,7 @@ from time import time
 from typing import Any
 
 import numpy as np
-from numpy._typing import NDArray
+from numpy.typing import NDArray
 from typing_extensions import LiteralString
 
 from graphiti_core.driver.driver import (
