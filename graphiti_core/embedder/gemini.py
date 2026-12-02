@@ -37,7 +37,7 @@ from .client import EmbedderClient, EmbedderConfig
 
 logger = logging.getLogger(__name__)
 
-DEFAULT_EMBEDDING_MODEL = 'gemini-embedding-2'
+DEFAULT_EMBEDDING_MODEL = 'gemini-embedding-001'
 
 DEFAULT_BATCH_SIZE = 100
 

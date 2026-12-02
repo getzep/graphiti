@@ -99,7 +99,7 @@ class TestGeminiEmbedderInitialization:
         embedder = GeminiEmbedder()
 
         assert embedder.config is not None
-        assert DEFAULT_EMBEDDING_MODEL == 'gemini-embedding-2'
+        assert DEFAULT_EMBEDDING_MODEL == 'gemini-embedding-001'
         assert embedder.config.embedding_model == DEFAULT_EMBEDDING_MODEL
 
     @patch('google.genai.Client')
@@ -246,12 +246,16 @@ class TestGeminiEmbedderCreateBatch:
     @pytest.mark.asyncio
     async def test_create_batch_processes_multiple_inputs(
         self,
-        gemini_embedder: GeminiEmbedder,
         mock_gemini_client: Any,
         mock_gemini_batch_response: MagicMock,
     ) -> None:
         """Test that create_batch method correctly processes multiple inputs."""
         # Setup
+        config = GeminiEmbedderConfig(
+            api_key='test_api_key', embedding_model='custom-batch-model'
+        )
+        gemini_embedder = GeminiEmbedder(config=config)
+        gemini_embedder.client = mock_gemini_client
         mock_gemini_client.aio.models.embed_content.return_value = mock_gemini_batch_response
         input_batch = ['Input 1', 'Input 2', 'Input 3']
 
@@ -261,7 +265,7 @@ class TestGeminiEmbedderCreateBatch:
         # Verify API is called with correct parameters
         mock_gemini_client.aio.models.embed_content.assert_called_once()
         _, kwargs = mock_gemini_client.aio.models.embed_content.call_args
-        assert kwargs['model'] == DEFAULT_EMBEDDING_MODEL
+        assert kwargs['model'] == 'custom-batch-model'
         assert kwargs['contents'] == input_batch
 
         # Verify all results are processed correctly
@@ -323,9 +327,15 @@ class TestGeminiEmbedderCreateBatch:
 
     @pytest.mark.asyncio
     async def test_create_batch_empty_values_error(
-        self, gemini_embedder: GeminiEmbedder, mock_gemini_client: Any
+        self, mock_gemini_client: Any
     ) -> None:
         """Test create_batch method handling of embeddings with empty values."""
+        config = GeminiEmbedderConfig(
+            api_key='test_api_key', embedding_model='custom-batch-model'
+        )
+        gemini_embedder = GeminiEmbedder(config=config)
+        gemini_embedder.client = mock_gemini_client
+
         # Setup mock response with embeddings but empty values
         mock_embedding1 = MagicMock()
         mock_embedding1.values = [0.1, 0.2, 0.3]  # Valid values
