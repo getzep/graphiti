@@ -1,5 +1,6 @@
 from datetime import datetime, timezone
 from unittest.mock import AsyncMock, Mock
+from uuid import uuid4
 
 import pytest
 
@@ -214,6 +215,40 @@ async def test_community_edge_save_bulk_round_trip(graph_driver):
 
     assert len(stored) == 1
     assert stored[0].uuid == edges[0].uuid
+
+
+@pytest.mark.integration
+async def test_falkordb_crud_methods_route_to_named_group(graph_driver):
+    if graph_driver.provider != GraphProvider.FALKORDB:
+        pytest.skip('This test requires FalkorDB')
+    graphiti = make_graphiti(graph_driver)
+    named_group_id = f'crud-routing-{uuid4().hex}'
+    entity = EntityNode(name='entity', group_id=named_group_id, labels=['Person'])
+    community = CommunityNode(name='community', group_id=named_group_id)
+    await graphiti.nodes.entity.save(entity)
+    await graphiti.nodes.community.save(community)
+
+    updated = await graphiti.nodes.entity.update(
+        entity.uuid,
+        group_id=named_group_id,
+        summary='updated summary',
+    )
+    edge = CommunityEdge(
+        group_id=named_group_id,
+        source_node_uuid=community.uuid,
+        target_node_uuid=entity.uuid,
+        created_at=NOW,
+    )
+    await graphiti.edges.community.save_bulk([edge])
+    stored = await graphiti.edges.community.get_by_uuids([edge.uuid], named_group_id)
+    await graphiti.edges.community.delete_by_group_id(named_group_id)
+    remaining = await graphiti.edges.community.get_by_uuids([edge.uuid], named_group_id)
+    await graphiti.nodes.entity.delete_by_group_id(named_group_id)
+    await graphiti.nodes.community.delete_by_group_id(named_group_id)
+
+    assert updated.summary == 'updated summary'
+    assert len(stored) == 1
+    assert remaining == []
 
 
 @pytest.mark.integration
