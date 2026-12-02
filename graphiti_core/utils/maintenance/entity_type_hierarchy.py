@@ -122,6 +122,7 @@ async def classify_entity_subtypes(
     node_episode_index_map: dict[str, list[int]],
     entity_types: dict[str, type[BaseModel]] | None,
     custom_extraction_instructions: str | None = None,
+    excluded_entity_types: list[str] | None = None,
 ) -> None:
     if not entity_types:
         return
@@ -138,7 +139,9 @@ async def classify_entity_subtypes(
         for _ in range(MAX_ENTITY_TYPE_SUBTYPE_DEPTH):
             if entity_type_depth(current, entity_types) >= MAX_ENTITY_TYPE_SUBTYPE_DEPTH:
                 return
-            candidates = children.get(current, [])
+            candidates = [
+                name for name in children.get(current, []) if name not in (excluded_entity_types or [])
+            ]
             if not candidates:
                 return
             context: dict[str, Any] = {

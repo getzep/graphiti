@@ -184,6 +184,26 @@ async def test_entity_classifier_selects_a_subtype_and_uses_episode_context(monk
 
 
 @pytest.mark.asyncio
+async def test_entity_classifier_does_not_offer_excluded_subtypes(monkeypatch):
+    generate_prompt = AsyncMock(return_value={'subtype_index': 1})
+    monkeypatch.setattr(hierarchy, 'generate_prompt_response', generate_prompt)
+    node = EntityNode(name='Mira', group_id='hierarchy-test', labels=['Entity', 'Person'])
+
+    await hierarchy.classify_entity_subtypes(
+        _clients(),
+        [node],
+        [_episode()],
+        {node.uuid: [0]},
+        _entity_types(),
+        excluded_entity_types=['Contractor'],
+    )
+
+    assert node.labels == ['Entity', 'Person', 'Employee']
+    args, _ = generate_prompt.await_args
+    assert [candidate['name'] for candidate in args[3]['candidates']] == ['Employee']
+
+
+@pytest.mark.asyncio
 async def test_entity_classifier_does_not_call_the_llm_without_valid_parents(monkeypatch):
     generate_prompt = AsyncMock()
     monkeypatch.setattr(hierarchy, 'generate_prompt_response', generate_prompt)

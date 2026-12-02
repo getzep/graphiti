@@ -647,6 +647,7 @@ async def analyze_episode(
                 node_episode_index_map,
                 entity_types,
                 custom_extraction_instructions,
+                excluded_entity_types=excluded_entity_types,
             )
             identity_nodes = (
                 [

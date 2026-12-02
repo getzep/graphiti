@@ -966,6 +966,7 @@ class Graphiti:
             node_episode_index_map,
             entity_types,
             custom_extraction_instructions,
+            excluded_entity_types=excluded_entity_types,
         )
 
         if identity_properties:
@@ -1303,6 +1304,7 @@ class Graphiti:
                 {node.uuid: [0] for node in nodes},
                 entity_types,
                 custom_extraction_instructions,
+                excluded_entity_types=excluded_entity_types,
             )
 
         if identity_properties:
@@ -1854,6 +1856,7 @@ class Graphiti:
                     node_episode_index_map,
                     entity_types,
                     custom_extraction_instructions,
+                    excluded_entity_types=excluded_entity_types,
                 )
 
                 if identity_properties:
