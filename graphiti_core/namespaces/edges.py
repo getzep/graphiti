@@ -77,7 +77,8 @@ class EntityEdgeNamespace:
         attributes: dict[str, Any] | None = None,
         tx: Transaction | None = None,
     ) -> EntityEdge:
-        """The read runs outside `tx`, and concurrent updates to one record use last-writer-wins."""
+        """The read runs outside `tx`, and concurrent updates to one record use last-writer-wins.
+        The update generates the embedding again from the saved fact with the configured embedder."""
         group_id = require_group_id(group_id)
         if fact is None and attributes is None:
             raise ValueError('At least one field must be provided')

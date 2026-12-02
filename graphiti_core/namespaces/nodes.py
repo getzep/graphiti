@@ -81,7 +81,8 @@ class EntityNodeNamespace:
         attributes: dict[str, Any] | None = None,
         tx: Transaction | None = None,
     ) -> EntityNode:
-        """The read runs outside `tx`, and concurrent updates to one record use last-writer-wins."""
+        """The read runs outside `tx`, and concurrent updates to one record use last-writer-wins.
+        The update generates the embedding again from the saved name with the configured embedder."""
         group_id = require_group_id(group_id)
         if name is None and summary is None and attributes is None:
             raise ValueError('At least one field must be provided')
