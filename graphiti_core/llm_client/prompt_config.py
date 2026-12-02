@@ -61,6 +61,14 @@ class LLMPromptOverrides:
         extract_message: ChatPromptFunction | None = None
 
     @dataclass(frozen=True)
+    class ClassifyEntitySubtype:
+        classify: ChatPromptFunction | None = None
+
+    @dataclass(frozen=True)
+    class ClassifyEdgeSubtype:
+        classify: ChatPromptFunction | None = None
+
+    @dataclass(frozen=True)
     class DedupeEdges:
         resolve_edge: ChatPromptFunction | None = None
 
@@ -85,6 +93,8 @@ class LLMPromptOverrides:
     dedupe_nodes: DedupeNodes | None = None
     extract_edges: ExtractEdges | None = None
     extract_nodes_and_edges: ExtractNodesAndEdges | None = None
+    classify_entity_subtype: ClassifyEntitySubtype | None = None
+    classify_edge_subtype: ClassifyEdgeSubtype | None = None
     dedupe_edges: DedupeEdges | None = None
     summarize_nodes: SummarizeNodes | None = None
     summarize_sagas: SummarizeSagas | None = None
@@ -246,6 +256,16 @@ class PromptRoutes:
         extract_message: LLMModel | None = None
 
     @dataclass(frozen=True)
+    class ClassifyEntitySubtype:
+        default: LLMModel | None = None
+        classify: LLMModel | None = None
+
+    @dataclass(frozen=True)
+    class ClassifyEdgeSubtype:
+        default: LLMModel | None = None
+        classify: LLMModel | None = None
+
+    @dataclass(frozen=True)
     class DedupeEdges:
         default: LLMModel | None = None
         resolve_edge: LLMModel | None = None
@@ -274,6 +294,8 @@ class PromptRoutes:
     dedupe_nodes: LLMModel | DedupeNodes | None = None
     extract_edges: LLMModel | ExtractEdges | None = None
     extract_nodes_and_edges: LLMModel | ExtractNodesAndEdges | None = None
+    classify_entity_subtype: LLMModel | ClassifyEntitySubtype | None = None
+    classify_edge_subtype: LLMModel | ClassifyEdgeSubtype | None = None
     dedupe_edges: LLMModel | DedupeEdges | None = None
     summarize_nodes: LLMModel | SummarizeNodes | None = None
     summarize_sagas: LLMModel | SummarizeSagas | None = None

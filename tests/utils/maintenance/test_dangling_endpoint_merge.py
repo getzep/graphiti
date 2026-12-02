@@ -90,6 +90,7 @@ async def test_extract_and_resolve_edges_preserves_dedup_uuid_map(monkeypatch):
         resolved_nodes,
         _edge_types,
         _edge_type_map,
+        **_kwargs,
     ):
         assert {n.uuid for n in resolved_nodes} == {'canonical-ami', 'version-uuid'}
         assert 'extracted-ami' not in {n.uuid for n in resolved_nodes}
@@ -205,6 +206,7 @@ async def test_materialized_endpoint_resolves_onto_existing_graph_node(monkeypat
         _resolved_nodes,
         _edge_types,
         _edge_type_map,
+        **_kwargs,
     ):
         return edges, [], edges
 
@@ -286,6 +288,7 @@ async def test_materialized_endpoint_resolving_onto_source_drops_self_edge(monke
         _resolved_nodes,
         _edge_types,
         _edge_type_map,
+        **_kwargs,
     ):
         assert edges == []
         return edges, [], edges
@@ -367,6 +370,7 @@ async def test_materialized_endpoint_reuses_same_name_node_from_this_episode(mon
         _resolved_nodes,
         _edge_types,
         _edge_type_map,
+        **_kwargs,
     ):
         return edges, [], edges
 
