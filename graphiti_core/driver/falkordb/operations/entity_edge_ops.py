@@ -52,6 +52,7 @@ class FalkorEntityEdgeOperations(EntityEdgeOperations):
             'expired_at': edge.expired_at,
             'valid_at': edge.valid_at,
             'invalid_at': edge.invalid_at,
+            'reference_time': edge.reference_time,
         }
         edge_data.update(entity_edge_attributes_without_endpoint_keys(edge))
 
@@ -85,6 +86,7 @@ class FalkorEntityEdgeOperations(EntityEdgeOperations):
                 'expired_at': edge.expired_at,
                 'valid_at': edge.valid_at,
                 'invalid_at': edge.invalid_at,
+                'reference_time': edge.reference_time,
             }
             # Attributes must not overwrite the endpoints the bulk query matches on.
             edge_data.update(entity_edge_attributes_without_endpoint_keys(edge))
