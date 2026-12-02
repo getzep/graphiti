@@ -307,6 +307,15 @@ class _LegacyOperations:
                         if not accepts_tx:
                             return await operation(*args, **kwargs)
                         hook_kwargs['tx'] = values['tx']
+                    if values.get('with_embeddings'):
+                        legacy_parameters = signature(legacy_method).parameters
+                        accepts_embeddings = 'with_embeddings' in legacy_parameters or any(
+                            parameter.kind == parameter.VAR_KEYWORD
+                            for parameter in legacy_parameters.values()
+                        )
+                        if not accepts_embeddings:
+                            return await operation(*args, **kwargs)
+                        hook_kwargs['with_embeddings'] = True
                     try:
                         return await legacy_method(
                             *(values[argument] for argument in hook.arguments), **hook_kwargs

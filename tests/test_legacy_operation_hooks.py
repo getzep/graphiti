@@ -45,6 +45,7 @@ from graphiti_core.driver.operation_utils import (
     require_next_episode_edge_ops,
     require_saga_node_ops,
 )
+from graphiti_core.driver.relate.graph_operations_interface import RelateGraphOperationsInterface
 from graphiti_core.edges import (
     CommunityEdge,
     EntityEdge,
@@ -543,6 +544,30 @@ async def test_legacy_write_hook_without_transaction_uses_operation(operation_na
 
     assert operation_calls == [(driver, node, tx)]
     assert hook_calls == []
+
+
+@pytest.mark.parametrize(
+    ('require_operations', 'operations_attribute'),
+    [
+        (require_entity_node_ops, 'entity_node_ops'),
+        (require_entity_edge_ops, 'entity_edge_ops'),
+    ],
+)
+@pytest.mark.asyncio
+async def test_relate_group_hooks_forward_embedding_requests(require_operations, operations_attribute):
+    operations = SimpleNamespace(get_by_group_ids=AsyncMock(return_value=[]))
+    driver = SimpleNamespace(
+        graph_operations_interface=RelateGraphOperationsInterface(),
+        **{operations_attribute: operations},
+    )
+
+    await require_operations(driver).get_by_group_ids(
+        driver,
+        ['group'],
+        with_embeddings=True,
+    )
+
+    operations.get_by_group_ids.assert_awaited_once_with(driver, ['group'], None, None, True)
 
 _OPERATION_ARGUMENTS = {
     'group_id': 'group-a',
