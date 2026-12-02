@@ -40,8 +40,8 @@ class OpenAIClient(BaseOpenAIClient):
         config: LLMConfig | None = None,
         client: typing.Any = None,
         max_tokens: int = DEFAULT_MAX_TOKENS,
-        reasoning: str = DEFAULT_REASONING,
-        verbosity: str = DEFAULT_VERBOSITY,
+        reasoning: str | None = DEFAULT_REASONING,
+        verbosity: str | None = DEFAULT_VERBOSITY,
     ):
         """
         Initialize the OpenAIClient with the provided configuration and client.
