@@ -427,6 +427,12 @@ class NodeNamespace:
     async def delete(self, node: Node, tx: Transaction | None = None) -> None:
         if isinstance(node, SagaNode) and hasattr(self, 'saga'):
             await self.saga.delete(node, tx=tx)
+        elif tx is not None and isinstance(node, EntityNode):
+            await self.entity.delete(node, tx=tx)
+        elif tx is not None and isinstance(node, EpisodicNode):
+            await self.episode.delete(node, tx=tx)
+        elif tx is not None and isinstance(node, CommunityNode):
+            await self.community.delete(node, tx=tx)
         else:
             await self.delete_by_uuids([node.uuid])
 

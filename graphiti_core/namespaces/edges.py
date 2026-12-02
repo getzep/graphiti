@@ -392,6 +392,12 @@ class EdgeNamespace:
             await self.has_episode.delete(edge, tx=tx)
         elif isinstance(edge, NextEpisodeEdge):
             await self.next_episode.delete(edge, tx=tx)
+        elif tx is not None and isinstance(edge, EntityEdge):
+            await self.entity.delete(edge, tx=tx)
+        elif tx is not None and isinstance(edge, EpisodicEdge):
+            await self.episodic.delete(edge, tx=tx)
+        elif tx is not None and isinstance(edge, CommunityEdge):
+            await self.community.delete(edge, tx=tx)
         else:
             await self.delete_by_uuids([edge.uuid])
 

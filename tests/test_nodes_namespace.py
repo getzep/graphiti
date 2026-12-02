@@ -63,6 +63,7 @@ def make_node_namespace():
         for method in (
             'delete_by_group_id',
             'delete_by_uuids',
+            'delete',
             'get_by_uuid',
             'get_by_uuids',
             'save',
@@ -135,6 +136,18 @@ async def test_node_namespace_delete_uses_typed_delete_operations():
 
     for ops in operations.values():
         ops.delete_by_uuids.assert_awaited_once_with(driver, [node.uuid], tx=None, batch_size=100)
+
+
+@pytest.mark.asyncio
+async def test_node_namespace_delete_passes_transaction_to_typed_operation():
+    driver, operations, namespace = make_node_namespace()
+    node = EntityNode(name='Alice', group_id='group')
+    tx = Mock()
+
+    await namespace.delete(node, tx=tx)
+
+    operations['entity_node_ops'].delete.assert_awaited_once_with(driver, node, tx=tx)
+    operations['entity_node_ops'].delete_by_uuids.assert_not_awaited()
 
 
 @pytest.mark.asyncio
