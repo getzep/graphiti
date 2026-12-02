@@ -13,6 +13,7 @@ from graphiti_core.prompts import create_prompt_library, default_chat_prompt_lib
 from graphiti_core.prompts.classify_edge_subtype import DefaultEdgeSubtypePrompts
 from graphiti_core.prompts.classify_entity_subtype import DefaultEntitySubtypePrompts
 from graphiti_core.prompts.lib import (
+    BUILTIN_PROMPT_SPECS,
     PROMPT_GROUPS,
     ChatPromptLibrary,
     ensure_prompt_library_wrapped,
@@ -118,6 +119,27 @@ def test_legacy_chat_prompt_library_subclass_inherits_subtype_defaults():
 
     assert isinstance(wrapped.classify_entity_subtype, DefaultEntitySubtypePrompts)
     assert isinstance(wrapped.classify_edge_subtype, DefaultEdgeSubtypePrompts)
+
+
+def test_legacy_prompt_specs_are_extended_with_builtin_subtype_specs():
+    legacy_specs = {
+        name: spec
+        for name, spec in BUILTIN_PROMPT_SPECS.items()
+        if not name.startswith(('classify_entity_subtype.', 'classify_edge_subtype.'))
+    }
+    legacy_library = SimpleNamespace(
+        **{
+            group_name: getattr(default_chat_prompt_library, group_name)
+            for group_name in PROMPT_GROUPS
+        },
+        specs=legacy_specs,
+    )
+
+    wrapped = ensure_prompt_library_wrapped(legacy_library)
+
+    assert wrapped is not legacy_library
+    assert set(wrapped.specs) == set(BUILTIN_PROMPT_SPECS)
+    assert all(wrapped.specs[name] is spec for name, spec in legacy_specs.items())
 
 
 def test_duck_typed_prompt_library_gets_missing_subtype_defaults():

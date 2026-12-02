@@ -618,7 +618,12 @@ class _LibraryWithDefaults:
 
     def __init__(self, library: Any) -> None:
         self._library = library
-        self._specs = getattr(library, 'specs', BUILTIN_PROMPT_SPECS)
+        library_specs = getattr(library, 'specs', BUILTIN_PROMPT_SPECS)
+        if isinstance(library_specs, Mapping):
+            self._specs = dict(BUILTIN_PROMPT_SPECS)
+            self._specs.update(library_specs)
+        else:
+            self._specs = library_specs
         self._subtype_prompts = {
             'classify_entity_subtype': DefaultEntitySubtypePrompts(),
             'classify_edge_subtype': DefaultEdgeSubtypePrompts(),
@@ -680,7 +685,13 @@ def ensure_prompt_library_wrapped(library: ChatPromptLibrary) -> Any:
         not hasattr(library, group_name)
         for group_name in ('classify_entity_subtype', 'classify_edge_subtype')
     )
-    if missing_subtype_prompts or not hasattr(library, 'specs'):
+    has_specs = hasattr(library, 'specs')
+    library_specs = getattr(library, 'specs', None)
+    missing_builtin_specs = not has_specs or (
+        isinstance(library_specs, Mapping)
+        and any(name not in library_specs for name in BUILTIN_PROMPT_SPECS)
+    )
+    if missing_subtype_prompts or missing_builtin_specs:
         wrapped: Any = _LibraryWithDefaults(library)
     else:
         wrapped = library
