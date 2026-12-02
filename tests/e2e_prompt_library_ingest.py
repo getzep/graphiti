@@ -242,7 +242,8 @@ async def _ingest(graphiti: Graphiti, group_id: str) -> Any:
 
 
 async def _search_check(graphiti: Graphiti, group_id: str) -> None:
-    edges = await graphiti.search('Alice Acme', group_ids=[group_id], num_results=5)
+    results = await graphiti.search('Alice Acme', group_ids=[group_id], limit=5)
+    edges = results.edges
     # Soft check: ingest already asserted nodes; search may be empty if embeddings lag,
     # but with real embedder we expect at least a fact edge for this episode.
     print(f'OK search group={group_id}: edges={len(edges)}')

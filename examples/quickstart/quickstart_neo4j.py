@@ -26,7 +26,7 @@ from dotenv import load_dotenv
 from graphiti_core import Graphiti
 from graphiti_core.driver.neo4j_driver import Neo4jDriver
 from graphiti_core.nodes import EpisodeType
-from graphiti_core.search.search_config_recipes import NODE_HYBRID_SEARCH_RRF
+from graphiti_core.search.search_config import Reranker
 
 #################################################
 # CONFIGURATION
@@ -44,6 +44,7 @@ logging.basicConfig(
 logger = logging.getLogger(__name__)
 
 load_dotenv()
+group_id = 'quickstart'
 
 # Neo4j connection parameters
 # Make sure Neo4j Desktop is running with a local DBMS started
@@ -124,7 +125,7 @@ async def main():
                 source=episode['type'],
                 source_description=episode['description'],
                 reference_time=datetime.now(timezone.utc),
-                group_id='default',
+                group_id=group_id,
             )
             print(f'Added episode: Freakonomics Radio {i} ({episode["type"].value})')
 
@@ -140,12 +141,12 @@ async def main():
         # Perform a hybrid search combining semantic similarity and BM25 retrieval
         print("\nSearching for: 'Who was the California Attorney General?'")
         results = await graphiti.search(
-            'Who was the California Attorney General?', group_ids=['default']
+            'Who was the California Attorney General?', group_ids=[group_id]
         )
 
         # Print search results
         print('\nSearch Results:')
-        for result in results:
+        for result in results.edges:
             print(f'UUID: {result.uuid}')
             print(f'Fact: {result.fact}')
             if hasattr(result, 'valid_at') and result.valid_at:
@@ -163,22 +164,23 @@ async def main():
         #################################################
 
         # Use the top search result's UUID as the center node for reranking
-        if results and len(results) > 0:
+        if results.edges:
             # Get the source node UUID from the top result
-            center_node_uuid = results[0].source_node_uuid
+            center_node_uuid = results.edges[0].source_node_uuid
 
             print('\nReranking search results based on graph distance:')
             print(f'Using center node UUID: {center_node_uuid}')
 
             reranked_results = await graphiti.search(
                 'Who was the California Attorney General?',
+                group_ids=[group_id],
                 center_node_uuid=center_node_uuid,
-                group_ids=['default'],
+                reranker=Reranker.node_distance,
             )
 
             # Print reranked search results
             print('\nReranked Search Results:')
-            for result in reranked_results:
+            for result in reranked_results.edges:
                 print(f'UUID: {result.uuid}')
                 print(f'Fact: {result.fact}')
                 if hasattr(result, 'valid_at') and result.valid_at:
@@ -192,26 +194,16 @@ async def main():
         #################################################
         # NODE SEARCH USING SEARCH RECIPES
         #################################################
-        # Graphiti provides predefined search recipes
-        # optimized for different search scenarios.
-        # Here we use NODE_HYBRID_SEARCH_RRF for retrieving
-        # nodes directly instead of edges.
+        # Search nodes directly instead of edges.
         #################################################
 
-        # Example: Perform a node search using _search method with standard recipes
-        print(
-            '\nPerforming node search using _search method with standard recipe NODE_HYBRID_SEARCH_RRF:'
-        )
+        print('\nPerforming a node search:')
 
-        # Use a predefined search configuration recipe and modify its limit
-        node_search_config = NODE_HYBRID_SEARCH_RRF.model_copy(deep=True)
-        node_search_config.limit = 5  # Limit to 5 results
-
-        # Execute the node search
-        node_search_results = await graphiti._search(
+        node_search_results = await graphiti.search(
             query='California Governor',
-            config=node_search_config,
-            group_ids=['default'],
+            group_ids=[group_id],
+            scope='nodes',
+            limit=5,
         )
 
         # Print node search results

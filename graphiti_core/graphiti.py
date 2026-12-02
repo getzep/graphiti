@@ -16,6 +16,7 @@ limitations under the License.
 
 import json
 import logging
+from collections.abc import Sequence
 from datetime import datetime
 from time import time
 from typing import TYPE_CHECKING, Any
@@ -78,18 +79,25 @@ from graphiti_core.prompts import prompt_library
 from graphiti_core.prompts.lib import (
     ChatPromptLibrary,
     ensure_prompt_library_wrapped,
-    validate_prompt_library,
 )
 from graphiti_core.prompts.summarize_sagas import SagaSummary
-from graphiti_core.search.search import SearchConfig, search
-from graphiti_core.search.search_config import DEFAULT_SEARCH_LIMIT, SearchResults
+from graphiti_core.search.search import search
+from graphiti_core.search.search_config import (
+    DEFAULT_SEARCH_LIMIT,
+    Reranker,
+    SearchMethod,
+    SearchResults,
+    SearchScope,
+    build_search_config,
+)
 from graphiti_core.search.search_config_recipes import (
-    COMBINED_HYBRID_SEARCH_CROSS_ENCODER,
-    EDGE_HYBRID_SEARCH_NODE_DISTANCE,
     EDGE_HYBRID_SEARCH_RRF,
 )
 from graphiti_core.search.search_filters import SearchFilters
 from graphiti_core.search.search_utils import (
+    DEFAULT_MIN_SCORE,
+    DEFAULT_MMR_LAMBDA,
+    MAX_SEARCH_DEPTH,
     RELEVANT_SCHEMA_LIMIT,
     get_mentioned_nodes,
 )
@@ -119,6 +127,7 @@ from graphiti_core.utils.maintenance.edge_operations import (
     resolve_extracted_edge,
     resolve_extracted_edges,
 )
+from graphiti_core.utils.maintenance.entity_type_hierarchy import classify_entity_subtypes
 from graphiti_core.utils.maintenance.graph_data_operations import (
     EPISODE_WINDOW_LEN,
     retrieve_episodes,
@@ -389,7 +398,6 @@ class Graphiti:
             else:
                 self.llm_client = OpenAIClient()
             if prompt_library is not None:
-                validate_prompt_library(prompt_library)
                 self.prompt_library = ensure_prompt_library_wrapped(prompt_library)
             else:
                 self.prompt_library = None
@@ -952,6 +960,7 @@ class Graphiti:
         entity_types: dict[str, type[BaseModel]] | None,
         excluded_entity_types: list[str] | None,
         identity_properties: dict[str, list[str]] | None = None,
+        custom_extraction_instructions: str | None = None,
     ) -> tuple[
         list[EntityNode], dict[str, str], list[tuple[EntityNode, EntityNode]], dict[str, list[int]]
     ]:
@@ -960,14 +969,28 @@ class Graphiti:
         primary_episode = episodes[0]
 
         extracted_nodes, node_episode_index_map = await extract_nodes(
-            self.clients, episode, previous_episodes, entity_types, excluded_entity_types
+            self.clients,
+            episode,
+            previous_episodes,
+            entity_types,
+            excluded_entity_types,
+            custom_extraction_instructions,
+        )
+        await classify_entity_subtypes(
+            self.clients,
+            extracted_nodes,
+            episodes,
+            node_episode_index_map,
+            entity_types,
+            custom_extraction_instructions,
+            excluded_entity_types=excluded_entity_types,
         )
 
         if identity_properties:
             identity_nodes = [
                 node
                 for node in extracted_nodes
-                if _identity_type_for_node(node, identity_properties) is not None
+                if _identity_type_for_node(node, identity_properties, entity_types) is not None
             ]
         else:
             identity_nodes = []
@@ -1136,6 +1159,7 @@ class Graphiti:
             nodes,
             edge_types or {},
             edge_type_map,
+            custom_extraction_instructions=custom_extraction_instructions,
             **trace_kwargs,
         )
 
@@ -1288,13 +1312,25 @@ class Graphiti:
             use_combined_extraction=use_combined_extraction,
         )
 
+        for index, (episode, _previous_episodes) in enumerate(episode_context):
+            nodes = extracted_nodes_bulk[index]
+            await classify_entity_subtypes(
+                clients,
+                nodes,
+                [episode],
+                {node.uuid: [0] for node in nodes},
+                entity_types,
+                custom_extraction_instructions,
+                excluded_entity_types=excluded_entity_types,
+            )
+
         if identity_properties:
             extraction_calls = []
             for index, (episode, previous_episodes) in enumerate(episode_context):
                 identity_nodes = [
                     node
                     for node in extracted_nodes_bulk[index]
-                    if _identity_type_for_node(node, identity_properties) is not None
+                    if _identity_type_for_node(node, identity_properties, entity_types) is not None
                 ]
                 if identity_nodes:
                     extraction_calls.append(
@@ -1339,6 +1375,7 @@ class Graphiti:
         clients: GraphitiClients | None = None,
         hydrate: bool = True,
         trace: 'ResolutionTrace | None' = None,
+        custom_extraction_instructions: str | None = None,
     ) -> tuple[list[EntityNode], list[EntityEdge], list[EntityEdge], dict[str, str]]:
         """Resolve nodes and edges against the existing graph.
 
@@ -1430,7 +1467,7 @@ class Graphiti:
                 node = nodes_by_uuid[node_uuid]
                 if (
                     len(mentioning_episodes) > 1
-                    and _identity_type_for_node(node, identity_properties) is not None
+                    and _identity_type_for_node(node, identity_properties, entity_types) is not None
                 ):
                     episode_uuids = tuple(episode.uuid for episode in mentioning_episodes)
                     identity_nodes_by_episode_uuids.setdefault(episode_uuids, []).append(node)
@@ -1527,6 +1564,7 @@ class Graphiti:
                     final_hydrated_nodes,
                     edge_types or {},
                     edge_type_map,
+                    custom_extraction_instructions=custom_extraction_instructions,
                     **trace_kwargs,
                 )
                 for episode in episodes
@@ -1814,12 +1852,22 @@ class Graphiti:
                     excluded_entity_types,
                     custom_extraction_instructions,
                 )
+                await classify_entity_subtypes(
+                    clients,
+                    extracted_nodes,
+                    [episode],
+                    node_episode_index_map,
+                    entity_types,
+                    custom_extraction_instructions,
+                    excluded_entity_types=excluded_entity_types,
+                )
 
                 if identity_properties:
                     identity_nodes = [
                         node
                         for node in extracted_nodes
-                        if _identity_type_for_node(node, identity_properties) is not None
+                        if _identity_type_for_node(node, identity_properties, entity_types)
+                        is not None
                     ]
                 else:
                     identity_nodes = []
@@ -2155,6 +2203,7 @@ class Graphiti:
                     episodes,
                     identity_properties=identity_properties,
                     clients=clients,
+                    custom_extraction_instructions=custom_extraction_instructions,
                 )
 
                 # Resolved pointers for episodic edges
@@ -2312,116 +2361,90 @@ class Graphiti:
     async def search(
         self,
         query: str,
-        center_node_uuid: str | None = None,
-        num_results=DEFAULT_SEARCH_LIMIT,
-        search_filter: SearchFilters | None = None,
-        driver: GraphDriver | None = None,
         *,
         group_ids: list[str],
-    ) -> list[EntityEdge]:
-        """
-        Perform a hybrid search on the knowledge graph.
-
-        This method executes a search query on the graph, combining vector and
-        text-based search techniques to retrieve relevant facts, returning the edges as a string.
-
-        This is our basic out-of-the-box search, for more robust results we recommend using our more advanced
-        search method graphiti.search_().
+        scope: SearchScope | str | Sequence[SearchScope | str] = SearchScope.edges,
+        search_methods: Sequence[SearchMethod | str] | None = None,
+        reranker: Reranker | str = Reranker.rrf,
+        limit: int = DEFAULT_SEARCH_LIMIT,
+        search_filters: SearchFilters | None = None,
+        center_node_uuid: str | None = None,
+        bfs_origin_node_uuids: list[str] | None = None,
+        mmr_lambda: float = DEFAULT_MMR_LAMBDA,
+        bfs_max_depth: int = MAX_SEARCH_DEPTH,
+        sim_min_score: float = DEFAULT_MIN_SCORE,
+        reranker_min_score: float = 0,
+        query_vector: list[float] | None = None,
+        driver: GraphDriver | None = None,
+    ) -> SearchResults:
+        """Search the selected graph scopes with hybrid retrieval.
 
         Parameters
         ----------
         query : str
-            The search query string.
-        center_node_uuid: str, optional
-            Facts will be reranked based on proximity to this node
+            The query string.
         group_ids : list[str]
-            The graph partitions to return data from.
-        num_results : int, optional
-            The maximum number of results to return. Defaults to 10.
+            The graph partitions to search. Each group ID must be non-empty, and records saved with
+            an empty group ID before version 1.0 must be moved to a named group before search can
+            find them. On FalkorDB, each group ID selects the graph with that name.
+        scope : SearchScope | str | Sequence[SearchScope | str], optional
+            The scope or scopes to search. The default scope is ``edges``.
+        search_methods : Sequence[SearchMethod | str] | None, optional
+            The search methods to use. When omitted, Graphiti selects the methods for each scope.
+        reranker : Reranker | str, optional
+            The reranker to use for every selected scope.
+        limit : int, optional
+            The maximum number of results for each selected scope.
+        search_filters : SearchFilters | None, optional
+            Filters for the search.
+        center_node_uuid : str | None, optional
+            The center node UUID for the node-distance reranker.
+        bfs_origin_node_uuids : list[str] | None, optional
+            The node UUIDs that start breadth-first search.
+        mmr_lambda : float, optional
+            The MMR diversity value.
+        bfs_max_depth : int, optional
+            The maximum breadth-first search depth.
+        sim_min_score : float, optional
+            The minimum similarity score.
+        reranker_min_score : float, optional
+            The minimum score for reranked results.
+        query_vector : list[float] | None, optional
+            A query embedding to use instead of generating one.
+        driver : GraphDriver | None, optional
+            An internal driver override. The group-id decorator sets this for scoped calls.
 
         Returns
         -------
-        list
-            A list of EntityEdge objects that are relevant to the search query.
+        SearchResults
+            Search results for the selected scopes.
 
         Notes
         -----
-        This method uses a SearchConfig with num_episodes set to 0 and
-        num_results set to the provided num_results parameter.
-
-        The search is performed using the current date and time as the reference
-        point for temporal relevance.
+        Use ``SearchConfig`` and
+        ``graphiti_core.search.search.search()`` for per-scope settings.
         """
         group_ids = require_group_ids(group_ids)
-        search_config = (
-            EDGE_HYBRID_SEARCH_RRF if center_node_uuid is None else EDGE_HYBRID_SEARCH_NODE_DISTANCE
-        )
-        search_config.limit = num_results
-
-        edges = (
-            await search(
-                self.clients,
-                query,
-                group_ids,
-                search_config,
-                search_filter if search_filter is not None else SearchFilters(),
-                driver=driver,
-                center_node_uuid=center_node_uuid,
-            )
-        ).edges
-
-        return edges
-
-    async def _search(
-        self,
-        query: str,
-        config: SearchConfig,
-        center_node_uuid: str | None = None,
-        bfs_origin_node_uuids: list[str] | None = None,
-        search_filter: SearchFilters | None = None,
-        *,
-        group_ids: list[str],
-    ) -> SearchResults:
-        """DEPRECATED"""
-        group_ids = require_group_ids(group_ids)
-        return await self.search_(
-            query,
-            config,
+        config = build_search_config(
+            scopes=[scope] if isinstance(scope, (SearchScope, str)) else scope,
+            search_methods=search_methods,
+            reranker=reranker,
+            limit=limit,
+            mmr_lambda=mmr_lambda,
+            sim_min_score=sim_min_score,
+            bfs_max_depth=bfs_max_depth,
+            reranker_min_score=reranker_min_score,
             center_node_uuid=center_node_uuid,
             bfs_origin_node_uuids=bfs_origin_node_uuids,
-            search_filter=search_filter,
-            group_ids=group_ids,
         )
-
-    @handle_multiple_group_ids
-    async def search_(
-        self,
-        query: str,
-        config: SearchConfig = COMBINED_HYBRID_SEARCH_CROSS_ENCODER,
-        center_node_uuid: str | None = None,
-        bfs_origin_node_uuids: list[str] | None = None,
-        search_filter: SearchFilters | None = None,
-        driver: GraphDriver | None = None,
-        query_vector: list[float] | None = None,
-        *,
-        group_ids: list[str],
-    ) -> SearchResults:
-        """search_ (replaces _search) is our advanced search method that returns Graph objects (nodes and edges) rather
-        than a list of facts. This endpoint allows the end user to utilize more advanced features such as filters and
-        different search and reranker methodologies across different layers in the graph.
-
-        For different config recipes refer to search/search_config_recipes.
-        """
-
-        group_ids = require_group_ids(group_ids)
         return await search(
             self.clients,
             query,
-            group_ids,
-            config,
-            search_filter if search_filter is not None else SearchFilters(),
-            center_node_uuid,
-            bfs_origin_node_uuids,
+            group_ids=group_ids,
+            config=config,
+            search_filter=search_filters,
+            center_node_uuid=center_node_uuid,
+            bfs_origin_node_uuids=bfs_origin_node_uuids,
             query_vector=query_vector,
             driver=driver,
         )

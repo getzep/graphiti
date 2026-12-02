@@ -30,7 +30,6 @@ from graphiti_core import Graphiti
 from graphiti_core.driver.falkordb_driver import FalkorDriver
 from graphiti_core.llm_client import LLMConfig, OpenAIClient
 from graphiti_core.nodes import EpisodeType
-from graphiti_core.search.search_config_recipes import NODE_HYBRID_SEARCH_RRF
 from graphiti_core.utils.bulk_utils import RawEpisode
 from graphiti_core.utils.maintenance.graph_data_operations import clear_data
 
@@ -173,16 +172,17 @@ async def main(use_bulk: bool = False):
     ]
     for query in queries:
         print(f'\nQuery: {query}')
-        edge_results = await client.search(query, group_ids=[group_id], num_results=5)
-        if not edge_results:
+        edge_results = await client.search(query, group_ids=[group_id], limit=5)
+        if not edge_results.edges:
             print('  (no edge results)')
-        for edge in edge_results:
+        for edge in edge_results.edges:
             print(f'  - [{edge.name}] {edge.fact}')
 
-        node_results = await client.search_(
+        node_results = await client.search(
             query,
             group_ids=[group_id],
-            config=NODE_HYBRID_SEARCH_RRF.model_copy(update={'limit': 5}),
+            scope='nodes',
+            limit=5,
         )
         if not node_results.nodes:
             print('  (no node results)')
