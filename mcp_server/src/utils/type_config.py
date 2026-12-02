@@ -42,10 +42,7 @@ def parse_reference_time(value: str | None) -> datetime | None:
         normalized = normalized[:-1] + '+00:00'
 
     parsed = datetime.fromisoformat(normalized)
-    if parsed.tzinfo is None:
-        parsed = parsed.replace(tzinfo=UTC)
-    else:
-        parsed = parsed.astimezone(UTC)
+    parsed = parsed.replace(tzinfo=UTC) if parsed.tzinfo is None else parsed.astimezone(UTC)
     return parsed
 
 
