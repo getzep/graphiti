@@ -234,11 +234,19 @@ class FakeGraph:
             if uuid in self.nodes
         ]
 
-    async def episodes_by_uuids(self, uuids):
-        return [deepcopy(self.episodes[uuid]) for uuid in uuids if uuid in self.episodes]
+    async def episodes_by_uuids(self, uuids, group_id):
+        return [
+            deepcopy(self.episodes[uuid])
+            for uuid in uuids
+            if uuid in self.episodes and self.episodes[uuid].group_id == group_id
+        ]
 
-    async def edges_by_uuids(self, uuids):
-        return [deepcopy(self.edges[uuid]) for uuid in uuids if uuid in self.edges]
+    async def edges_by_uuids(self, uuids, group_id):
+        return [
+            deepcopy(self.edges[uuid])
+            for uuid in uuids
+            if uuid in self.edges and self.edges[uuid].group_id == group_id
+        ]
 
     # --- writes ------------------------------------------------------------------
 
@@ -365,8 +373,36 @@ class Harness:
                 raise NodeNotFoundError(missing_uuid)
             return episodes
 
+        async def episode_by_uuid(driver, uuid, group_id=None):
+            episodes = await episodes_by_uuids(driver, [uuid], group_id)
+            if not episodes:
+                raise NodeNotFoundError(uuid)
+            return episodes[0]
+
+        async def get_saga_by_uuid(driver, uuid, group_id):
+            for saga in self.graph.sagas:
+                if saga.uuid == uuid and saga.group_id == group_id:
+                    return deepcopy(saga)
+            raise NodeNotFoundError(uuid)
+
+        async def save_saga(driver, saga):
+            self.graph.sagas = [item for item in self.graph.sagas if item.uuid != saga.uuid]
+            self.graph.sagas.append(deepcopy(saga))
+
+        driver.episode_node_ops = MagicMock()
+        driver.episode_node_ops.get_by_uuid = AsyncMock(side_effect=episode_by_uuid)
+        driver.episode_node_ops.get_by_uuids = AsyncMock(side_effect=episodes_by_uuids)
+        driver.saga_node_ops = MagicMock()
+        driver.saga_node_ops.get_by_uuid = AsyncMock(side_effect=get_saga_by_uuid)
+        driver.saga_node_ops.save = AsyncMock(side_effect=save_saga)
+        driver.next_episode_edge_ops = MagicMock()
+        driver.next_episode_edge_ops.save = AsyncMock()
+        driver.has_episode_edge_ops = MagicMock()
+        driver.has_episode_edge_ops.save = AsyncMock()
+        driver.entity_edge_ops = MagicMock()
+        driver.entity_edge_ops.load_embeddings = AsyncMock()
+
         self.graphiti.retrieve_episodes = AsyncMock(return_value=[])
-        monkeypatch.setattr(EpisodicNode, 'get_by_uuids', episodes_by_uuids)
         self.extract_attributes = AsyncMock(side_effect=extract_attributes)
         monkeypatch.setattr(phases, 'add_nodes_and_edges_bulk', self.graph.add_nodes_and_edges_bulk)
         monkeypatch.setattr(

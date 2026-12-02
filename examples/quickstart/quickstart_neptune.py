@@ -139,7 +139,7 @@ async def main():
             )
             print(f'Added episode: Freakonomics Radio {i} ({episode["type"].value})')
 
-        await graphiti.build_communities()
+        await graphiti.build_communities(group_ids=[group_id])
 
         #################################################
         # BASIC SEARCH

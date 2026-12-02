@@ -115,6 +115,9 @@ async def graph_driver(request):
     driver = request.param
     graph_driver = get_driver(driver)
     await clear_data(graph_driver, [group_id, group_id_2])
+    if graph_driver.provider == GraphProvider.FALKORDB:
+        for group in (group_id, group_id_2):
+            await clear_data(graph_driver.clone(database=group), [group_id, group_id_2])
     try:
         yield graph_driver  # provide driver to the test
     finally:
@@ -264,7 +267,9 @@ async def assert_episodic_node_equals(retrieved: EpisodicNode, sample: EpisodicN
 async def assert_entity_node_equals(
     graph_driver: GraphDriver, retrieved: EntityNode, sample: EntityNode
 ):
-    await retrieved.load_name_embedding(graph_driver)
+    await graph_driver.entity_node_ops.load_embeddings(
+        graph_driver, retrieved, group_id=retrieved.group_id
+    )
     assert retrieved.uuid == sample.uuid
     assert retrieved.name == sample.name
     assert retrieved.group_id == sample.group_id
@@ -280,7 +285,9 @@ async def assert_entity_node_equals(
 async def assert_community_node_equals(
     graph_driver: GraphDriver, retrieved: CommunityNode, sample: CommunityNode
 ):
-    await retrieved.load_name_embedding(graph_driver)
+    await graph_driver.community_node_ops.load_name_embedding(
+        graph_driver, retrieved, group_id=retrieved.group_id
+    )
     assert retrieved.uuid == sample.uuid
     assert retrieved.name == sample.name
     assert retrieved.group_id == group_id
@@ -302,7 +309,9 @@ async def assert_episodic_edge_equals(retrieved: EpisodicEdge, sample: EpisodicE
 async def assert_entity_edge_equals(
     graph_driver: GraphDriver, retrieved: EntityEdge, sample: EntityEdge
 ):
-    await retrieved.load_fact_embedding(graph_driver)
+    await graph_driver.entity_edge_ops.load_embeddings(
+        graph_driver, retrieved, group_id=retrieved.group_id
+    )
     assert retrieved.uuid == sample.uuid
     assert retrieved.group_id == sample.group_id
     assert_datetimes_equal(retrieved.created_at, sample.created_at)

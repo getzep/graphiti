@@ -60,6 +60,7 @@ class CommunityNodeOperations(ABC):
         self,
         executor: QueryExecutor,
         uuids: list[str],
+        group_id: str,
         tx: Transaction | None = None,
         batch_size: int = 100,
     ) -> None: ...
@@ -69,6 +70,7 @@ class CommunityNodeOperations(ABC):
         self,
         executor: QueryExecutor,
         uuid: str,
+        group_id: str,
     ) -> CommunityNode: ...
 
     @abstractmethod
@@ -76,6 +78,7 @@ class CommunityNodeOperations(ABC):
         self,
         executor: QueryExecutor,
         uuids: list[str],
+        group_id: str,
     ) -> list[CommunityNode]: ...
 
     @abstractmethod
@@ -92,4 +95,5 @@ class CommunityNodeOperations(ABC):
         self,
         executor: QueryExecutor,
         node: CommunityNode,
+        group_id: str,
     ) -> None: ...

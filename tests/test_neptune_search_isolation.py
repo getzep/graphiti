@@ -21,6 +21,9 @@ from unittest.mock import MagicMock
 import pytest
 
 from graphiti_core.driver.driver import GraphProvider
+from graphiti_core.driver.neptune.operations.community_node_ops import (
+    NeptuneCommunityNodeOperations,
+)
 from graphiti_core.driver.neptune.operations.search_ops import NeptuneSearchOperations
 from graphiti_core.driver.neptune_driver import NeptuneDriver
 from graphiti_core.nodes import CommunityNode
@@ -42,6 +45,7 @@ class StubNeptuneDriver:
     def __init__(self):
         self.calls: list[tuple[str, dict[str, Any]]] = []
         self.save_to_aoss = MagicMock(return_value=1)
+        self.community_node_ops = NeptuneCommunityNodeOperations(self)
 
     def run_aoss_query(self, index_name: str, query: str, limit: int = 10):
         return {
@@ -252,7 +256,7 @@ async def test_community_node_save_uses_community_name_index():
     driver = StubNeptuneDriver()
     community = CommunityNode(uuid='community-uuid', name='community', group_id='group-a')
 
-    await community.save(driver)  # type: ignore[arg-type]
+    await driver.community_node_ops.save(driver, community)  # type: ignore[arg-type]
 
     driver.save_to_aoss.assert_called_once_with(
         'community_name', [{'name': 'community', 'uuid': 'community-uuid', 'group_id': 'group-a'}]

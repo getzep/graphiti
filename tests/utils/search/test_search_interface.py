@@ -1,9 +1,10 @@
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, Mock, patch
 
 import pytest
 from pydantic import ValidationError
 
+from graphiti_core.driver.driver import GraphProvider
 from graphiti_core.errors import GroupIdValidationError
 from graphiti_core.graphiti import Graphiti
 from graphiti_core.search.search import search
@@ -286,13 +287,13 @@ async def test_graphiti_search_requires_group_ids():
     with pytest.raises(TypeError):
         await client.search('query')
 
-    with pytest.raises(ValueError, match='at least one non-empty'):
+    with pytest.raises(GroupIdValidationError):
         await client.search('query', group_ids=[])
 
-    with pytest.raises(ValueError, match='empty strings'):
+    with pytest.raises(GroupIdValidationError):
         await client.search('query', group_ids=[''])
 
-    with pytest.raises(ValueError, match='empty strings'):
+    with pytest.raises(GroupIdValidationError):
         await client.search('query', group_ids=['tenant', ''])
 
 
@@ -311,6 +312,28 @@ async def test_graphiti_search_accepts_a_single_scope_string():
     config = low_level_search.await_args.kwargs['config']
     assert config.edge_config is None
     assert config.node_config is not None
+
+
+@pytest.mark.asyncio
+async def test_graphiti_search_routes_falkordb_group():
+    client = Graphiti.__new__(Graphiti)
+    scoped_driver = object()
+    driver = SimpleNamespace(
+        provider=GraphProvider.FALKORDB,
+        _database='default',
+        clone=Mock(return_value=scoped_driver),
+    )
+    client.clients = SimpleNamespace(driver=driver)
+
+    with patch(
+        'graphiti_core.graphiti.search',
+        new_callable=AsyncMock,
+        return_value=SearchResults(),
+    ) as low_level_search:
+        await client.search('query', group_ids=['tenant'])
+
+    driver.clone.assert_called_once_with(database='tenant')
+    assert low_level_search.await_args.kwargs['driver'] is scoped_driver
 
 
 @pytest.mark.parametrize(
@@ -384,7 +407,7 @@ async def test_low_level_search_requires_keyword_group_ids():
         await search(SimpleNamespace(), 'query', ['tenant'], config=SearchConfig())
 
 
-@pytest.mark.parametrize('group_ids', [None, []])
+@pytest.mark.parametrize('group_ids', [None, [], [''], ['tenant', '']])
 @pytest.mark.asyncio
 async def test_low_level_search_rejects_missing_or_empty_group_ids(group_ids):
     with pytest.raises(GroupIdValidationError):
