@@ -220,6 +220,11 @@ class NeptuneEntityEdgeOperations(EntityEdgeOperations):
             uuid=uuid_cursor,
             limit=limit,
         )
+        if with_embeddings:
+            for record in records:
+                embedding = record.get('fact_embedding')
+                if isinstance(embedding, str):
+                    record['fact_embedding'] = list(map(float, embedding.split(',')))
         return [entity_edge_from_record(r) for r in records]
 
     async def get_between_nodes(
