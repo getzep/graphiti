@@ -102,6 +102,24 @@ def test_attribute_identity_and_dedup_use_the_most_specific_type():
     assert resolved.labels == ['Entity', 'Person', 'Employee']
 
 
+def test_promote_resolved_node_allows_equal_depth_label_supersets():
+    entity_types = _entity_types()
+    resolved = EntityNode(
+        name='Mira',
+        group_id='hierarchy-test',
+        labels=['Entity', 'Person', 'Employee'],
+    )
+    extracted = EntityNode(
+        name='Mira',
+        group_id='hierarchy-test',
+        labels=['Entity', 'Person', 'Employee', 'Contractor'],
+    )
+
+    promoted = _promote_resolved_node(extracted, resolved, entity_types)
+
+    assert promoted.labels == ['Entity', 'Person', 'Employee', 'Contractor']
+
+
 @pytest.mark.asyncio
 async def test_attribute_extraction_uses_the_most_specific_type(monkeypatch):
     person_type = _entity_type('Person')

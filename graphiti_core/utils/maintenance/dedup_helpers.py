@@ -196,7 +196,7 @@ def _promote_resolved_node(
             (entity_type_depth(label, entity_types) for label in extracted_specific_labels),
             default=0,
         )
-        if extracted_depth <= resolved_depth:
+        if extracted_depth < resolved_depth:
             return resolved_node
     elif len(extracted_specific_labels) <= len(resolved_specific_labels):
         return resolved_node
