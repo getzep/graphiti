@@ -2775,7 +2775,12 @@ class Graphiti:
                     # remaining facts instead: edges the removed episode solely
                     # supported are already deleted at this point, so this is the
                     # same raw fact-append shape ingestion uses for short
-                    # summaries, with no extra model call. Only an entity with no
+                    # summaries, with no extra model call. All remaining facts are
+                    # listed verbatim with no temporal filtering: invalidated or
+                    # ended facts stay in summaries elsewhere in Graphiti (fact
+                    # invalidation rewrites edges, not summary text), so filtering
+                    # here would make the fallback diverge from what a normal
+                    # model-built summary contains. Only an entity with no
                     # remaining facts keeps its old summary -- which may still
                     # mention the removed episode, so say that in the log. See
                     # #2260 and the discussion there.
