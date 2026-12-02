@@ -248,8 +248,8 @@ HAS_EPISODE_EDGE_RETURN = """
 
 HAS_EPISODE_EDGE_SAVE_BULK = """
     UNWIND $edges AS edge
-    MATCH (saga:Saga {uuid: edge.saga_uuid})
-    MATCH (episode:Episodic {uuid: edge.episode_uuid})
+    MATCH (saga:Saga {uuid: edge.saga_uuid, group_id: edge.group_id})
+    MATCH (episode:Episodic {uuid: edge.episode_uuid, group_id: edge.group_id})
     MERGE (saga)-[e:HAS_EPISODE {uuid: edge.uuid}]->(episode)
     SET
         e.group_id = edge.group_id,
@@ -270,8 +270,8 @@ NEXT_EPISODE_EDGE_SAVE = """
 
 NEXT_EPISODE_EDGE_SAVE_BULK = """
     UNWIND $edges AS edge
-    MATCH (source:Episodic {uuid: edge.source_episode_uuid})
-    MATCH (target:Episodic {uuid: edge.target_episode_uuid})
+    MATCH (source:Episodic {uuid: edge.source_episode_uuid, group_id: edge.group_id})
+    MATCH (target:Episodic {uuid: edge.target_episode_uuid, group_id: edge.group_id})
     MERGE (source)-[e:NEXT_EPISODE {uuid: edge.uuid}]->(target)
     SET
         e.group_id = edge.group_id,
