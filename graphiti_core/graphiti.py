@@ -66,7 +66,8 @@ from graphiti_core.helpers import (
     semaphore_gather,
     validate_excluded_entity_types,
 )
-from graphiti_core.llm_client import LLMClient, LLMRuntime, OpenAIClient
+from graphiti_core.llm_client import LLMClient, LLMRuntime, LLMTransport, OpenAIClient
+from graphiti_core.llm_client.openai_base_client import DEFAULT_MODEL
 from graphiti_core.namespaces import EdgeNamespace, NodeNamespace
 from graphiti_core.nodes import (
     CommunityNode,
@@ -75,10 +76,6 @@ from graphiti_core.nodes import (
     EpisodicNode,
     SagaNode,
     create_entity_node_embeddings,
-)
-from graphiti_core.prompts.lib import (
-    ChatPromptLibrary,
-    ensure_prompt_library_wrapped,
 )
 from graphiti_core.prompts.summarize_sagas import SagaSummary
 from graphiti_core.search.search import search
@@ -266,13 +263,18 @@ class AddTripletResults(BaseModel):
     edges: list[EntityEdge]
 
 
+def _default_llm_runtime() -> LLMRuntime:
+    client = OpenAIClient()
+    return LLMRuntime(model=LLMTransport(client).model(client.model or DEFAULT_MODEL))
+
+
 class Graphiti:
     def __init__(
         self,
         uri: str | None = None,
         user: str | None = None,
         password: str | None = None,
-        llm_client: LLMClient | None = None,
+        *,
         embedder: EmbedderClient | None = None,
         cross_encoder: CrossEncoderClient | None = None,
         store_raw_episode_content: bool = True,
@@ -280,7 +282,6 @@ class Graphiti:
         max_coroutines: int | None = None,
         tracer: Tracer | None = None,
         trace_span_prefix: str = 'graphiti',
-        prompt_library: ChatPromptLibrary | None = None,
         llm_runtime: LLMRuntime | None = None,
         concurrent_ingestion: 'ConcurrentIngestionConfig | None' = None,
     ):
@@ -298,10 +299,6 @@ class Graphiti:
             The username for authenticating with the Neo4j database.
         password : str
             The password for authenticating with the Neo4j database.
-        llm_client : LLMClient | None, optional
-            An instance of LLMClient for natural language processing tasks.
-            If not provided, a default OpenAIClient will be initialized.
-            Cannot be combined with ``llm_runtime``.
         embedder : EmbedderClient | None, optional
             An instance of EmbedderClient for embedding tasks.
             If not provided, a default OpenAIEmbedder will be initialized.
@@ -343,22 +340,14 @@ class Graphiti:
             An OpenTelemetry tracer instance for distributed tracing. If not provided, tracing is disabled (no-op).
         trace_span_prefix : str, optional
             Prefix to prepend to all span names. Defaults to 'graphiti'.
-        prompt_library : ChatPromptLibrary | None, optional
-            An instance-scoped prompt library used for all LLM prompt construction.
-            If not provided, Graphiti falls back to ``default_chat_prompt_library``.
-            ``self.prompt_library`` and ``self.clients.prompt_library`` remain ``None`` by default.
-            For partial customization, compose overrides with
-            ``create_prompt_library(overrides)`` and pass the result here.
-            Override callables must return ``ChatPrompt``.
-            Cannot be combined with ``llm_runtime``.
         llm_runtime : LLMRuntime | None, optional
-            An opt-in runtime that routes prompts across one or more
-            ``LLMTransport`` instances. It requires a default ``LLMModel``.
-            The runtime owns prompt selection and model routing. It has no
-            ``small_id`` field. ``model_size`` does not select a smaller model
-            on the runtime path. Route lightweight prompts to a smaller model.
-            GLiNER2 does not support per-prompt routing. Cannot be combined
-            with ``llm_client`` or ``prompt_library``.
+            The only LLM configuration of Graphiti. The runtime owns the provider
+            clients (``LLMTransport``), the default ``LLMModel``, the per-prompt
+            routes, and the prompt text (``library`` and ``prompt_overrides``).
+            If not provided, Graphiti uses a runtime with a default ``OpenAIClient``
+            and its default model. ``model_size`` does not select a smaller model.
+            Route lightweight prompts to a smaller model. GLiNER2 does not support
+            per-prompt routing.
         concurrent_ingestion : ConcurrentIngestionConfig | None, optional
             The configuration of concurrent ingestion for one graph. With a value,
             ``add_episode`` and ``add_episode_bulk`` run the extraction and the
@@ -373,8 +362,8 @@ class Graphiti:
         Notes
         -----
         This method establishes a connection to a graph database (Neo4j by default) using the provided
-        credentials. It also sets up the LLM client, either using the provided client
-        or by creating a default OpenAIClient.
+        credentials. It also sets up the LLM runtime, either using the provided runtime
+        or by creating a default runtime with an OpenAIClient.
 
         The default database name is defined during the driver’s construction. If a different database name
         is required, it should be specified in the URI or set separately after
@@ -384,15 +373,6 @@ class Graphiti:
         Make sure to set the OPENAI_API_KEY environment variable before initializing
         Graphiti if you're using the default OpenAIClient.
         """
-
-        if llm_runtime is not None:
-            extras = [
-                name
-                for name, value in (('llm_client', llm_client), ('prompt_library', prompt_library))
-                if value is not None
-            ]
-            if extras:
-                raise ValueError('llm_runtime cannot be combined with: ' + ', '.join(extras) + '.')
 
         if graph_driver:
             self.driver = graph_driver
@@ -404,19 +384,7 @@ class Graphiti:
         self.store_raw_episode_content = store_raw_episode_content
         self.max_coroutines = max_coroutines
 
-        self.llm_runtime = llm_runtime
-        if llm_runtime is not None:
-            self.llm_client = llm_runtime.client
-            self.prompt_library = llm_runtime.library
-        else:
-            if llm_client:
-                self.llm_client = llm_client
-            else:
-                self.llm_client = OpenAIClient()
-            if prompt_library is not None:
-                self.prompt_library = ensure_prompt_library_wrapped(prompt_library)
-            else:
-                self.prompt_library = None
+        self.llm_runtime = llm_runtime if llm_runtime is not None else _default_llm_runtime()
 
         if embedder:
             self.embedder = embedder
@@ -430,19 +398,13 @@ class Graphiti:
         # Initialize tracer
         self.tracer = create_tracer(tracer, trace_span_prefix)
 
-        # Set tracer on clients
-        if self.llm_runtime is not None:
-            self.llm_runtime.set_tracer(self.tracer)
-        else:
-            self.llm_client.set_tracer(self.tracer)
+        self.llm_runtime.set_tracer(self.tracer)
 
         self.clients = GraphitiClients(
             driver=self.driver,
-            llm_client=self.llm_client,
             embedder=self.embedder,
             cross_encoder=self.cross_encoder,
             tracer=self.tracer,
-            prompt_library=self.prompt_library,
             llm_runtime=self.llm_runtime,
             max_coroutines=self.max_coroutines,
         )
@@ -479,6 +441,11 @@ class Graphiti:
         except Exception:
             # Silently handle telemetry errors
             pass
+
+    @property
+    def llm_client(self) -> LLMClient:
+        """The client of the default model of ``llm_runtime``."""
+        return self.llm_runtime.client
 
     @property
     def token_tracker(self):
@@ -2349,7 +2316,7 @@ class Graphiti:
         # Clear existing communities (scoped: only the groups being rebuilt)
         await remove_communities(driver, group_ids=group_ids)
 
-        # Prefer the resolved clients bundle (llm_runtime / prompt_library),
+        # Prefer the resolved clients bundle (llm_runtime),
         # but honor an explicit driver override when provided.
         clients = self.clients
         if driver is not None and driver is not self.driver:

@@ -39,6 +39,7 @@ from graphiti_core.llm_client.llm_runtime import (
     LLMRuntime,
     PromptRoutes,
 )
+from graphiti_core.llm_client.openai_base_client import DEFAULT_MODEL
 from graphiti_core.nodes import EpisodeType
 from graphiti_core.prompts import (
     ChatPrompt,
@@ -48,6 +49,7 @@ from graphiti_core.prompts import (
     default_chat_prompt_library,
 )
 from graphiti_core.prompts.models import Message
+from tests.llm_runtime_helpers import make_llm_runtime
 
 EPISODE_BODY = 'Alice works at Acme Corp as an engineer.'
 CUSTOM_MARKER = 'CUSTOM E2E EXTRACT'
@@ -255,7 +257,7 @@ async def _run_mock(driver: Neo4jDriver) -> int:
     # Path 1: default prompt library
     g1 = Graphiti(
         graph_driver=driver,
-        llm_client=StubLLM(),
+        llm_runtime=make_llm_runtime(StubLLM()),
         embedder=StubEmbedder(),
         cross_encoder=StubCrossEncoder(),
     )
@@ -275,10 +277,9 @@ async def _run_mock(driver: Neo4jDriver) -> int:
     llm2 = StubLLM()
     g2 = Graphiti(
         graph_driver=driver,
-        llm_client=llm2,
+        llm_runtime=make_llm_runtime(llm2, library=custom),
         embedder=StubEmbedder(),
         cross_encoder=StubCrossEncoder(),
-        prompt_library=custom,
     )
     await _ingest(g2, 'e2e-custom-prompts')
     extract_calls = [c for c in llm2.calls if c['prompt_name'] == 'extract_nodes.extract_message']
@@ -348,8 +349,7 @@ async def _run_openai(driver: Neo4jDriver) -> int:
         llm = RecordingLLM(OpenAIClient())
         g = Graphiti(
             graph_driver=driver,
-            llm_client=llm,
-            prompt_library=custom,
+            llm_runtime=LLMRuntime(model=LLMTransport(llm).model(DEFAULT_MODEL), library=custom),
         )
         await _ingest(g, group_id)
         extract_calls = [

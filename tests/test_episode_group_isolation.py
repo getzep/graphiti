@@ -44,6 +44,7 @@ from graphiti_core.models.edges.edge_db_queries import (
 )
 from graphiti_core.nodes import EntityNode, EpisodeType, EpisodicNode, SagaNode
 from graphiti_core.utils.maintenance.graph_data_operations import clear_data
+from tests.llm_runtime_helpers import make_llm_runtime
 
 
 def episode_record(uuid: str = 'episode-a', group_id: str = 'group-a') -> dict[str, Any]:
@@ -469,7 +470,7 @@ async def test_add_triplet_rejects_endpoint_uuid_in_another_group(monkeypatch):
     graphiti.driver = driver
     graphiti.clients = SimpleNamespace()
     graphiti.embedder = object()
-    graphiti.llm_client = object()
+    graphiti.llm_runtime = make_llm_runtime(object())
     resolve_nodes = AsyncMock(return_value=([source_node], [], []))
     monkeypatch.setattr(graphiti_module, 'resolve_extracted_nodes', resolve_nodes)
     monkeypatch.setattr(
@@ -594,7 +595,7 @@ async def test_summarize_saga_excludes_legacy_foreign_group_episode(graph_driver
     llm_client.generate_response = AsyncMock(side_effect=generate_response)
     graphiti = Graphiti.__new__(Graphiti)
     graphiti.driver = graph_driver
-    graphiti.llm_client = llm_client
+    graphiti.llm_runtime = make_llm_runtime(llm_client)
     graphiti._resolve_request_scope = lambda requested_group_id: (  # type: ignore[method-assign]
         requested_group_id,
         graph_driver,

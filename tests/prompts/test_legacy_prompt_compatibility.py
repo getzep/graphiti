@@ -112,7 +112,7 @@ def test_chat_prompt_from_messages_copies_content_without_unicode_note() -> None
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize('clients', [None, SimpleNamespace(llm_runtime=None, prompt_library=None)])
+@pytest.mark.parametrize('clients', [None, SimpleNamespace(llm_runtime=None)])
 async def test_prompt_response_uses_default_kwargs_without_graphiti_clients(clients: Any) -> None:
     llm_client = MagicMock(spec=LLMClient)
     llm_client.generate_response = AsyncMock(return_value={'ok': True})
@@ -222,25 +222,18 @@ async def test_prompt_response_supports_main_llmclient_override_signature() -> N
     assert llm_client.kwargs['attribute_extraction'] is False
 
 
-def _graphiti_clients(
-    llm_client: LLMClient,
-    *,
-    prompt_library: Any = None,
-    llm_runtime: LLMRuntime | None = None,
-) -> GraphitiClients:
+def _graphiti_clients(llm_runtime: LLMRuntime) -> GraphitiClients:
     return GraphitiClients.model_construct(
         driver=MagicMock(),
-        llm_client=llm_client,
         embedder=MagicMock(),
         cross_encoder=MagicMock(),
         tracer=MagicMock(),
-        prompt_library=prompt_library,
         llm_runtime=llm_runtime,
     )
 
 
 @pytest.mark.asyncio
-async def test_prompt_response_uses_configured_prompt_library() -> None:
+async def test_prompt_response_uses_runtime_prompt_library() -> None:
     llm_client = MagicMock(spec=LLMClient)
     llm_client.generate_response = AsyncMock(return_value={'ok': True})
     library = create_prompt_library(
@@ -253,7 +246,8 @@ async def test_prompt_response_uses_configured_prompt_library() -> None:
             }
         }
     )
-    clients = _graphiti_clients(llm_client, prompt_library=library)
+    runtime = LLMRuntime(model=LLMTransport(llm_client).model('gpt-4.1'), library=library)
+    clients = _graphiti_clients(runtime)
 
     await generate_prompt_response(
         llm_client,
@@ -274,7 +268,7 @@ async def test_prompt_response_uses_configured_runtime() -> None:
     runtime = LLMRuntime(model=LLMTransport(transport_client).model('gpt-4.1'))
     llm_client = MagicMock(spec=LLMClient)
     llm_client.generate_response = AsyncMock(return_value={'unused': True})
-    clients = _graphiti_clients(llm_client, llm_runtime=runtime)
+    clients = _graphiti_clients(runtime)
 
     await generate_prompt_response(
         llm_client,

@@ -26,6 +26,7 @@ from openai import AsyncOpenAI
 
 from graphiti_core import Graphiti
 from graphiti_core.embedder.azure_openai import AzureOpenAIEmbedderClient
+from graphiti_core.llm_client import LLMRuntime, LLMTransport
 from graphiti_core.llm_client.azure_openai_client import AzureOpenAILLMClient
 from graphiti_core.llm_client.config import LLMConfig
 from graphiti_core.nodes import EpisodeType
@@ -84,8 +85,9 @@ async def main():
     # Create LLM and Embedder clients
     llm_client = AzureOpenAILLMClient(
         azure_client=azure_client,
-        config=LLMConfig(model=azure_deployment, small_model=azure_deployment),
+        config=LLMConfig(model=azure_deployment),
     )
+    llm_runtime = LLMRuntime(model=LLMTransport(llm_client).model(azure_deployment))
     embedder_client = AzureOpenAIEmbedderClient(
         azure_client=azure_client, model=azure_embedding_deployment
     )
@@ -95,7 +97,7 @@ async def main():
         neo4j_uri,
         neo4j_user,
         neo4j_password,
-        llm_client=llm_client,
+        llm_runtime=llm_runtime,
         embedder=embedder_client,
     )
     group_id = 'azure-openai-example'

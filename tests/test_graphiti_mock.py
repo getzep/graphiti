@@ -65,6 +65,7 @@ from tests.helpers_test import (
     group_id,
     group_id_2,
 )
+from tests.llm_runtime_helpers import make_llm_runtime
 
 pytest_plugins = ('pytest_asyncio',)
 
@@ -122,7 +123,7 @@ async def test_add_bulk(graph_driver, mock_llm_client, mock_embedder, mock_cross
 
     graphiti = Graphiti(
         graph_driver=graph_driver,
-        llm_client=mock_llm_client,
+        llm_runtime=make_llm_runtime(mock_llm_client),
         embedder=mock_embedder,
         cross_encoder=mock_cross_encoder_client,
     )
@@ -362,7 +363,7 @@ async def test_remove_episode(
 
     graphiti = Graphiti(
         graph_driver=graph_driver,
-        llm_client=mock_llm_client,
+        llm_runtime=make_llm_runtime(mock_llm_client),
         embedder=mock_embedder,
         cross_encoder=mock_cross_encoder_client,
     )
@@ -499,7 +500,7 @@ async def test_remove_episode_keeps_restated_fact(
     )
     graphiti = Graphiti(
         graph_driver=graph_driver,
-        llm_client=mock_llm_client,
+        llm_runtime=make_llm_runtime(mock_llm_client),
         embedder=mock_embedder,
         cross_encoder=mock_cross_encoder_client,
     )
@@ -624,7 +625,7 @@ async def test_remove_episode_rebuilds_summary_from_remaining_episodes(
     )
     graphiti = Graphiti(
         graph_driver=graph_driver,
-        llm_client=mock_llm_client,
+        llm_runtime=make_llm_runtime(mock_llm_client),
         embedder=mock_embedder,
         cross_encoder=mock_cross_encoder_client,
     )
@@ -764,7 +765,7 @@ async def test_remove_episode_rebuilds_summary_in_batches(
     )
     graphiti = Graphiti(
         graph_driver=graph_driver,
-        llm_client=mock_llm_client,
+        llm_runtime=make_llm_runtime(mock_llm_client),
         embedder=mock_embedder,
         cross_encoder=mock_cross_encoder_client,
     )
@@ -906,7 +907,7 @@ async def test_remove_episode_keeps_old_summary_when_rebuild_fails(
     )
     graphiti = Graphiti(
         graph_driver=graph_driver,
-        llm_client=mock_llm_client,
+        llm_runtime=make_llm_runtime(mock_llm_client),
         embedder=mock_embedder,
         cross_encoder=mock_cross_encoder_client,
     )
@@ -1018,7 +1019,7 @@ async def test_graphiti_retrieve_episodes(
 
     graphiti = Graphiti(
         graph_driver=graph_driver,
-        llm_client=mock_llm_client,
+        llm_runtime=make_llm_runtime(mock_llm_client),
         embedder=mock_embedder,
         cross_encoder=mock_cross_encoder_client,
     )
@@ -1479,7 +1480,7 @@ async def test_edge_fulltext_search(
 ):
     graphiti = Graphiti(
         graph_driver=graph_driver,
-        llm_client=mock_llm_client,
+        llm_runtime=make_llm_runtime(mock_llm_client),
         embedder=mock_embedder,
         cross_encoder=mock_cross_encoder_client,
     )
@@ -1865,7 +1866,7 @@ async def test_node_fulltext_search(
 ):
     graphiti = Graphiti(
         graph_driver=graph_driver,
-        llm_client=mock_llm_client,
+        llm_runtime=make_llm_runtime(mock_llm_client),
         embedder=mock_embedder,
         cross_encoder=mock_cross_encoder_client,
     )
@@ -2071,7 +2072,7 @@ async def test_episode_fulltext_search(
 ):
     graphiti = Graphiti(
         graph_driver=graph_driver,
-        llm_client=mock_llm_client,
+        llm_runtime=make_llm_runtime(mock_llm_client),
         embedder=mock_embedder,
         cross_encoder=mock_cross_encoder_client,
     )
@@ -2119,7 +2120,7 @@ async def test_community_fulltext_search(
 ):
     graphiti = Graphiti(
         graph_driver=graph_driver,
-        llm_client=mock_llm_client,
+        llm_runtime=make_llm_runtime(mock_llm_client),
         embedder=mock_embedder,
         cross_encoder=mock_cross_encoder_client,
     )
@@ -2162,7 +2163,7 @@ async def test_community_similarity_search(
 
     graphiti = Graphiti(
         graph_driver=graph_driver,
-        llm_client=mock_llm_client,
+        llm_runtime=make_llm_runtime(mock_llm_client),
         embedder=mock_embedder,
         cross_encoder=mock_cross_encoder_client,
     )
@@ -2206,7 +2207,7 @@ async def test_get_relevant_nodes(
 
     graphiti = Graphiti(
         graph_driver=graph_driver,
-        llm_client=mock_llm_client,
+        llm_runtime=make_llm_runtime(mock_llm_client),
         embedder=mock_embedder,
         cross_encoder=mock_cross_encoder_client,
     )
@@ -2266,7 +2267,7 @@ async def test_get_relevant_edges_and_invalidation_candidates(
 
     graphiti = Graphiti(
         graph_driver=graph_driver,
-        llm_client=mock_llm_client,
+        llm_runtime=make_llm_runtime(mock_llm_client),
         embedder=mock_embedder,
         cross_encoder=mock_cross_encoder_client,
     )

@@ -40,6 +40,7 @@ from graphiti_core.utils.maintenance.node_operations import (
     extract_attributes_from_nodes,
     resolve_extracted_nodes,
 )
+from tests.llm_runtime_helpers import make_llm_runtime
 
 
 def _make_clients():
@@ -60,7 +61,7 @@ def _make_clients():
         driver=driver,
         embedder=embedder,
         cross_encoder=cross_encoder,
-        llm_client=llm_client,
+        llm_runtime=make_llm_runtime(llm_client),
     )
 
     return clients, llm_generate

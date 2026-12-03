@@ -18,6 +18,7 @@ from graphiti_core.utils.maintenance.node_operations import (
     _entity_type_for_node,
     _get_entity_type_description,
 )
+from tests.llm_runtime_helpers import make_llm_runtime
 
 
 def _entity_type(name: str, parent: str | None = None, description: str | None = None):
@@ -49,7 +50,7 @@ def _episode(content: str = 'Mira joined the team.') -> EpisodicNode:
 
 def _clients() -> GraphitiClients:
     return GraphitiClients.model_construct(
-        llm_client=object(),
+        llm_runtime=make_llm_runtime(object()),
         max_coroutines=2,
     )
 

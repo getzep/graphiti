@@ -9,12 +9,14 @@ Paul Paliychuk
 ## 1. Overview
 
 Graphiti uses `ChatPromptLibrary` for all prompt construction and supports prompt customization
-through `create_prompt_library(overrides)`. Callers can provide a chat prompt library when they
-create a Graphiti client. Prompt selection must be deterministic and compatible with the
+through `create_prompt_library(overrides)` and `LLMPromptOverrides`. Callers configure the
+prompt text on the `LLMRuntime` that they pass to Graphiti (`LLMRuntime(library=...)` or
+`LLMRuntime(prompt_overrides=...)`). Graphiti has no separate `prompt_library` parameter. Prompt selection must be deterministic and compatible with the
 built-in default prompts in `default_chat_prompt_library`.
 
 All call sites route through `generate_prompt_response` or `resolve_prompt_messages`, which
-select from `clients.llm_runtime`, `clients.prompt_library`, or `default_chat_prompt_library`.
+resolve the prompt through `clients.llm_runtime`. Standalone helper calls without `clients`
+use `default_chat_prompt_library`.
 
 This feature does not change the response models, graph schema, LLM client API, embedding
 behavior, database drivers, search behavior, or prompt output contracts. It only changes how
@@ -71,9 +73,9 @@ when constructing Graphiti, and Graphiti passes that dependency to the code that
 
 ### 3.1. Instance-Scoped Configuration
 
-Each Graphiti instance can have one configured chat prompt library. When no library is
-configured, ``self.prompt_library`` and ``self.clients.prompt_library`` stay ``None``.
-Different Graphiti instances may use different prompt libraries without affecting each other.
+Each Graphiti instance has one ``LLMRuntime``, and the runtime has one chat prompt library.
+When the caller does not configure a library, the runtime uses ``create_prompt_library()``.
+Different Graphiti instances may use different runtimes without affecting each other.
 
 ### 3.2. Default Compatibility
 
@@ -125,25 +127,24 @@ how to compose partial prompt overrides with the prompt library helper.
 
 ### 4.1. Graphiti Constructor
 
-The Graphiti constructor must accept one new optional parameter:
+The Graphiti constructor has no prompt parameter. The prompt library is part of the runtime:
 
 ```text
 Graphiti(
     ...existing parameters...,
-    prompt_library: ChatPromptLibrary | None = None,
+    llm_runtime: LLMRuntime | None = None,
 )
+
+LLMRuntime(model, *, routes=None, prompt_overrides=None, library=None)
 ```
 
 Rules:
 
-1. If `prompt_library` is not provided, Graphiti keeps the prompt library fields unset (`None`)
-   and falls back to `default_chat_prompt_library` during prompt resolution.
-2. If `prompt_library` is provided, Graphiti uses it as the instance prompt library after
-   validating its shape.
-3. Partial customization is performed by calling `create_prompt_library(overrides)` before
-   constructing Graphiti and passing the returned library as `prompt_library`.
-4. The configured library is stored as `self.prompt_library` and
-   `self.clients.prompt_library`.
+1. If `library` is not provided, the runtime uses `create_prompt_library()`.
+2. If `library` is provided, the runtime validates its shape and uses it.
+3. Partial customization is performed with `LLMPromptOverrides`, or by calling
+   `create_prompt_library(overrides)` and passing the returned library as `library`.
+4. The library is stored as `llm_runtime.library`.
 
 ### 4.2. Prompt Library Creation Helper
 
@@ -210,7 +211,8 @@ custom_prompts = create_prompt_library({
     },
 })
 
-graphiti = Graphiti(..., prompt_library=custom_prompts)
+runtime = LLMRuntime(model=openai.model("gpt-6-luna"), library=custom_prompts)
+graphiti = Graphiti(..., llm_runtime=runtime)
 ```
 
 ## 5. Prompt Library Model
@@ -314,29 +316,27 @@ function.
 
 ### 6.1. Graphiti Client State
 
-Graphiti stores a configured chat prompt library in two places:
+Graphiti stores the runtime in two places:
 
 ```text
-self.prompt_library
-self.clients.prompt_library
+self.llm_runtime
+self.clients.llm_runtime
 ```
 
-These fields stay ``None`` when the caller does not pass a library or runtime. Configured
-chat prompt libraries are stored in both fields.
+The prompt library is ``llm_runtime.library``. Graphiti has no ``prompt_library`` field.
 
 ### 6.2. GraphitiClients
 
-The Graphiti client dependency bundle must include the prompt library:
+The Graphiti client dependency bundle must include the runtime:
 
 ```text
 GraphitiClients:
     driver
-    llm_client
     embedder
     cross_encoder
     tracer
-    prompt_library: optional
-    llm_runtime: optional
+    llm_runtime: required
+    llm_client: read-only alias of llm_runtime.client
 ```
 
 ### 6.3. Runtime Access Rule
@@ -344,12 +344,10 @@ GraphitiClients:
 Prompt-consuming call sites pass the prompt name, the context, and the optional ``clients``
 bundle to ``generate_prompt_response``. The helper resolves the prompt builder in this order:
 
-1. The ``llm_runtime`` on ``clients``, when it is set.
-2. The ``prompt_library`` on ``clients``, when it is set.
-3. ``default_chat_prompt_library``.
+1. The ``llm_runtime`` on ``clients``.
+2. ``default_chat_prompt_library``, for a standalone helper call without ``clients``.
 
-Direct calls to ``GraphitiClients.complete_prompt`` use ``default_chat_prompt_library`` when no
-chat prompt library is configured.
+``GraphitiClients.complete_prompt`` always calls ``LLMRuntime.complete``.
 
 ## 7. Required Refactoring
 
@@ -357,11 +355,10 @@ chat prompt library is configured.
 
 The Graphiti constructor must:
 
-1. Add a `prompt_library` parameter.
-2. Resolve the instance prompt library before creating `GraphitiClients`.
-3. Store the resolved prompt library on `self.prompt_library`.
-4. Add the resolved prompt library to `GraphitiClients`.
-5. Document the parameter in the constructor docstring.
+1. Accept `llm_runtime` as the only LLM parameter.
+2. Make a default runtime with `OpenAIClient` when `llm_runtime` is not provided.
+3. Store the runtime on `self.llm_runtime` and add it to `GraphitiClients`.
+4. Document the parameter in the constructor docstring.
 
 ### 7.2. Graphiti Direct Prompt Calls
 
@@ -391,18 +388,16 @@ keyword-only parameter.
 The MCP server may continue constructing Graphiti without prompt configuration. This preserves
 current behavior.
 
-If the MCP server later exposes prompt configuration, it must pass a `prompt_library` value to
-the Graphiti constructor. If it accepts partial overrides, it must first compose them with
-`create_prompt_library(overrides)`. It must not mutate the module-level default prompt library.
+If the MCP server later exposes prompt configuration, it must pass the prompt configuration
+on the `LLMRuntime` that it gives to the Graphiti constructor. It must not mutate the module-level default prompt library.
 
 ### 7.9. Graph Service Adoption
 
 The graph service may continue constructing Graphiti without prompt configuration. This
 preserves current behavior.
 
-If service-level prompt configuration is added later, it must pass a `prompt_library` value to
-the Graphiti constructor. If it accepts partial overrides, it must first compose them with
-`create_prompt_library(overrides)`. It must not mutate the module-level default prompt library.
+If service-level prompt configuration is added later, it must pass the prompt configuration
+on the `LLMRuntime` that it gives to the Graphiti constructor. It must not mutate the module-level default prompt library.
 
 ### 7.10. Eval Prompts
 
@@ -460,7 +455,9 @@ Prompt library function must be callable: <group>.<function>
 
 ### 9.1. Existing Constructors
 
-Existing Graphiti constructor calls must continue to work without modification.
+Graphiti 1.0 removes the `llm_client` and `prompt_library` constructor parameters. A caller
+passes an `LLMRuntime` instead. A constructor call without LLM configuration continues to work
+and uses the default OpenAI runtime.
 
 ### 9.2. Removed Prompt Imports
 
@@ -501,18 +498,17 @@ custom prompt libraries. The implementation must pass existing type checks.
 
 The Graphiti constructor docstring must document:
 
-1. `prompt_library`
+1. `llm_runtime`
 2. Default behavior
-3. How to use `create_prompt_library` for partial overrides
-4. The requirement that custom prompts preserve response schemas
+3. Where the prompt text is configured (`LLMRuntime`)
 
 ### 10.2. README Documentation
 
 The README must include a configurable prompts example showing:
 
 1. A custom prompt function.
-2. Partial override construction with `create_prompt_library`.
-3. Passing the composed prompt library to the Graphiti constructor.
+2. Partial override construction with `LLMPromptOverrides` or `create_prompt_library`.
+3. Passing the runtime to the Graphiti constructor.
 4. A note that prompt outputs must match the expected response model.
 
 ### 10.3. API Export Documentation
@@ -552,17 +548,17 @@ function create_prompt_library(overrides = null):
     return ComposedChatPromptLibrary(base, overrides)
 ```
 
-### 11.2. Resolve Constructor Prompt Library
+### 11.2. Resolve Runtime Prompt Library
 
 Pseudocode:
 
 ```text
-function resolve_prompt_library(prompt_library):
-    if prompt_library is not null:
-        validate_prompt_library(prompt_library)
-        return prompt_library
+function resolve_runtime_library(library):
+    if library is not null:
+        validate_prompt_library(library)
+        return library
 
-    return null
+    return create_prompt_library()
 ```
 
 ### 11.3. Validate Complete Prompt Library

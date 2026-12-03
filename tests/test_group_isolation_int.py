@@ -10,12 +10,13 @@ from graphiti_core.graphiti import Graphiti
 from graphiti_core.llm_client import LLMClient
 from graphiti_core.nodes import EntityNode, EpisodeType, EpisodicNode
 from tests.helpers_test import GraphProvider, group_id, group_id_2
+from tests.llm_runtime_helpers import make_llm_runtime
 
 
 def _make_graphiti(driver, mock_embedder):
     return Graphiti(
         graph_driver=driver,
-        llm_client=Mock(spec=LLMClient),
+        llm_runtime=make_llm_runtime(Mock(spec=LLMClient)),
         embedder=mock_embedder,
         cross_encoder=Mock(spec=CrossEncoderClient),
     )

@@ -8,6 +8,7 @@ from graphiti_core.edges import EntityEdge
 from graphiti_core.graphiti_types import GraphitiClients
 from graphiti_core.nodes import EntityNode, EpisodeType, EpisodicNode
 from graphiti_core.utils.maintenance import edge_type_hierarchy as hierarchy
+from tests.llm_runtime_helpers import make_llm_runtime
 
 
 def _edge_type(name: str, parent: str | None = None, description: str | None = None):
@@ -53,7 +54,7 @@ def _episode() -> EpisodicNode:
 
 def _clients() -> GraphitiClients:
     return GraphitiClients.model_construct(
-        llm_client=object(),
+        llm_runtime=make_llm_runtime(object()),
         max_coroutines=2,
     )
 

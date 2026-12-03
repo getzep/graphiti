@@ -27,6 +27,7 @@ from graphiti_core.utils.maintenance.community_operations import (
 )
 from graphiti_core.utils.maintenance.edge_operations import extract_edges, resolve_extracted_edge
 from graphiti_core.utils.maintenance.node_operations import extract_nodes, resolve_extracted_nodes
+from tests.llm_runtime_helpers import make_llm_runtime
 
 
 class _EmploymentEdge(BaseModel):
@@ -57,9 +58,8 @@ def _make_clients(custom_library=None) -> GraphitiClients:
         driver=driver,
         embedder=MagicMock(),
         cross_encoder=MagicMock(),
-        llm_client=llm_client,
+        llm_runtime=make_llm_runtime(llm_client, library=custom_library),
         tracer=MagicMock(),
-        prompt_library=custom_library,
     )
 
 
@@ -285,7 +285,7 @@ async def test_extract_edge_timestamps_use_injected_prompt_library():
         invalid_at=None,
     )
     clients = _make_clients(lib)
-    clients.llm_client = llm_client
+    clients.llm_runtime = make_llm_runtime(llm_client, library=lib)
     await edge_ops._extract_edge_timestamps(
         clients.llm_client,
         edge,
@@ -543,7 +543,7 @@ async def test_bulk_node_flow_inherits_clients_prompt_library(monkeypatch):
     captured = {}
 
     async def fake_extract_nodes(clients_arg, *args, **kwargs):
-        captured['library'] = clients_arg.prompt_library
+        captured['library'] = clients_arg.llm_runtime.library
         return [], {}
 
     monkeypatch.setattr(
@@ -563,7 +563,7 @@ async def test_bulk_node_flow_inherits_clients_prompt_library(monkeypatch):
         use_combined_extraction=False,
     )
 
-    assert clients.prompt_library is lib
+    assert clients.llm_runtime.library is lib
     assert captured['library'] is lib
 
 
@@ -733,7 +733,7 @@ async def test_add_episode_bulk_records_supported_edge_uuids(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_bulk_edge_flow_inherits_clients_prompt_library():
-    # Covered by clients.prompt_library being passed into extract_edges
+    # Covered by clients.llm_runtime.library being passed into extract_edges
     await test_extract_edges_uses_clients_prompt_library()
 
 
@@ -750,12 +750,11 @@ async def test_saga_summary_uses_self_prompt_library():
     ):
         graphiti = Graphiti(
             graph_driver=MagicMock(),
-            llm_client=llm_client,
+            llm_runtime=make_llm_runtime(llm_client, library=lib),
             embedder=MagicMock(),
             cross_encoder=MagicMock(),
-            prompt_library=lib,
         )
-    prompt = graphiti.prompt_library.summarize_sagas.summarize_saga(
+    prompt = graphiti.llm_runtime.library.summarize_sagas.summarize_saga(
         {'saga_name': 's', 'existing_summary': '', 'episodes': ['ep']}
     )
     assert prompt.system.content.startswith(marker)
@@ -775,10 +774,9 @@ async def test_saga_summary_preserves_prompt_name_with_custom_prompt():
     ):
         graphiti = Graphiti(
             graph_driver=MagicMock(),
-            llm_client=llm_client,
+            llm_runtime=make_llm_runtime(llm_client, library=lib),
             embedder=MagicMock(),
             cross_encoder=MagicMock(),
-            prompt_library=lib,
         )
 
     await graphiti.clients.complete_prompt(

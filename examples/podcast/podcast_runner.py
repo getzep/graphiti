@@ -28,7 +28,7 @@ from transcript_parser import parse_podcast_messages
 
 from graphiti_core import Graphiti
 from graphiti_core.driver.falkordb_driver import FalkorDriver
-from graphiti_core.llm_client import LLMConfig, OpenAIClient
+from graphiti_core.llm_client import LLMConfig, LLMRuntime, LLMTransport, OpenAIClient
 from graphiti_core.nodes import EpisodeType
 from graphiti_core.utils.bulk_utils import RawEpisode
 from graphiti_core.utils.maintenance.graph_data_operations import clear_data
@@ -87,15 +87,16 @@ async def main(use_bulk: bool = False):
     setup_logging()
 
     # Configure LLM client
-    llm_config = LLMConfig(model='gpt-6-luna', small_model='gpt-6-luna')
+    llm_config = LLMConfig(model='gpt-6-luna')
     llm_client = OpenAIClient(config=llm_config)
+    llm_runtime = LLMRuntime(model=LLMTransport(llm_client).model('gpt-6-luna'))
 
     # Use embedded FalkorDB (falkordblite) so the runner needs no external DB
     falkor_db_path = os.path.join(tempfile.gettempdir(), 'podcast_runner_falkordb.db')
     falkor_db = AsyncFalkorDB(dbfilename=falkor_db_path)
     falkor_driver = FalkorDriver(falkor_db=falkor_db)
 
-    client = Graphiti(graph_driver=falkor_driver, llm_client=llm_client)
+    client = Graphiti(graph_driver=falkor_driver, llm_runtime=llm_runtime)
     await clear_data(client.driver)
     await client.build_indices_and_constraints()
     messages = parse_podcast_messages()

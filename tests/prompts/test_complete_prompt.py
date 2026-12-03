@@ -10,6 +10,7 @@ from graphiti_core.llm_client.prompt_config import LLMTransport
 from graphiti_core.prompts import create_prompt_library, default_chat_prompt_library
 from graphiti_core.prompts.extract_nodes import ExtractedEntities
 from graphiti_core.prompts.models import ChatPrompt, SystemMessage, UserMessage
+from tests.llm_runtime_helpers import TEST_MODEL_ID, make_llm_runtime
 
 
 def _clients(library=None, llm=None) -> GraphitiClients:
@@ -20,16 +21,15 @@ def _clients(library=None, llm=None) -> GraphitiClients:
         llm_client.generate_response = AsyncMock(return_value={'extracted_entities': []})
     return GraphitiClients.model_construct(
         driver=MagicMock(),
-        llm_client=llm_client,
+        llm_runtime=make_llm_runtime(llm_client, library=library),
         embedder=MagicMock(),
         cross_encoder=MagicMock(),
         tracer=MagicMock(),
-        prompt_library=library,
     )
 
 
 @pytest.mark.asyncio
-async def test_complete_prompt_legacy_uses_fixed_schema():
+async def test_complete_prompt_uses_fixed_schema():
     clients = _clients()
     await clients.complete_prompt(
         'extract_nodes.extract_message',
@@ -44,6 +44,7 @@ async def test_complete_prompt_legacy_uses_fixed_schema():
     kwargs = clients.llm_client.generate_response.await_args.kwargs
     assert kwargs['response_model'] is ExtractedEntities
     assert kwargs['prompt_name'] == 'extract_nodes.extract_message'
+    assert kwargs['model'] == TEST_MODEL_ID
 
 
 @pytest.mark.asyncio
@@ -96,7 +97,7 @@ async def test_complete_prompt_rejects_wrong_schema():
 
 
 @pytest.mark.asyncio
-async def test_complete_prompt_legacy_passes_model_size_and_attribute_flag():
+async def test_complete_prompt_passes_model_size_and_attribute_flag():
     from graphiti_core.llm_client.config import ModelSize
 
     clients = _clients()
@@ -120,7 +121,7 @@ async def test_complete_prompt_legacy_passes_model_size_and_attribute_flag():
 
 
 @pytest.mark.asyncio
-async def test_complete_prompt_routes_to_runtime_when_set():
+async def test_complete_prompt_routes_to_runtime_transport():
     from graphiti_core.llm_client.llm_runtime import LLMRuntime
 
     transport_client = MagicMock(spec=LLMClient)
@@ -128,14 +129,11 @@ async def test_complete_prompt_routes_to_runtime_when_set():
     runtime = LLMRuntime(model=LLMTransport(transport_client).model('gpt-4.1'))
     clients = GraphitiClients.model_construct(
         driver=MagicMock(),
-        llm_client=MagicMock(),
         embedder=MagicMock(),
         cross_encoder=MagicMock(),
         tracer=MagicMock(),
-        prompt_library=None,
         llm_runtime=runtime,
     )
-    clients.llm_client.generate_response = AsyncMock(return_value={})
     await clients.complete_prompt(
         'extract_nodes.extract_message',
         {
@@ -150,7 +148,7 @@ async def test_complete_prompt_routes_to_runtime_when_set():
     kwargs = transport_client.generate_response.await_args.kwargs
     assert kwargs['model'] == 'gpt-4.1'
     assert 'small_model' not in kwargs
-    assert clients.llm_client.generate_response.await_count == 0
+    assert clients.llm_client is transport_client
 
 
 def test_resolve_prompt_messages_uses_default_library_without_clients():
@@ -165,7 +163,7 @@ def test_resolve_prompt_messages_uses_default_library_without_clients():
     assert messages == expected
 
 
-def test_resolve_prompt_messages_uses_prompt_library_override():
+def test_resolve_prompt_messages_uses_runtime_library_override():
     library = create_prompt_library(
         {
             'summarize_sagas': {
