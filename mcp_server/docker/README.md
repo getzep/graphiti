@@ -135,7 +135,6 @@ docker-compose -f docker-compose-neo4j.yml up
 - The web interface requires authentication even for local access
 - Memory heap is configured for 512MB initial, 1GB max
 - Page cache is set to 512MB
-- Enterprise features like parallel runtime require a license
 
 ## Switching Between Databases
 

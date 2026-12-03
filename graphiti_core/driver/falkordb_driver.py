@@ -101,11 +101,9 @@ class FalkorDriverSession(GraphDriverSession):
         return self
 
     async def __aexit__(self, exc_type, exc, tb):
-        # No cleanup needed for Falkor, but method must exist
         pass
 
     async def close(self):
-        # No explicit close needed for FalkorDB, but method must exist
         pass
 
     async def execute_write(self, func, *args, **kwargs):

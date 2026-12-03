@@ -505,36 +505,13 @@ class Graphiti:
             return 'unknown'
 
     async def close(self):
-        """
-        Close the connection to the Neo4j database.
+        """Close the graph driver and the configured ingestion state store.
 
-        This method safely closes the driver connection to the Neo4j database.
-        It should be called when the Graphiti instance is no longer needed or
-        when the application is shutting down.
-
-        Parameters
-        ----------
-        self
-
-        Returns
-        -------
-        None
-
-        Notes
-        -----
-        It's important to close the driver connection to release system resources
-        and ensure that all pending transactions are completed or rolled back.
-        This method should be called as part of a cleanup process, potentially
-        in a context manager or a shutdown hook.
+        Call this method when the Graphiti instance is no longer needed.
 
         Example:
-            from graphiti_core.driver.neo4j_driver import Neo4jDriver
-
-            graphiti = Graphiti(graph_driver=Neo4jDriver(uri, user, password))
-            try:
-                # Use graphiti...
-            finally:
-                graphiti.close()
+            graphiti = Graphiti(graph_driver=graph_driver)
+            await graphiti.close()
         """
         concurrent_ingestion = getattr(self, 'concurrent_ingestion', None)
         if concurrent_ingestion is not None and concurrent_ingestion.state_store is not None:
@@ -917,36 +894,12 @@ class Graphiti:
         return saga
 
     async def build_indices_and_constraints(self, delete_existing: bool = False):
-        """
-        Build indices and constraints in the Neo4j database.
+        """Build indexes and constraints for the configured graph database.
 
-        This method sets up the necessary indices and constraints in the Neo4j database
-        to optimize query performance and ensure data integrity for the knowledge graph.
+        The graph driver performs the backend-specific operations.
 
-        Parameters
-        ----------
-        self
-        delete_existing : bool, optional
-            Whether to clear existing indices before creating new ones.
-
-
-        Returns
-        -------
-        None
-
-        Notes
-        -----
-        This method should typically be called once during the initial setup of the
-        knowledge graph or when updating the database schema. It uses the
-        driver's `build_indices_and_constraints` method to perform
-        the actual database operations.
-
-        The specific indices and constraints created depend on the implementation
-        of the driver's `build_indices_and_constraints` method. Refer to the specific
-        driver documentation for details on the exact database schema modifications.
-
-        Caution: Running this method on a large existing database may take some time
-        and could impact database performance during execution.
+        Args:
+            delete_existing: Whether to delete existing indexes before creating them.
         """
         await self.driver.build_indices_and_constraints(delete_existing)
 
@@ -1747,9 +1700,7 @@ class Graphiti:
         validate_identity_properties(identity_properties, entity_types)
         validate_excluded_entity_types(excluded_entity_types, entity_types)
 
-        # Resolve a request-scoped driver/clients bundle rather than mutating the
-        # shared ``self.driver``, so concurrent calls for different group_ids cannot
-        # clobber each other's database target mid-execution (issue #1676).
+        # Resolve the driver and clients for this group without changing the shared driver.
         group_id, driver, clients = self._resolve_request_scope(group_id)
 
         await _validate_saga_scope(saga, group_id, driver)

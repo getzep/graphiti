@@ -25,6 +25,11 @@ class Neighbor(BaseModel):
 
 
 def label_propagation(projection: dict[str, list[Neighbor]]) -> list[list[str]]:
+    """Assign communities by neighbor edge counts until assignments stop changing.
+
+    Ties select the community with the highest index. When the best weight is at
+    most 1, the node keeps the greater of the candidate and current indices.
+    """
     community_map = {uuid: i for i, uuid in enumerate(projection.keys())}
 
     while True:

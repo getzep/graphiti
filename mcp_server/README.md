@@ -242,26 +242,33 @@ The MCP server automatically uses these entity types during episode ingestion to
 
 ### Environment Variables
 
-The `config.yaml` file supports environment variable expansion using `${VAR_NAME}` or `${VAR_NAME:default}` syntax. Key variables:
+The config files support `${VAR_NAME}` and `${VAR_NAME:default}` expansion. Set these variables for the providers and databases that you use.
 
-- `NEO4J_URI`: URI for the Neo4j database (default: `bolt://localhost:7687`)
-- `NEO4J_USER`: Neo4j username (default: `neo4j`)
-- `NEO4J_PASSWORD`: Neo4j password (default: `demodemo`)
-- `NEO4J_DATABASE`: Neo4j database name (default: `neo4j`)
-- `OPENAI_API_KEY`: OpenAI API key (required for OpenAI LLM/embedder)
-- `ANTHROPIC_API_KEY`: Anthropic API key (for Claude models)
-- `GOOGLE_API_KEY`: Google API key (for Gemini models)
-- `GROQ_API_KEY`: Groq API key (for Groq models)
-- `AZURE_OPENAI_API_KEY`: Azure OpenAI API key
-- `AZURE_OPENAI_ENDPOINT`: Azure OpenAI endpoint URL
-- `AZURE_OPENAI_DEPLOYMENT`: Azure OpenAI deployment name
-- `AZURE_OPENAI_EMBEDDINGS_ENDPOINT`: Optional Azure OpenAI embeddings endpoint URL
-- `AZURE_OPENAI_EMBEDDINGS_DEPLOYMENT`: Optional Azure OpenAI embeddings deployment name
-- `AZURE_OPENAI_API_VERSION`: Optional Azure OpenAI API version
-- `USE_AZURE_AD`: Optional use Azure Managed Identities for authentication
-- `SEMAPHORE_LIMIT`: Episode processing concurrency. See [Concurrency and LLM Provider 429 Rate Limit Errors](#concurrency-and-llm-provider-429-rate-limit-errors)
+- `NEO4J_URI`: Sets the Neo4j connection URI.
+- `NEO4J_USER`: Sets the Neo4j username.
+- `NEO4J_PASSWORD`: Sets the Neo4j password.
+- `NEO4J_DATABASE`: Sets the Neo4j database name.
+- `FALKORDB_URI`: Sets the FalkorDB connection URI.
+- `FALKORDB_USERNAME`: Sets the optional FalkorDB username.
+- `FALKORDB_PASSWORD`: Sets the FalkorDB password.
+- `FALKORDB_DATABASE`: Sets the FalkorDB database name.
+- `OPENAI_API_KEY`: Sets the OpenAI API key.
+- `OPENAI_API_URL`: Sets the OpenAI-compatible API URL.
+- `MODEL_NAME`: Sets the LLM model name.
+- `LLM_STRUCTURED_OUTPUT_MODE`: Sets the structured output mode.
+- `EMBEDDER_MODEL`: Sets the embedding model name.
+- `ANTHROPIC_API_KEY`: Sets the Anthropic API key.
+- `GOOGLE_API_KEY`: Sets the Google API key.
+- `GROQ_API_KEY`: Sets the Groq API key.
+- `GROQ_API_URL`: Sets the Groq API URL.
+- `VOYAGE_API_KEY`: Sets the Voyage API key.
+- `AZURE_OPENAI_API_KEY`: Sets the Azure OpenAI API key.
+- `AZURE_OPENAI_ENDPOINT`: Sets the Azure OpenAI endpoint.
+- `AZURE_OPENAI_EMBEDDINGS_ENDPOINT`: Sets the Azure OpenAI embeddings endpoint.
+- `GRAPHITI_GROUP_ID`: Sets the default graph group ID.
+- `SEMAPHORE_LIMIT`: Sets episode processing concurrency. See [Concurrency and LLM Provider 429 Rate Limit Errors](#concurrency-and-llm-provider-429-rate-limit-errors).
 
-You can set these variables in a `.env` file in the project directory.
+Set these variables in a `.env` file in the project directory.
 
 ## Running the Server
 
@@ -338,15 +345,18 @@ uv run main.py --config config/config-docker-falkordb.yaml
 
 ### Available Command-Line Arguments
 
-- `--config`: Path to YAML configuration file (default: config.yaml)
-- `--llm-provider`: LLM provider to use (openai, anthropic, gemini, groq, azure_openai)
-- `--embedder-provider`: Embedder provider to use (openai, azure_openai, gemini, voyage)
-- `--database-provider`: Database provider to use (falkordb, neo4j) - default: falkordb
-- `--model`: Model name to use with the LLM client
-- `--temperature`: Temperature setting for the LLM (0.0-2.0). The Anthropic provider ignores this setting.
-- `--transport`: Choose the transport method (http or stdio, default: http)
-- `--group-id`: Set a namespace for the graph (optional). If not provided, defaults to "main"
-- `--destroy-graph`: If set, destroys all Graphiti graphs on startup
+- `--config`: Load configuration from a YAML file.
+- `--transport`: Select `http`, `stdio`, or `sse`.
+- `--host`: Set the server host.
+- `--port`: Set the server port.
+- `--llm-provider`: Select `openai`, `azure_openai`, `anthropic`, `gemini`, or `groq`.
+- `--embedder-provider`: Select `openai`, `azure_openai`, `gemini`, or `voyage`.
+- `--database-provider`: Select `neo4j` or `falkordb`.
+- `--model`: Set the LLM model name.
+- `--temperature`: Set the LLM temperature.
+- `--embedder-model`: Set the embedding model name.
+- `--group-id`: Set the default graph group ID.
+- `--destroy-graph`: Clear Graphiti graphs on startup when this flag is set.
 
 ### Concurrency and LLM Provider 429 Rate Limit Errors
 
@@ -601,18 +611,16 @@ can be configured under the `graphiti` section of `config/config.yaml`. See the 
 
 ## Working with JSON Data
 
-The Graphiti MCP server can process structured JSON data through the `add_episode` tool with `source="json"`. This
-allows you to automatically extract entities and relationships from structured data:
+The Graphiti MCP server can process structured JSON data through the `add_memory` tool with `source="json"`.
+The server extracts entities and relationships from this data:
 
-```
-
-add_episode(
-name="Customer Profile",
-episode_body="{\"company\": {\"name\": \"Acme Technologies\"}, \"products\": [{\"id\": \"P001\", \"name\": \"CloudSync\"}, {\"id\": \"P002\", \"name\": \"DataMiner\"}]}",
-source="json",
-source_description="CRM data"
+```python
+add_memory(
+    name="Customer Profile",
+    episode_body='{"company": {"name": "Acme"}}',
+    source="json",
+    source_description="CRM data",
 )
-
 ```
 
 ## Integrating with the Cursor IDE

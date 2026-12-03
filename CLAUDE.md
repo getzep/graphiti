@@ -89,7 +89,7 @@ docker-compose up
 ## Testing
 
 - **Unit Tests**: `tests/` - Comprehensive test suite using pytest
-- **Integration Tests**: Tests marked with `_int` suffix require database connections
+- **Integration Tests**: Tests marked with `integration` require database connections
 - **Evaluation**: `tests/evals/` - End-to-end evaluation scripts
 
 ## Configuration
@@ -121,12 +121,12 @@ docker-compose up
 ### Testing Requirements
 
 - Run tests with `make test` or `pytest`
-- Integration tests require database connections and are marked with `_int` suffix
+- Integration tests require database connections and use the `integration` marker
 - Use `pytest-xdist` for parallel test execution
 - Run specific test files: `pytest tests/test_specific_file.py`
 - Run specific test methods: `pytest tests/test_file.py::test_method_name`
-- Run only integration tests: `pytest tests/ -k "_int"`
-- Run only unit tests: `pytest tests/ -k "not _int"`
+- Run only integration tests: `pytest tests/ -m integration`
+- Run only unit tests: `pytest tests/ -m "not integration"`
 
 ### LLM Provider Support
 
@@ -168,7 +168,7 @@ The codebase supports multiple LLM providers but works best with services suppor
 
 ### MCP Server Usage Guidelines
 
-When working with the MCP server, follow the patterns established in `mcp_server/cursor_rules.md`:
+When working with the MCP server, follow the patterns in `mcp_server/docs/cursor_rules.md`:
 
 - Always search for existing knowledge before adding new information
 - Use specific entity type filters (`Preference`, `Procedure`, `Requirement`)
