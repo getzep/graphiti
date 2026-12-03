@@ -310,9 +310,5 @@ def materialize_result(cursor: Any, *, bookmark: str | None = None) -> QueryResu
         # bookmark is deliberately not promoted to a transaction commit bookmark.
         cursor.consume()
         return QueryResult(columns, tuple(rows), statistics, bookmark)
-    except ResultNormalizationError:
-        raise
-    except Exception:
-        raise
     finally:
         cursor.close()

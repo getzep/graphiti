@@ -226,9 +226,8 @@ class Neo4jDriver(GraphDriver):
         """Check Neo4j connectivity by running the driver's verify_connectivity method."""
         try:
             await self.client.verify_connectivity()
-            return None
         except Exception as e:
-            print(f'Neo4j health check failed: {e}')
+            logger.error('Neo4j health check failed: %s', e)
             raise
 
 

@@ -315,6 +315,25 @@ def get_saga_node_save_query(provider: GraphProvider) -> str:
             """
 
 
+def get_saga_node_save_bulk_query() -> str:
+    return """
+        UNWIND $sagas AS saga
+        MERGE (n:Saga {uuid: saga.uuid})
+        SET n = {
+            uuid: saga.uuid,
+            name: saga.name,
+            group_id: saga.group_id,
+            created_at: saga.created_at,
+            summary: saga.summary,
+            first_episode_uuid: saga.first_episode_uuid,
+            last_episode_uuid: saga.last_episode_uuid,
+            last_summarized_at: saga.last_summarized_at,
+            last_summarized_episode_valid_at: saga.last_summarized_episode_valid_at
+        }
+        RETURN n.uuid AS uuid
+    """
+
+
 SAGA_NODE_RETURN = """
     s.uuid AS uuid,
     s.name AS name,
