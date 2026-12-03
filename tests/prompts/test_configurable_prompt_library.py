@@ -4,7 +4,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from graphiti_core.prompts import create_prompt_library, default_chat_prompt_library, prompt_library
+from graphiti_core.prompts import create_prompt_library, default_chat_prompt_library
 from graphiti_core.prompts.lib import PROMPT_GROUPS, ensure_prompt_library_wrapped
 from graphiti_core.prompts.models import ChatPrompt, SystemMessage, UserMessage
 from graphiti_core.prompts.prompt_helpers import DO_NOT_ESCAPE_UNICODE
@@ -31,9 +31,8 @@ def _custom_extract_message(context: dict) -> ChatPrompt:
 
 
 def test_default_prompt_library_remains_importable():
-    assert prompt_library is not None
-    assert hasattr(prompt_library, 'extract_nodes')
     assert default_chat_prompt_library is not None
+    assert hasattr(default_chat_prompt_library, 'extract_nodes')
     assert hasattr(default_chat_prompt_library, 'specs')
 
 
@@ -90,8 +89,8 @@ def test_unknown_override_function_rejected():
 
 def test_default_library_exposes_required_groups_and_functions():
     for group_name, functions in REQUIRED_GROUPS.items():
-        assert hasattr(prompt_library, group_name)
-        group = getattr(prompt_library, group_name)
+        assert hasattr(default_chat_prompt_library, group_name)
+        group = getattr(default_chat_prompt_library, group_name)
         for function_name in functions:
             assert hasattr(group, function_name)
             assert callable(getattr(group, function_name))

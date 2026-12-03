@@ -35,7 +35,6 @@ from graphiti_core.nodes import (
     EpisodicNode,
     create_entity_node_embeddings,
 )
-from graphiti_core.prompts import prompt_library
 from graphiti_core.prompts.dedupe_nodes import NodeDuplicate, NodeResolutions
 from graphiti_core.prompts.extract_nodes import (
     ExtractedEntities,
@@ -324,23 +323,18 @@ async def _call_extraction_llm(
 ) -> dict:
     """Call the appropriate extraction prompt based on episode type."""
     if episode.source == EpisodeType.message:
-        legacy_prompt = prompt_library.extract_nodes.extract_message
         prompt_name = 'extract_nodes.extract_message'
     elif episode.source == EpisodeType.text:
-        legacy_prompt = prompt_library.extract_nodes.extract_text
         prompt_name = 'extract_nodes.extract_text'
     elif episode.source == EpisodeType.json:
-        legacy_prompt = prompt_library.extract_nodes.extract_json
         prompt_name = 'extract_nodes.extract_json'
     else:
         # Fallback to text extraction
-        legacy_prompt = prompt_library.extract_nodes.extract_text
         prompt_name = 'extract_nodes.extract_text'
 
     return await generate_prompt_response(
         llm_client,
         prompt_name,
-        legacy_prompt,
         context,
         clients=clients,
         response_model=ExtractedEntities,
@@ -786,7 +780,6 @@ async def _resolve_with_llm(
     llm_response = await generate_prompt_response(
         llm_client,
         'dedupe_nodes.nodes',
-        prompt_library.dedupe_nodes.nodes,
         context,
         clients=clients,
         response_model=NodeResolutions,
@@ -1194,7 +1187,6 @@ async def _extract_entity_attributes(
     llm_response = await generate_prompt_response(
         llm_client,
         'extract_nodes.extract_attributes',
-        prompt_library.extract_nodes.extract_attributes,
         attributes_context,
         clients=clients,
         response_model=entity_type,
@@ -1382,16 +1374,13 @@ async def _process_summary_flight(
     group_id = nodes[0].group_id if nodes else None
 
     if use_episode_prompt:
-        legacy_prompt = prompt_library.extract_nodes.extract_entity_summaries_from_episodes
         prompt_name = 'extract_nodes.extract_entity_summaries_from_episodes'
     else:
-        legacy_prompt = prompt_library.extract_nodes.extract_summaries_batch
         prompt_name = 'extract_nodes.extract_summaries_batch'
 
     llm_response = await generate_prompt_response(
         llm_client,
         prompt_name,
-        legacy_prompt,
         batch_context,
         clients=clients,
         response_model=SummarizedEntities,

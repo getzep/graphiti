@@ -25,7 +25,6 @@ from graphiti_core.graphiti_types import GraphitiClients, generate_prompt_respon
 from graphiti_core.helpers import semaphore_gather
 from graphiti_core.llm_client.config import ModelSize
 from graphiti_core.nodes import EntityNode, EpisodicNode
-from graphiti_core.prompts import prompt_library
 from graphiti_core.prompts.extract_edges import BatchEdgeTimestamps
 from graphiti_core.prompts.extract_nodes_and_edges import CombinedExtraction, CombinedFact
 from graphiti_core.utils.datetime_utils import utc_now
@@ -171,7 +170,6 @@ async def extract_nodes_and_edges(
     llm_response = await generate_prompt_response(
         llm_client,
         'extract_nodes_and_edges.extract_message',
-        prompt_library.extract_nodes_and_edges.extract_message,
         context,
         clients=clients,
         response_model=CombinedExtraction,
@@ -323,7 +321,6 @@ async def extract_nodes_and_edges(
                     ts_response = await generate_prompt_response(
                         llm_client,
                         'extract_edges.extract_timestamps_batch',
-                        prompt_library.extract_edges.extract_timestamps_batch,
                         {'facts': facts_with_ref},
                         clients=clients,
                         response_model=BatchEdgeTimestamps,

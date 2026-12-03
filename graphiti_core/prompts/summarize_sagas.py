@@ -15,13 +15,13 @@ limitations under the License.
 """
 
 from abc import ABC, abstractmethod
-from typing import Any, Protocol, TypedDict
+from typing import Any
 
 from pydantic import BaseModel, Field
 
 from graphiti_core.utils.text_utils import MAX_SUMMARY_CHARS
 
-from .models import ChatPrompt, Message, PromptFunction, PromptVersion
+from .models import ChatPrompt, Message
 
 
 class SagaSummary(BaseModel):
@@ -29,14 +29,6 @@ class SagaSummary(BaseModel):
         ...,
         description=f'Factual knowledge brief. Under {MAX_SUMMARY_CHARS} characters.',
     )
-
-
-class Prompt(Protocol):
-    summarize_saga: PromptVersion
-
-
-class Versions(TypedDict):
-    summarize_saga: PromptFunction
 
 
 def summarize_saga(context: dict[str, Any]) -> list[Message]:
@@ -133,11 +125,6 @@ mentioned switching from Jira to Linear."
 """,
         ),
     ]
-
-
-versions: Versions = {
-    'summarize_saga': summarize_saga,
-}
 
 
 class SummarizeSagasPrompts(ABC):

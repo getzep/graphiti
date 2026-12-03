@@ -19,7 +19,7 @@ from typing import Any, Protocol, TypedDict
 
 from pydantic import BaseModel, Field
 
-from .models import ChatPrompt, Message, PromptFunction, PromptVersion
+from .models import ChatPrompt, Message
 
 
 class EntitySubtypeClassification(BaseModel):
@@ -27,14 +27,6 @@ class EntitySubtypeClassification(BaseModel):
         ...,
         description='1-based index of the best subtype, or 0 when no subtype fits',
     )
-
-
-class Prompt(Protocol):
-    classify: PromptVersion
-
-
-class Versions(TypedDict):
-    classify: PromptFunction
 
 
 def classify(context: dict[str, Any]) -> list[Message]:
@@ -81,9 +73,6 @@ def classify(context: dict[str, Any]) -> list[Message]:
 """,
         ),
     ]
-
-
-versions: Versions = {'classify': classify}
 
 
 class EntitySubtypePrompts(ABC):

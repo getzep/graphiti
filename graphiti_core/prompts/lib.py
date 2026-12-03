@@ -19,7 +19,7 @@ from __future__ import annotations
 from abc import ABC, abstractmethod
 from collections.abc import Mapping
 from types import MappingProxyType
-from typing import Any, Protocol, TypedDict
+from typing import Any
 
 from pydantic import BaseModel
 
@@ -28,68 +28,20 @@ from .classify_edge_subtype import (
     EdgeSubtypeClassification,
     EdgeSubtypePrompts,
 )
-from .classify_edge_subtype import (
-    Versions as EdgeSubtypeVersions,
-)
-from .classify_edge_subtype import (
-    versions as classify_edge_subtype_versions,
-)
 from .classify_entity_subtype import (
     DefaultEntitySubtypePrompts,
     EntitySubtypeClassification,
     EntitySubtypePrompts,
-)
-from .classify_entity_subtype import (
-    Versions as EntitySubtypeVersions,
-)
-from .classify_entity_subtype import (
-    versions as classify_entity_subtype_versions,
 )
 from .dedupe_edges import (
     DedupeEdgesPrompts,
     DefaultDedupeEdgesPrompts,
     EdgeDuplicate,
 )
-from .dedupe_edges import (
-    Prompt as DedupeEdgesPrompt,
-)
-from .dedupe_edges import (
-    Versions as DedupeEdgesVersions,
-)
-from .dedupe_edges import (
-    versions as dedupe_edges_versions,
-)
 from .dedupe_nodes import (
     DedupeNodesPrompts,
     DefaultDedupeNodesPrompts,
-    NodeDuplicate,
     NodeResolutions,
-)
-from .dedupe_nodes import (
-    Prompt as DedupeNodesPrompt,
-)
-from .dedupe_nodes import (
-    Versions as DedupeNodesVersions,
-)
-from .dedupe_nodes import (
-    versions as dedupe_nodes_versions,
-)
-from .eval import (
-    DefaultEvalPrompts,
-    EvalAddEpisodeResults,
-    EvalPrompts,
-    EvalResponse,
-    QAResponse,
-    QueryExpansion,
-)
-from .eval import (
-    Prompt as EvalPrompt,
-)
-from .eval import (
-    Versions as EvalVersions,
-)
-from .eval import (
-    versions as eval_versions,
 )
 from .extract_edges import (
     BatchEdgeTimestamps,
@@ -98,74 +50,28 @@ from .extract_edges import (
     ExtractedEdges,
     ExtractEdgesPrompts,
 )
-from .extract_edges import (
-    Prompt as ExtractEdgesPrompt,
-)
-from .extract_edges import (
-    Versions as ExtractEdgesVersions,
-)
-from .extract_edges import (
-    versions as extract_edges_versions,
-)
 from .extract_nodes import (
     DefaultExtractNodesPrompts,
     ExtractedEntities,
     ExtractNodesPrompts,
     SummarizedEntities,
 )
-from .extract_nodes import (
-    Prompt as ExtractNodesPrompt,
-)
-from .extract_nodes import (
-    Versions as ExtractNodesVersions,
-)
-from .extract_nodes import (
-    versions as extract_nodes_versions,
-)
 from .extract_nodes_and_edges import (
     CombinedExtraction,
     DefaultExtractNodesAndEdgesPrompts,
     ExtractNodesAndEdgesPrompts,
 )
-from .extract_nodes_and_edges import (
-    Prompt as ExtractNodesAndEdgesPrompt,
-)
-from .extract_nodes_and_edges import (
-    Versions as ExtractNodesAndEdgesVersions,
-)
-from .extract_nodes_and_edges import (
-    versions as extract_nodes_and_edges_versions,
-)
-from .models import ChatPrompt, ChatPromptFunction, Message, PromptFunction, PromptSpec
-from .prompt_helpers import DO_NOT_ESCAPE_UNICODE
+from .models import ChatPrompt, ChatPromptFunction, PromptSpec
 from .summarize_nodes import (
     DefaultSummarizeNodesPrompts,
     SummarizeNodesPrompts,
     Summary,
     SummaryDescription,
 )
-from .summarize_nodes import (
-    Prompt as SummarizeNodesPrompt,
-)
-from .summarize_nodes import (
-    Versions as SummarizeNodesVersions,
-)
-from .summarize_nodes import (
-    versions as summarize_nodes_versions,
-)
 from .summarize_sagas import (
     DefaultSummarizeSagasPrompts,
     SagaSummary,
     SummarizeSagasPrompts,
-)
-from .summarize_sagas import (
-    Prompt as SummarizeSagasPrompt,
-)
-from .summarize_sagas import (
-    Versions as SummarizeSagasVersions,
-)
-from .summarize_sagas import (
-    versions as summarize_sagas_versions,
 )
 
 # Canonical group -> method names for structural validation and overrides.
@@ -176,13 +82,11 @@ PROMPT_GROUPS: dict[str, tuple[str, ...]] = {
         'extract_message',
         'extract_json',
         'extract_text',
-        'classify_nodes',
         'extract_attributes',
-        'extract_summary',
         'extract_summaries_batch',
         'extract_entity_summaries_from_episodes',
     ),
-    'dedupe_nodes': ('node', 'node_list', 'nodes'),
+    'dedupe_nodes': ('nodes',),
     'extract_edges': (
         'edge',
         'extract_attributes',
@@ -191,77 +95,8 @@ PROMPT_GROUPS: dict[str, tuple[str, ...]] = {
     ),
     'extract_nodes_and_edges': ('extract_message',),
     'dedupe_edges': ('resolve_edge',),
-    'summarize_nodes': ('summarize_pair', 'summarize_context', 'summary_description'),
+    'summarize_nodes': ('summarize_pair', 'summary_description'),
     'summarize_sagas': ('summarize_saga',),
-    'eval': (
-        'query_expansion',
-        'qa_prompt',
-        'eval_prompt',
-        'eval_add_episode_results',
-    ),
-}
-
-
-class PromptLibrary(Protocol):
-    classify_entity_subtype: EntitySubtypePrompts
-    classify_edge_subtype: EdgeSubtypePrompts
-    extract_nodes: ExtractNodesPrompt
-    dedupe_nodes: DedupeNodesPrompt
-    extract_edges: ExtractEdgesPrompt
-    extract_nodes_and_edges: ExtractNodesAndEdgesPrompt
-    dedupe_edges: DedupeEdgesPrompt
-    summarize_nodes: SummarizeNodesPrompt
-    summarize_sagas: SummarizeSagasPrompt
-    eval: EvalPrompt
-
-
-class PromptLibraryImpl(TypedDict):
-    classify_entity_subtype: EntitySubtypeVersions
-    classify_edge_subtype: EdgeSubtypeVersions
-    extract_nodes: ExtractNodesVersions
-    dedupe_nodes: DedupeNodesVersions
-    extract_edges: ExtractEdgesVersions
-    extract_nodes_and_edges: ExtractNodesAndEdgesVersions
-    dedupe_edges: DedupeEdgesVersions
-    summarize_nodes: SummarizeNodesVersions
-    summarize_sagas: SummarizeSagasVersions
-    eval: EvalVersions
-
-
-class VersionWrapper:
-    def __init__(self, func: PromptFunction):
-        self.func = func
-
-    def __call__(self, context: dict[str, Any]) -> list[Message]:
-        messages = self.func(context)
-        for message in messages:
-            message.content += DO_NOT_ESCAPE_UNICODE if message.role == 'system' else ''
-        return messages
-
-
-class PromptTypeWrapper:
-    def __init__(self, versions: dict[str, PromptFunction]):
-        for version, func in versions.items():
-            setattr(self, version, VersionWrapper(func))
-
-
-class PromptLibraryWrapper:
-    def __init__(self, library: PromptLibraryImpl):
-        for prompt_type, versions in library.items():
-            setattr(self, prompt_type, PromptTypeWrapper(versions))  # type: ignore[arg-type]
-
-
-PROMPT_LIBRARY_IMPL: PromptLibraryImpl = {
-    'classify_entity_subtype': classify_entity_subtype_versions,
-    'classify_edge_subtype': classify_edge_subtype_versions,
-    'extract_nodes': extract_nodes_versions,
-    'dedupe_nodes': dedupe_nodes_versions,
-    'extract_edges': extract_edges_versions,
-    'extract_nodes_and_edges': extract_nodes_and_edges_versions,
-    'dedupe_edges': dedupe_edges_versions,
-    'summarize_nodes': summarize_nodes_versions,
-    'summarize_sagas': summarize_sagas_versions,
-    'eval': eval_versions,
 }
 
 CHAT_PROMPT_MIGRATION_NOTE = (
@@ -293,18 +128,10 @@ def _builtin_specs() -> dict[str, PromptSpec]:
             name='extract_nodes.extract_json',
             response_model=ExtractedEntities,
         ),
-        'extract_nodes.classify_nodes': PromptSpec(
-            name='extract_nodes.classify_nodes',
-            response_model=None,
-        ),
         'extract_nodes.extract_attributes': PromptSpec(
             name='extract_nodes.extract_attributes',
             response_model=None,
             dynamic_schema=True,
-        ),
-        'extract_nodes.extract_summary': PromptSpec(
-            name='extract_nodes.extract_summary',
-            response_model=None,
         ),
         'extract_nodes.extract_summaries_batch': PromptSpec(
             name='extract_nodes.extract_summaries_batch',
@@ -314,8 +141,6 @@ def _builtin_specs() -> dict[str, PromptSpec]:
             name='extract_nodes.extract_entity_summaries_from_episodes',
             response_model=SummarizedEntities,
         ),
-        'dedupe_nodes.node': PromptSpec(name='dedupe_nodes.node', response_model=NodeDuplicate),
-        'dedupe_nodes.node_list': PromptSpec(name='dedupe_nodes.node_list', response_model=None),
         'dedupe_nodes.nodes': PromptSpec(name='dedupe_nodes.nodes', response_model=NodeResolutions),
         'extract_edges.edge': PromptSpec(name='extract_edges.edge', response_model=ExtractedEdges),
         'extract_edges.extract_attributes': PromptSpec(
@@ -343,10 +168,6 @@ def _builtin_specs() -> dict[str, PromptSpec]:
             name='summarize_nodes.summarize_pair',
             response_model=Summary,
         ),
-        'summarize_nodes.summarize_context': PromptSpec(
-            name='summarize_nodes.summarize_context',
-            response_model=Summary,
-        ),
         'summarize_nodes.summary_description': PromptSpec(
             name='summarize_nodes.summary_description',
             response_model=SummaryDescription,
@@ -354,15 +175,6 @@ def _builtin_specs() -> dict[str, PromptSpec]:
         'summarize_sagas.summarize_saga': PromptSpec(
             name='summarize_sagas.summarize_saga',
             response_model=SagaSummary,
-        ),
-        'eval.query_expansion': PromptSpec(
-            name='eval.query_expansion', response_model=QueryExpansion
-        ),
-        'eval.qa_prompt': PromptSpec(name='eval.qa_prompt', response_model=QAResponse),
-        'eval.eval_prompt': PromptSpec(name='eval.eval_prompt', response_model=EvalResponse),
-        'eval.eval_add_episode_results': PromptSpec(
-            name='eval.eval_add_episode_results',
-            response_model=EvalAddEpisodeResults,
         ),
     }
 
@@ -440,10 +252,6 @@ class ChatPromptLibrary(ABC):
 
     @property
     @abstractmethod
-    def eval(self) -> EvalPrompts: ...
-
-    @property
-    @abstractmethod
     def specs(self) -> Mapping[str, PromptSpec]: ...
 
 
@@ -460,7 +268,6 @@ class DefaultChatPromptLibrary(ChatPromptLibrary):
         self._dedupe_edges = DefaultDedupeEdgesPrompts()
         self._summarize_nodes = DefaultSummarizeNodesPrompts()
         self._summarize_sagas = DefaultSummarizeSagasPrompts()
-        self._eval = DefaultEvalPrompts()
         self._specs = BUILTIN_PROMPT_SPECS
 
     @property
@@ -498,10 +305,6 @@ class DefaultChatPromptLibrary(ChatPromptLibrary):
     @property
     def summarize_sagas(self) -> SummarizeSagasPrompts:
         return self._summarize_sagas
-
-    @property
-    def eval(self) -> EvalPrompts:
-        return self._eval
 
     @property
     def specs(self) -> Mapping[str, PromptSpec]:
@@ -587,9 +390,6 @@ def get_prompt_builder(library: Any, prompt_name: str) -> ChatPromptFunction:
         return ensure_chat_prompt(builder(context), prompt_name)
 
     return _call
-
-
-prompt_library: PromptLibrary = PromptLibraryWrapper(PROMPT_LIBRARY_IMPL)  # type: ignore[assignment]
 
 
 def create_prompt_library(overrides: PromptOverrides | None = None) -> ChatPromptLibrary:

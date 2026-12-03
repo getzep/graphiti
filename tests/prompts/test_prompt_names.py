@@ -44,7 +44,6 @@ def test_nested_route_and_override_fields_match_prompt_groups():
         'dedupe_edges': (PromptRoutes.DedupeEdges, LLMPromptOverrides.DedupeEdges),
         'summarize_nodes': (PromptRoutes.SummarizeNodes, LLMPromptOverrides.SummarizeNodes),
         'summarize_sagas': (PromptRoutes.SummarizeSagas, LLMPromptOverrides.SummarizeSagas),
-        'eval': (PromptRoutes.Eval, LLMPromptOverrides.Eval),
     }
     assert set(group_classes) == set(PROMPT_GROUPS)
     for group_name, (route_cls, override_cls) in group_classes.items():

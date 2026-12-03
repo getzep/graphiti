@@ -76,7 +76,6 @@ from graphiti_core.nodes import (
     SagaNode,
     create_entity_node_embeddings,
 )
-from graphiti_core.prompts import prompt_library
 from graphiti_core.prompts.lib import (
     ChatPromptLibrary,
     ensure_prompt_library_wrapped,
@@ -346,7 +345,7 @@ class Graphiti:
             Prefix to prepend to all span names. Defaults to 'graphiti'.
         prompt_library : ChatPromptLibrary | None, optional
             An instance-scoped prompt library used for all LLM prompt construction.
-            If not provided, Graphiti uses its legacy module-level prompt functions.
+            If not provided, Graphiti falls back to ``default_chat_prompt_library``.
             ``self.prompt_library`` and ``self.clients.prompt_library`` remain ``None`` by default.
             For partial customization, compose overrides with
             ``create_prompt_library(overrides)`` and pass the result here.
@@ -866,7 +865,6 @@ class Graphiti:
                 _saga_summary_messages_utf8_bytes(
                     resolve_prompt_messages(
                         'summarize_sagas.summarize_saga',
-                        prompt_library.summarize_sagas.summarize_saga,
                         context,
                         clients=saga_clients,
                     )
@@ -902,7 +900,6 @@ class Graphiti:
         llm_response = await generate_prompt_response(
             self.llm_client,
             'summarize_sagas.summarize_saga',
-            prompt_library.summarize_sagas.summarize_saga,
             context,
             clients=saga_clients,
             response_model=SagaSummary,

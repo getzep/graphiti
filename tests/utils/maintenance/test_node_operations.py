@@ -7,6 +7,12 @@ from pydantic import BaseModel
 
 from graphiti_core.graphiti_types import GraphitiClients
 from graphiti_core.nodes import EntityNode, EpisodeType, EpisodicNode
+from graphiti_core.prompts import (
+    ChatPrompt,
+    SystemMessage,
+    UserMessage,
+    default_chat_prompt_library,
+)
 from graphiti_core.utils.datetime_utils import utc_now
 from graphiti_core.utils.maintenance.dedup_helpers import (
     DedupCandidateIndexes,
@@ -675,12 +681,9 @@ async def test_resolve_with_llm_candidate_attributes_cannot_overwrite_candidate_
 
     def fake_prompt_nodes(context):
         captured_context.update(context)
-        return ['prompt']
+        return ChatPrompt(system=SystemMessage(content='s'), user=UserMessage(content='u'))
 
-    monkeypatch.setattr(
-        'graphiti_core.utils.maintenance.node_operations.prompt_library.dedupe_nodes.nodes',
-        fake_prompt_nodes,
-    )
+    monkeypatch.setattr(default_chat_prompt_library.dedupe_nodes, 'nodes', fake_prompt_nodes)
 
     llm_client = MagicMock()
     llm_client.max_tokens = 32768
@@ -721,12 +724,9 @@ async def test_resolve_with_llm_updates_unresolved(monkeypatch):
 
     def fake_prompt_nodes(context):
         captured_context.update(context)
-        return ['prompt']
+        return ChatPrompt(system=SystemMessage(content='s'), user=UserMessage(content='u'))
 
-    monkeypatch.setattr(
-        'graphiti_core.utils.maintenance.node_operations.prompt_library.dedupe_nodes.nodes',
-        fake_prompt_nodes,
-    )
+    monkeypatch.setattr(default_chat_prompt_library.dedupe_nodes, 'nodes', fake_prompt_nodes)
 
     async def fake_generate_response(*_, **__):
         return {
@@ -778,8 +778,11 @@ async def test_resolve_with_llm_caps_completion_budget(
     state = DedupResolutionState(resolved_nodes=[None], uuid_map={}, unresolved_indices=[0])
 
     monkeypatch.setattr(
-        'graphiti_core.utils.maintenance.node_operations.prompt_library.dedupe_nodes.nodes',
-        lambda context: ['prompt'],
+        default_chat_prompt_library.dedupe_nodes,
+        'nodes',
+        lambda context: ChatPrompt(
+            system=SystemMessage(content='s'), user=UserMessage(content='u')
+        ),
     )
 
     llm_client = MagicMock()
@@ -814,8 +817,11 @@ async def test_resolve_with_llm_promotes_generic_candidate_type(monkeypatch):
     state = DedupResolutionState(resolved_nodes=[None], uuid_map={}, unresolved_indices=[0])
 
     monkeypatch.setattr(
-        'graphiti_core.utils.maintenance.node_operations.prompt_library.dedupe_nodes.nodes',
-        lambda context: ['prompt'],
+        default_chat_prompt_library.dedupe_nodes,
+        'nodes',
+        lambda context: ChatPrompt(
+            system=SystemMessage(content='s'), user=UserMessage(content='u')
+        ),
     )
 
     llm_client = MagicMock()
@@ -857,8 +863,11 @@ async def test_resolve_with_llm_ignores_out_of_range_relative_ids(monkeypatch, c
     state = DedupResolutionState(resolved_nodes=[None], uuid_map={}, unresolved_indices=[0])
 
     monkeypatch.setattr(
-        'graphiti_core.utils.maintenance.node_operations.prompt_library.dedupe_nodes.nodes',
-        lambda context: ['prompt'],
+        default_chat_prompt_library.dedupe_nodes,
+        'nodes',
+        lambda context: ChatPrompt(
+            system=SystemMessage(content='s'), user=UserMessage(content='u')
+        ),
     )
 
     llm_client = MagicMock()
@@ -899,8 +908,11 @@ async def test_resolve_with_llm_ignores_duplicate_relative_ids(monkeypatch):
     state = DedupResolutionState(resolved_nodes=[None], uuid_map={}, unresolved_indices=[0])
 
     monkeypatch.setattr(
-        'graphiti_core.utils.maintenance.node_operations.prompt_library.dedupe_nodes.nodes',
-        lambda context: ['prompt'],
+        default_chat_prompt_library.dedupe_nodes,
+        'nodes',
+        lambda context: ChatPrompt(
+            system=SystemMessage(content='s'), user=UserMessage(content='u')
+        ),
     )
 
     llm_client = MagicMock()
@@ -945,8 +957,11 @@ async def test_resolve_with_llm_invalid_candidate_id_defaults_to_extracted(monke
     state = DedupResolutionState(resolved_nodes=[None], uuid_map={}, unresolved_indices=[0])
 
     monkeypatch.setattr(
-        'graphiti_core.utils.maintenance.node_operations.prompt_library.dedupe_nodes.nodes',
-        lambda context: ['prompt'],
+        default_chat_prompt_library.dedupe_nodes,
+        'nodes',
+        lambda context: ChatPrompt(
+            system=SystemMessage(content='s'), user=UserMessage(content='u')
+        ),
     )
 
     llm_client = MagicMock()

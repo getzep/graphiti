@@ -8,14 +8,13 @@ Paul Paliychuk
 
 ## 1. Overview
 
-Graphiti must keep its existing module-level prompt API and support opt-in prompt
-customization through a separate chat prompt library. Callers can provide a chat prompt
-library when they create a Graphiti client. Prompt selection must be deterministic and
-compatible with the existing default prompts.
+Graphiti uses `ChatPromptLibrary` for all prompt construction and supports prompt customization
+through `create_prompt_library(overrides)`. Callers can provide a chat prompt library when they
+create a Graphiti client. Prompt selection must be deterministic and compatible with the
+built-in default prompts in `default_chat_prompt_library`.
 
-Legacy call sites use module-level prompt functions. The `generate_prompt_response` helper
-uses a configured chat prompt library or runtime when a real `GraphitiClients` bundle has
-one. Otherwise, it calls the legacy prompt function at call time.
+All call sites route through `generate_prompt_response` or `resolve_prompt_messages`, which
+select from `clients.llm_runtime`, `clients.prompt_library`, or `default_chat_prompt_library`.
 
 This feature does not change the response models, graph schema, LLM client API, embedding
 behavior, database drivers, search behavior, or prompt output contracts. It only changes how
@@ -25,9 +24,6 @@ prompt message builders are selected.
 
 ### 2.1. Prompt Function
 
-A legacy prompt function accepts a context map and returns ``list[Message]``. The
-``PromptFunction`` alias keeps this meaning.
-
 A chat prompt builder accepts a context map and returns a ``ChatPrompt`` (typed system + user
 messages). Call ``ChatPrompt.as_messages()`` to render transport ``Message`` objects,
 including the do-not-escape-unicode note on the system message. The ``ChatPromptFunction``
@@ -36,7 +32,6 @@ alias names this builder type.
 Pseudocode:
 
 ```text
-PromptFunction(context: Map<String, Any>) -> list[Message]
 ChatPromptFunction(context: Map<String, Any>) -> ChatPrompt
 ```
 
@@ -47,7 +42,7 @@ override raises ``TypeError``.
 
 A prompt group is a named collection of prompt functions for one domain. Examples include
 node extraction, edge extraction, node deduplication, edge deduplication, node summaries,
-saga summaries, combined node and edge extraction, and eval prompts.
+saga summaries, and combined node and edge extraction.
 
 ### 2.3. Prompt Library
 
@@ -56,9 +51,9 @@ same prompt function names as the default Graphiti prompt library.
 
 ### 2.4. Default Prompt Library
 
-The package-level ``prompt_library`` is the built-in legacy library. It returns
-``list[Message]`` and must remain available for backward compatibility. The opt-in chat API
-uses ``ChatPromptLibrary`` and ``DefaultChatPromptLibrary``.
+``default_chat_prompt_library`` (an instance of ``DefaultChatPromptLibrary``) is the built-in
+default prompt library. The public API uses ``ChatPromptLibrary`` and
+``DefaultChatPromptLibrary``.
 
 ### 2.5. Prompt Overrides
 
@@ -141,8 +136,8 @@ Graphiti(
 
 Rules:
 
-1. If `prompt_library` is not provided, Graphiti keeps the prompt library fields unset and
-   uses the legacy module-level prompt functions.
+1. If `prompt_library` is not provided, Graphiti keeps the prompt library fields unset (`None`)
+   and falls back to `default_chat_prompt_library` during prompt resolution.
 2. If `prompt_library` is provided, Graphiti uses it as the instance prompt library after
    validating its shape.
 3. Partial customization is performed by calling `create_prompt_library(overrides)` before
@@ -175,19 +170,22 @@ The prompt package must export:
 
 ```text
 Message
-PromptFunction
-PromptLibrary (graphiti_core.prompts.lib)
+ChatPrompt
+SystemMessage
+UserMessage
 ChatPromptFunction
 ChatPromptLibrary
 DefaultChatPromptLibrary
+PromptGroup
+PromptName
 PromptOverrides
+PromptSpec
 create_prompt_library
-prompt_library
+default_chat_prompt_library
+validate_prompt_library
 ```
 
-`PromptLibrary` is the legacy protocol for version maps. The package-level
-`prompt_library` remains the legacy default wrapper and returns `list[Message]`.
-`ChatPromptLibrary` names the opt-in prompt customization API.
+`ChatPromptLibrary` is the single prompt customization API.
 
 ### 4.4. Complete Prompt Library Objects
 
@@ -228,7 +226,6 @@ The prompt library must contain these prompt groups:
 5. `dedupe_edges`
 6. `summarize_nodes`
 7. `summarize_sagas`
-8. `eval`
 
 ### 5.2. Prompt Functions By Group
 
@@ -239,15 +236,11 @@ extract_nodes:
   extract_message
   extract_json
   extract_text
-  classify_nodes
   extract_attributes
-  extract_summary
   extract_summaries_batch
   extract_entity_summaries_from_episodes
 
 dedupe_nodes:
-  node
-  node_list
   nodes
 
 extract_edges:
@@ -264,17 +257,10 @@ dedupe_edges:
 
 summarize_nodes:
   summarize_pair
-  summarize_context
   summary_description
 
 summarize_sagas:
   summarize_saga
-
-eval:
-  query_expansion
-  qa_prompt
-  eval_prompt
-  eval_add_episode_results
 ```
 
 ### 5.3. Prompt Library Implementation Map
