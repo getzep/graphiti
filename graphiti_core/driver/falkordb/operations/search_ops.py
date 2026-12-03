@@ -19,7 +19,6 @@ from typing import Any
 
 from graphiti_core.driver.driver import GraphProvider
 from graphiti_core.driver.falkordb.fulltext import (
-    MAX_QUERY_LENGTH,
     build_falkor_fulltext_query,
 )
 from graphiti_core.driver.operations.search_ops import SearchOperations
@@ -68,7 +67,7 @@ class FalkorSearchOperations(SearchOperations):
             return []
 
         filter_queries, filter_params = node_search_filter_query_constructor(
-            search_filter, GraphProvider.FALKORDB
+            search_filter,
         )
 
         if group_ids is not None:
@@ -80,9 +79,7 @@ class FalkorSearchOperations(SearchOperations):
             filter_query = ' WHERE ' + (' AND '.join(filter_queries))
 
         cypher = (
-            get_nodes_query(
-                'node_name_and_summary', '$query', limit=limit, provider=GraphProvider.FALKORDB
-            )
+            get_nodes_query('node_name_and_summary', '$query', provider=GraphProvider.FALKORDB)
             + 'YIELD node AS n, score'
             + filter_query
             + """
@@ -113,7 +110,7 @@ class FalkorSearchOperations(SearchOperations):
         min_score: float = 0.6,
     ) -> list[EntityNode]:
         filter_queries, filter_params = node_search_filter_query_constructor(
-            search_filter, GraphProvider.FALKORDB
+            search_filter,
         )
 
         if group_ids is not None:
@@ -166,7 +163,7 @@ class FalkorSearchOperations(SearchOperations):
             return []
 
         filter_queries, filter_params = node_search_filter_query_constructor(
-            search_filter, GraphProvider.FALKORDB
+            search_filter,
         )
 
         if group_ids is not None:
@@ -218,7 +215,7 @@ class FalkorSearchOperations(SearchOperations):
             return []
 
         filter_queries, filter_params = edge_search_filter_query_constructor(
-            search_filter, GraphProvider.FALKORDB
+            search_filter,
         )
 
         if group_ids is not None:
@@ -230,9 +227,7 @@ class FalkorSearchOperations(SearchOperations):
             filter_query = ' WHERE ' + (' AND '.join(filter_queries))
 
         cypher = (
-            get_relationships_query(
-                'edge_name_and_fact', limit=limit, provider=GraphProvider.FALKORDB
-            )
+            get_relationships_query('edge_name_and_fact', provider=GraphProvider.FALKORDB)
             + """
             YIELD relationship AS rel, score
             MATCH (n:Entity)-[e:RELATES_TO {uuid: rel.uuid}]->(m:Entity)
@@ -270,7 +265,7 @@ class FalkorSearchOperations(SearchOperations):
         min_score: float = 0.6,
     ) -> list[EntityEdge]:
         filter_queries, filter_params = edge_search_filter_query_constructor(
-            search_filter, GraphProvider.FALKORDB
+            search_filter,
         )
 
         if group_ids is not None:
@@ -331,7 +326,7 @@ class FalkorSearchOperations(SearchOperations):
             return []
 
         filter_queries, filter_params = edge_search_filter_query_constructor(
-            search_filter, GraphProvider.FALKORDB
+            search_filter,
         )
 
         if group_ids is not None:
@@ -390,9 +385,7 @@ class FalkorSearchOperations(SearchOperations):
             filter_params['group_ids'] = group_ids
 
         cypher = (
-            get_nodes_query(
-                'episode_content', '$query', limit=limit, provider=GraphProvider.FALKORDB
-            )
+            get_nodes_query('episode_content', '$query', provider=GraphProvider.FALKORDB)
             + """
             YIELD node AS episode, score
             MATCH (e:Episodic)
@@ -435,9 +428,7 @@ class FalkorSearchOperations(SearchOperations):
             filter_params['group_ids'] = group_ids
 
         cypher = (
-            get_nodes_query(
-                'community_name', '$query', limit=limit, provider=GraphProvider.FALKORDB
-            )
+            get_nodes_query('community_name', '$query', provider=GraphProvider.FALKORDB)
             + """
             YIELD node AS c, score
             WITH c, score
@@ -607,22 +598,12 @@ class FalkorSearchOperations(SearchOperations):
 
     def build_node_search_filters(self, search_filters: SearchFilters) -> Any:
         filter_queries, filter_params = node_search_filter_query_constructor(
-            search_filters, GraphProvider.FALKORDB
+            search_filters,
         )
         return {'filter_queries': filter_queries, 'filter_params': filter_params}
 
     def build_edge_search_filters(self, search_filters: SearchFilters) -> Any:
         filter_queries, filter_params = edge_search_filter_query_constructor(
-            search_filters, GraphProvider.FALKORDB
+            search_filters,
         )
         return {'filter_queries': filter_queries, 'filter_params': filter_params}
-
-    # --- Fulltext query builder ---
-
-    def build_fulltext_query(
-        self,
-        query: str,
-        group_ids: list[str] | None = None,
-        max_query_length: int = MAX_QUERY_LENGTH,
-    ) -> str:
-        return build_falkor_fulltext_query(query, group_ids, max_query_length)

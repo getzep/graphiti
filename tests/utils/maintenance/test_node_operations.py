@@ -17,26 +17,26 @@ from graphiti_core.utils.datetime_utils import utc_now
 from graphiti_core.utils.maintenance.dedup_helpers import (
     DedupCandidateIndexes,
     DedupResolutionState,
-    _build_candidate_indexes,
-    _cached_shingles,
-    _has_high_entropy,
     _hash_shingle,
-    _identity_type_for_node,
-    _jaccard_similarity,
-    _lsh_bands,
-    _minhash_signature,
     _name_entropy,
-    _normalize_name_for_fuzzy,
-    _normalize_string_exact,
     _resolve_with_similarity,
     _shingles,
+    build_candidate_indexes,
+    cached_shingles,
+    has_high_entropy,
+    identity_type_for_node,
+    jaccard_similarity,
+    lsh_bands,
+    minhash_signature,
+    normalize_name_for_fuzzy,
+    normalize_string_exact,
 )
 from graphiti_core.utils.maintenance.node_operations import (
-    _collect_candidate_nodes,
     _collect_exact_name_candidate_nodes,
     _extract_entity_summaries_batch,
     _resolve_with_llm,
     _semantic_candidate_search,
+    collect_candidate_nodes,
     extract_attributes_from_nodes,
     resolve_extracted_nodes,
 )
@@ -177,13 +177,13 @@ def test_identity_type_for_node_uses_label_with_identity_properties():
     node = EntityNode(name='Acme', group_id='group', labels=['Entity', 'Party', 'Company'])
     identity_properties = {'Party': ['party_id'], 'Company': ['company_id']}
 
-    assert _identity_type_for_node(node, identity_properties) == 'Company'
+    assert identity_type_for_node(node, identity_properties) == 'Company'
 
 
 def test_identity_type_for_node_uses_matching_label_when_other_labels_do_not_match():
     node = EntityNode(name='Acme', group_id='group', labels=['Entity', 'Party', 'Company'])
 
-    assert _identity_type_for_node(node, {'Party': ['party_id']}) == 'Party'
+    assert identity_type_for_node(node, {'Party': ['party_id']}) == 'Party'
 
 
 @pytest.mark.asyncio
@@ -326,7 +326,7 @@ async def test_collect_candidate_nodes_prepends_exact_name_candidates(monkeypatc
         semantic_search_mock,
     )
 
-    result = await _collect_candidate_nodes(
+    result = await collect_candidate_nodes(
         clients,
         [extracted],
     )
@@ -356,7 +356,7 @@ async def test_collect_candidate_nodes_dedupes_and_merges_override(monkeypatch):
         semantic_search_mock,
     )
 
-    result = await _collect_candidate_nodes(
+    result = await collect_candidate_nodes(
         clients,
         [extracted],
         existing_nodes_override=[override_duplicate],
@@ -521,7 +521,7 @@ async def test_resolve_nodes_batches_unresolved_nodes_into_one_llm_call(monkeypa
 def test_build_candidate_indexes_populates_structures():
     candidate = EntityNode(name='Bob Dylan', group_id='group', labels=['Entity'])
 
-    indexes = _build_candidate_indexes([candidate])
+    indexes = build_candidate_indexes([candidate])
 
     normalized_key = candidate.name.lower()
     assert indexes.normalized_existing[normalized_key][0].uuid == candidate.uuid
@@ -531,8 +531,8 @@ def test_build_candidate_indexes_populates_structures():
 
 
 def test_normalize_helpers():
-    assert _normalize_string_exact('  Alice   Smith ') == 'alice smith'
-    assert _normalize_name_for_fuzzy('Alice-Smith!') == 'alice smith'
+    assert normalize_string_exact('  Alice   Smith ') == 'alice smith'
+    assert normalize_name_for_fuzzy('Alice-Smith!') == 'alice smith'
 
 
 def test_name_entropy_variants():
@@ -541,23 +541,23 @@ def test_name_entropy_variants():
 
 
 def test_has_high_entropy_rules():
-    assert _has_high_entropy('meaningful name') is True
-    assert _has_high_entropy('aa') is False
+    assert has_high_entropy('meaningful name') is True
+    assert has_high_entropy('aa') is False
 
 
 def test_shingles_and_cache():
     raw = 'alice'
     shingle_set = _shingles(raw)
     assert shingle_set == {'ali', 'lic', 'ice'}
-    assert _cached_shingles(raw) == shingle_set
-    assert _cached_shingles(raw) is _cached_shingles(raw)
+    assert cached_shingles(raw) == shingle_set
+    assert cached_shingles(raw) is cached_shingles(raw)
 
 
 def test_hash_minhash_and_lsh():
     shingles = {'abc', 'bcd', 'cde'}
-    signature = _minhash_signature(shingles)
+    signature = minhash_signature(shingles)
     assert len(signature) == 32
-    bands = _lsh_bands(signature)
+    bands = lsh_bands(signature)
     assert all(len(band) == 4 for band in bands)
     hashed = {_hash_shingle(s, 0) for s in shingles}
     assert len(hashed) == len(shingles)
@@ -566,16 +566,16 @@ def test_hash_minhash_and_lsh():
 def test_jaccard_similarity_edges():
     a = {'a', 'b'}
     b = {'a', 'c'}
-    assert _jaccard_similarity(a, b) == pytest.approx(1 / 3)
-    assert _jaccard_similarity(set(), set()) == 1.0
-    assert _jaccard_similarity(a, set()) == 0.0
+    assert jaccard_similarity(a, b) == pytest.approx(1 / 3)
+    assert jaccard_similarity(set(), set()) == 1.0
+    assert jaccard_similarity(a, set()) == 0.0
 
 
 def test_resolve_with_similarity_exact_match_updates_state():
     candidate = EntityNode(name='Charlie Parker', group_id='group', labels=['Entity'])
     extracted = EntityNode(name='Charlie Parker', group_id='group', labels=['Entity'])
 
-    indexes = _build_candidate_indexes([candidate])
+    indexes = build_candidate_indexes([candidate])
     state = DedupResolutionState(resolved_nodes=[None], uuid_map={}, unresolved_indices=[])
 
     _resolve_with_similarity([extracted], indexes, state)
@@ -591,7 +591,7 @@ def test_resolve_with_similarity_short_name_exact_match_resolves_deterministical
     candidate = EntityNode(name='Nate', group_id='group', labels=['Entity', 'Person'])
     extracted = EntityNode(name='Nate', group_id='group', labels=['Entity', 'Person'])
 
-    indexes = _build_candidate_indexes([candidate])
+    indexes = build_candidate_indexes([candidate])
     state = DedupResolutionState(resolved_nodes=[None], uuid_map={}, unresolved_indices=[])
 
     _resolve_with_similarity([extracted], indexes, state)
@@ -606,7 +606,7 @@ def test_resolve_with_similarity_short_name_no_candidate_defers_to_llm():
     """Short names with no exact match should still reach the LLM for resolution."""
     extracted = EntityNode(name='Nate', group_id='group', labels=['Entity', 'Person'])
 
-    indexes = _build_candidate_indexes([])
+    indexes = build_candidate_indexes([])
     state = DedupResolutionState(resolved_nodes=[None], uuid_map={}, unresolved_indices=[])
 
     _resolve_with_similarity([extracted], indexes, state)
@@ -623,7 +623,7 @@ def test_resolve_with_similarity_short_name_multiple_candidates_defers_to_llm():
     candidate2 = EntityNode(name='Java', group_id='group', labels=['Entity'])
     extracted = EntityNode(name='Java', group_id='group', labels=['Entity'])
 
-    indexes = _build_candidate_indexes([candidate1, candidate2])
+    indexes = build_candidate_indexes([candidate1, candidate2])
     state = DedupResolutionState(resolved_nodes=[None], uuid_map={}, unresolved_indices=[])
 
     _resolve_with_similarity([extracted], indexes, state)
@@ -657,7 +657,7 @@ def test_resolve_with_similarity_multiple_exact_matches_defers_to_llm():
     candidate2 = EntityNode(name='Johnny Appleseed', group_id='group', labels=['Entity'])
     extracted = EntityNode(name='Johnny Appleseed', group_id='group', labels=['Entity'])
 
-    indexes = _build_candidate_indexes([candidate1, candidate2])
+    indexes = build_candidate_indexes([candidate1, candidate2])
     state = DedupResolutionState(resolved_nodes=[None], uuid_map={}, unresolved_indices=[])
 
     _resolve_with_similarity([extracted], indexes, state)
@@ -675,7 +675,7 @@ async def test_resolve_with_llm_candidate_attributes_cannot_overwrite_candidate_
 
     extracted = EntityNode(name='Dizzy', group_id='group', labels=['Entity'])
 
-    indexes = _build_candidate_indexes([candidate])
+    indexes = build_candidate_indexes([candidate])
     state = DedupResolutionState(resolved_nodes=[None], uuid_map={}, unresolved_indices=[0])
 
     captured_context = {}
@@ -718,7 +718,7 @@ async def test_resolve_with_llm_updates_unresolved(monkeypatch):
     extracted = EntityNode(name='Dizzy', group_id='group', labels=['Entity'])
     candidate = EntityNode(name='Dizzy Gillespie', group_id='group', labels=['Entity'])
 
-    indexes = _build_candidate_indexes([candidate])
+    indexes = build_candidate_indexes([candidate])
     state = DedupResolutionState(resolved_nodes=[None], uuid_map={}, unresolved_indices=[0])
 
     captured_context = {}
@@ -775,7 +775,7 @@ async def test_resolve_with_llm_caps_completion_budget(
     extracted = EntityNode(name='Dizzy', group_id='group', labels=['Entity'])
     candidate = EntityNode(name='Dizzy Gillespie', group_id='group', labels=['Entity'])
 
-    indexes = _build_candidate_indexes([candidate])
+    indexes = build_candidate_indexes([candidate])
     state = DedupResolutionState(resolved_nodes=[None], uuid_map={}, unresolved_indices=[0])
 
     monkeypatch.setattr(
@@ -814,7 +814,7 @@ async def test_resolve_with_llm_promotes_generic_candidate_type(monkeypatch):
     extracted = EntityNode(name='Audrey', group_id='group', labels=['Entity', 'Person'])
     candidate = EntityNode(name='Audrey', group_id='group', labels=['Entity'])
 
-    indexes = _build_candidate_indexes([candidate])
+    indexes = build_candidate_indexes([candidate])
     state = DedupResolutionState(resolved_nodes=[None], uuid_map={}, unresolved_indices=[0])
 
     monkeypatch.setattr(
@@ -860,7 +860,7 @@ async def test_resolve_with_llm_promotes_generic_candidate_type(monkeypatch):
 async def test_resolve_with_llm_ignores_out_of_range_relative_ids(monkeypatch, caplog):
     extracted = EntityNode(name='Dexter', group_id='group', labels=['Entity'])
 
-    indexes = _build_candidate_indexes([])
+    indexes = build_candidate_indexes([])
     state = DedupResolutionState(resolved_nodes=[None], uuid_map={}, unresolved_indices=[0])
 
     monkeypatch.setattr(
@@ -905,7 +905,7 @@ async def test_resolve_with_llm_ignores_duplicate_relative_ids(monkeypatch):
     extracted = EntityNode(name='Dizzy', group_id='group', labels=['Entity'])
     candidate = EntityNode(name='Dizzy Gillespie', group_id='group', labels=['Entity'])
 
-    indexes = _build_candidate_indexes([candidate])
+    indexes = build_candidate_indexes([candidate])
     state = DedupResolutionState(resolved_nodes=[None], uuid_map={}, unresolved_indices=[0])
 
     monkeypatch.setattr(
@@ -954,7 +954,7 @@ async def test_resolve_with_llm_ignores_duplicate_relative_ids(monkeypatch):
 async def test_resolve_with_llm_invalid_candidate_id_defaults_to_extracted(monkeypatch):
     extracted = EntityNode(name='Dexter', group_id='group', labels=['Entity'])
 
-    indexes = _build_candidate_indexes([])
+    indexes = build_candidate_indexes([])
     state = DedupResolutionState(resolved_nodes=[None], uuid_map={}, unresolved_indices=[0])
 
     monkeypatch.setattr(

@@ -75,6 +75,10 @@ class RecordingSearchDriver:
 def _group_operation_methods() -> list[tuple[type[Any], str]]:
     cases: list[tuple[type[Any], str]] = []
     root = Path(__file__).parents[1] / 'graphiti_core' / 'driver'
+    shared_operation_modules = {
+        'graphiti_core.driver.operations.episodic_edge_ops_base',
+        'graphiti_core.driver.operations.simple_edge_ops',
+    }
     for provider in ('neo4j', 'falkordb', 'neptune', 'relate'):
         operations_path = root / provider / 'operations'
         for module_info in pkgutil.iter_modules([str(operations_path)]):
@@ -88,7 +92,10 @@ def _group_operation_methods() -> list[tuple[type[Any], str]]:
                     continue
 
                 for method_name, method in inspect.getmembers(operations_class, inspect.isfunction):
-                    if method.__module__ != module.__name__:
+                    if (
+                        method.__module__ != module.__name__
+                        and method.__module__ not in shared_operation_modules
+                    ):
                         continue
                     if not {'group_id', 'group_ids'}.intersection(
                         inspect.signature(method).parameters

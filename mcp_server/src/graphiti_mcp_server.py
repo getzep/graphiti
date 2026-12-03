@@ -579,6 +579,8 @@ async def search_nodes(
             if config.graphiti.group_id
             else []
         )
+        if not effective_group_ids:
+            return ErrorResponse(error='At least one group ID is required')
 
         # Create search filters
         search_filters = SearchFilters(
@@ -832,6 +834,8 @@ async def get_episodes(
             if config.graphiti.group_id
             else []
         )
+        if not effective_group_ids:
+            return ErrorResponse(error='At least one group ID is required')
 
         # Each non-default group lives in its own graph, so query each group
         # with a driver bound to that graph and merge the results. FalkorDB
@@ -850,11 +854,6 @@ async def get_episodes(
                 reverse=True,
             )
             episodes = episodes[:max_episodes]
-        else:
-            # If no group IDs, we need to use a different approach
-            # For now, return empty list when no group IDs specified
-            episodes = []
-
         if not episodes:
             return EpisodeSearchResponse(message='No episodes found', episodes=[])
 
@@ -1250,7 +1249,6 @@ async def initialize_server() -> ServerConfig:
 
     # LLM configuration arguments
     parser.add_argument('--model', help='Model name to use with the LLM client')
-    parser.add_argument('--small-model', help='Small model name to use with the LLM client')
     parser.add_argument(
         '--temperature',
         type=float,
@@ -1264,10 +1262,6 @@ async def initialize_server() -> ServerConfig:
     parser.add_argument(
         '--group-id',
         help='Namespace for the graph. If not provided, uses config file or generates random UUID.',
-    )
-    parser.add_argument(
-        '--user-id',
-        help='User ID for tracking operations',
     )
     parser.add_argument(
         '--destroy-graph',
@@ -1333,7 +1327,7 @@ async def initialize_server() -> ServerConfig:
     semaphore = graphiti_service.semaphore
 
     # Initialize queue service with the client
-    await queue_service.initialize(graphiti_client)
+    queue_service.initialize(graphiti_client)
 
     # Return MCP configuration for transport
     return config.server

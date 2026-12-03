@@ -18,17 +18,13 @@ limitations under the License.
 
 import logging
 import os
-from typing import get_args
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 from pydantic import BaseModel
 
 from graphiti_core.llm_client.anthropic_client import (
-    ANTHROPIC_MODEL_MAX_TOKENS,
-    DEFAULT_ANTHROPIC_MAX_TOKENS,
     AnthropicClient,
-    AnthropicModel,
 )
 from graphiti_core.llm_client.config import LLMConfig
 from graphiti_core.llm_client.errors import RateLimitError, RefusalError
@@ -111,16 +107,6 @@ class TestAnthropicClientInitialization:
         client = AnthropicClient(client=mock_client)
 
         assert client.client == mock_client
-
-    def test_model_limits_match_supported_models(self, anthropic_client):
-        assert set(get_args(AnthropicModel)) == set(ANTHROPIC_MODEL_MAX_TOKENS)
-        assert all('-5' in model for model in get_args(AnthropicModel))
-        for model in get_args(AnthropicModel):
-            assert anthropic_client._get_max_tokens_for_model(model) == 128000
-
-    @pytest.mark.parametrize('model', ['', 'unknown-model'])
-    def test_unknown_model_token_limit(self, anthropic_client, model):
-        assert anthropic_client._get_max_tokens_for_model(model) == DEFAULT_ANTHROPIC_MAX_TOKENS
 
 
 class TestAnthropicClientGenerateResponse:

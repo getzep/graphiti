@@ -46,7 +46,6 @@ from graphiti_core.prompts.extract_edges import (
     ExtractedEdges,
 )
 from graphiti_core.search.search import search
-from graphiti_core.search.search_config import SearchResults
 from graphiti_core.search.search_config_recipes import EDGE_HYBRID_SEARCH_RRF
 from graphiti_core.search.search_filters import SearchFilters
 from graphiti_core.utils.datetime_utils import ensure_utc, utc_now
@@ -55,12 +54,13 @@ from graphiti_core.utils.maintenance.dangling_endpoints import (
     materialize_dangling_endpoint_node,
     prune_unreferenced_materialized_nodes,
 )
-from graphiti_core.utils.maintenance.dedup_helpers import _normalize_string_exact
+from graphiti_core.utils.maintenance.dedup_helpers import normalize_string_exact
 from graphiti_core.utils.maintenance.edge_type_hierarchy import (
     classify_edge_subtypes,
     is_strict_ancestor,
     top_level_edge_types,
 )
+from graphiti_core.utils.maintenance.extraction_utils import build_edge_types_context
 from graphiti_core.utils.maintenance.temporal_edge_utils import (
     apply_extracted_timestamps,
     normalize_future_temporal_bounds,
@@ -175,31 +175,10 @@ async def extract_edges(
     extract_edges_max_tokens = 16384
     llm_client = clients.llm_client
 
-    # Build mapping from edge type name to list of valid signatures
-    edge_type_signatures_map: dict[str, list[tuple[str, str]]] = {}
     prompt_edge_types = top_level_edge_types(edge_types)
-    prompt_edge_type_names = set(prompt_edge_types or {})
-    for signature, edge_type_names in edge_type_map.items():
-        for edge_type in edge_type_names:
-            if edge_type not in prompt_edge_type_names:
-                continue
-            if edge_type not in edge_type_signatures_map:
-                edge_type_signatures_map[edge_type] = []
-            edge_type_signatures_map[edge_type].append(signature)
-
-    edge_types_context = (
-        [
-            {
-                'fact_type_name': type_name,
-                'fact_type_signatures': edge_type_signatures_map.get(
-                    type_name, [('Entity', 'Entity')]
-                ),
-                'fact_type_description': type_model.__doc__,
-            }
-            for type_name, type_model in (prompt_edge_types or {}).items()
-        ]
-        if prompt_edge_types is not None
-        else []
+    edge_types_context = build_edge_types_context(
+        prompt_edge_types,
+        edge_type_map,
     )
     if strict_edge_types and not edge_types_context:
         logger.debug('No edge types available for strict edge extraction')
@@ -209,7 +188,7 @@ async def extract_edges(
 
     # Build normalized name-to-node mapping for validation / materialization
     name_to_node: dict[str, EntityNode] = {
-        _normalize_string_exact(node.name): node for node in nodes
+        normalize_string_exact(node.name): node for node in nodes
     }
 
     # Build episode attribution instructions for multi-episode extraction
@@ -280,7 +259,7 @@ async def extract_edges(
             )
             continue
 
-        source_node = name_to_node.get(_normalize_string_exact(source_name))
+        source_node = name_to_node.get(normalize_string_exact(source_name))
         if source_node is None:
             source_node = materialize_dangling_endpoint_node(
                 source_name,
@@ -289,7 +268,7 @@ async def extract_edges(
                 nodes=nodes,
             )
 
-        target_node = name_to_node.get(_normalize_string_exact(target_name))
+        target_node = name_to_node.get(normalize_string_exact(target_name))
         if target_node is None:
             target_node = materialize_dangling_endpoint_node(
                 target_name,
@@ -324,8 +303,8 @@ async def extract_edges(
         invalid_at_datetime = None
 
         # Names already validated / rewritten to canonical node names above
-        source_node = name_to_node.get(_normalize_string_exact(edge_data.source_entity_name))
-        target_node = name_to_node.get(_normalize_string_exact(edge_data.target_entity_name))
+        source_node = name_to_node.get(normalize_string_exact(edge_data.source_entity_name))
+        target_node = name_to_node.get(normalize_string_exact(edge_data.target_entity_name))
 
         if source_node is None or target_node is None:
             logger.warning('Could not find source or target node for extracted edge')
@@ -408,13 +387,13 @@ async def extract_edges(
     return edges, materialized_nodes
 
 
-def _pair_search_filter(edge: EntityEdge) -> SearchFilters:
+def pair_search_filter(edge: EntityEdge) -> SearchFilters:
     """Filter restricting an edge search to the extracted edge's endpoints.
 
     src IN {a, b} AND tgt IN {a, b} covers both orientations in one query.
     The filter can reduce the candidate set before ranking. It also
     admits self-loops on either endpoint when a != b -- callers drop those
-    with _same_pair_edges.
+    with same_pair_edges.
     """
     endpoints = [edge.source_node_uuid, edge.target_node_uuid]
     return SearchFilters(
@@ -423,7 +402,7 @@ def _pair_search_filter(edge: EntityEdge) -> SearchFilters:
     )
 
 
-def _same_pair_edges(extracted_edge: EntityEdge, candidates: list[EntityEdge]) -> list[EntityEdge]:
+def same_pair_edges(extracted_edge: EntityEdge, candidates: list[EntityEdge]) -> list[EntityEdge]:
     """Keep only edges between the extracted edge's endpoints, either
     orientation (drops the self-loops a {a,b}x{a,b} endpoint filter admits)."""
     pair = {
@@ -433,6 +412,78 @@ def _same_pair_edges(extracted_edge: EntityEdge, candidates: list[EntityEdge]) -
     return [edge for edge in candidates if (edge.source_node_uuid, edge.target_node_uuid) in pair]
 
 
+async def gather_edge_candidates(
+    clients: GraphitiClients,
+    edges: list[EntityEdge],
+    *,
+    include_related: bool = True,
+    include_invalidation: bool = True,
+    group_id_filter: bool = False,
+    use_semaphore_gather: bool = True,
+    max_coroutines: int | None = None,
+) -> list[tuple[list[EntityEdge], list[EntityEdge]]]:
+    related_edges_lists: list[list[EntityEdge]] = [[] for _ in edges]
+    if include_related:
+        related_searches = [
+            search(
+                clients,
+                edge.fact,
+                group_ids=[edge.group_id],
+                config=EDGE_HYBRID_SEARCH_RRF,
+                search_filter=pair_search_filter(edge),
+                query_vector=edge.fact_embedding,
+            )
+            for edge in edges
+        ]
+        if use_semaphore_gather:
+            related_search_results = list(
+                await semaphore_gather(*related_searches, max_coroutines=max_coroutines)
+            )
+        else:
+            related_search_results = [await result for result in related_searches]
+        related_edges_lists = [
+            [
+                candidate
+                for candidate in same_pair_edges(edge, result.edges)
+                if not group_id_filter or candidate.group_id == edge.group_id
+            ]
+            for edge, result in zip(edges, related_search_results, strict=True)
+        ]
+    invalidation_edges_lists: list[list[EntityEdge]] = (
+        [] if include_invalidation else [[] for _ in edges]
+    )
+    if include_invalidation:
+        invalidation_searches = [
+            search(
+                clients,
+                edge.fact,
+                group_ids=[edge.group_id],
+                config=EDGE_HYBRID_SEARCH_RRF,
+                search_filter=SearchFilters(),
+                query_vector=edge.fact_embedding,
+            )
+            for edge in edges
+        ]
+        if use_semaphore_gather:
+            invalidation_search_results = list(
+                await semaphore_gather(*invalidation_searches, max_coroutines=max_coroutines)
+            )
+        else:
+            invalidation_search_results = [await result for result in invalidation_searches]
+        for extracted_edge, related_edges, result in zip(
+            edges, related_edges_lists, invalidation_search_results, strict=True
+        ):
+            related_uuids = {edge.uuid for edge in related_edges}
+            invalidation_edges = [edge for edge in result.edges if edge.uuid not in related_uuids]
+            if group_id_filter:
+                invalidation_edges = [
+                    edge for edge in invalidation_edges if edge.group_id == extracted_edge.group_id
+                ]
+            invalidation_edges_lists.append(invalidation_edges)
+
+    return list(zip(related_edges_lists, invalidation_edges_lists, strict=True))
+
+
 async def resolve_extracted_edges(
     clients: GraphitiClients,
     extracted_edges: list[EntityEdge],
@@ -440,7 +491,6 @@ async def resolve_extracted_edges(
     entities: list[EntityNode],
     edge_types: dict[str, type[BaseModel]],
     edge_type_map: dict[tuple[str, str], list[str]],
-    existing_edges_override: list[EntityEdge] | None = None,
     strict_edge_types: bool = False,
     invalidated_by: dict[str, list[str]] | None = None,
     trace: 'ResolutionTrace | None' = None,
@@ -547,69 +597,13 @@ async def resolve_extracted_edges(
 
     await create_entity_edge_embeddings(embedder, extracted_edges)
 
-    # Duplicate candidates have the same endpoints in either direction.
-    # Prefiltering the search by endpoints limits the search work. The post-filter
-    # removes self-loops and protects against indexes that return unrelated edges.
-    # Reuse each computed fact embedding to avoid another embedder request.
-    related_edges_results: list[SearchResults] = await semaphore_gather(
-        *[
-            search(
-                clients,
-                extracted_edge.fact,
-                group_ids=[extracted_edge.group_id],
-                config=EDGE_HYBRID_SEARCH_RRF,
-                search_filter=_pair_search_filter(extracted_edge),
-                query_vector=extracted_edge.fact_embedding,
-            )
-            for extracted_edge in extracted_edges
-        ],
-        max_coroutines=getattr(clients, 'max_coroutines', None),
-    )
-    related_edges_lists: list[list[EntityEdge]] = [
-        [candidate for candidate in _same_pair_edges(extracted_edge, result.edges)]
-        for extracted_edge, result in zip(extracted_edges, related_edges_results, strict=True)
-    ]
-    if existing_edges_override:
-        override_by_pair: dict[tuple[str, str], list[EntityEdge]] = {}
-        for edge in existing_edges_override:
-            pair = (edge.source_node_uuid, edge.target_node_uuid)
-            override_by_pair.setdefault(pair, []).append(edge)
-
-        for extracted_edge, related_edges in zip(extracted_edges, related_edges_lists, strict=True):
-            pair = (extracted_edge.source_node_uuid, extracted_edge.target_node_uuid)
-            existing_uuids = {edge.uuid for edge in related_edges}
-            for edge in override_by_pair.get(pair, []):
-                if edge.group_id == extracted_edge.group_id and edge.uuid not in existing_uuids:
-                    related_edges.append(edge)
-                    existing_uuids.add(edge.uuid)
-
-    edge_invalidation_candidate_results: list[SearchResults] = await semaphore_gather(
-        *[
-            search(
-                clients,
-                extracted_edge.fact,
-                group_ids=[extracted_edge.group_id],
-                config=EDGE_HYBRID_SEARCH_RRF,
-                search_filter=SearchFilters(),
-                query_vector=extracted_edge.fact_embedding,
-            )
-            for extracted_edge in extracted_edges
-        ],
-        max_coroutines=getattr(clients, 'max_coroutines', None),
-    )
-
-    edge_invalidation_candidates: list[list[EntityEdge]] = []
-    for _extracted_edge, related_edges, invalidation_result in zip(
+    edge_candidates = await gather_edge_candidates(
+        clients,
         extracted_edges,
-        related_edges_lists,
-        edge_invalidation_candidate_results,
-        strict=True,
-    ):
-        related_uuids = {edge.uuid for edge in related_edges}
-        deduplicated = [
-            edge for edge in invalidation_result.edges if edge.uuid not in related_uuids
-        ]
-        edge_invalidation_candidates.append(deduplicated)
+        max_coroutines=getattr(clients, 'max_coroutines', None),
+    )
+    related_edges_lists = [related for related, _ in edge_candidates]
+    edge_invalidation_candidates = [invalidation for _, invalidation in edge_candidates]
 
     logger.debug(
         f'Related edges: {[e.uuid for edges_lst in related_edges_lists for e in edges_lst]}'
@@ -674,7 +668,7 @@ async def resolve_extracted_edges(
         if candidates is None:
             continue
         had_end_date = resolved_edge.invalid_at is not None
-        invalidated = _apply_temporal_invalidation(resolved_edge, candidates)
+        invalidated = apply_temporal_invalidation(resolved_edge, candidates)
         invalidated_edges.extend(invalidated)
         if trace is not None:
             trace.mark_ended_as_candidate(invalidated)
@@ -708,7 +702,7 @@ def find_exact_duplicate_edge(
     key = (
         edge.source_node_uuid,
         edge.target_node_uuid,
-        _normalize_string_exact(edge.fact),
+        normalize_string_exact(edge.fact),
     )
     if key in seen:
         return seen[key]
@@ -716,7 +710,7 @@ def find_exact_duplicate_edge(
     reverse_key = (
         edge.target_node_uuid,
         edge.source_node_uuid,
-        _normalize_string_exact(edge.fact),
+        normalize_string_exact(edge.fact),
     )
     reverse_edge = seen.get(reverse_key)
     if reverse_edge is not None and reverse_edge.name == edge.name:
@@ -792,7 +786,7 @@ def enforce_edge_type_signatures(
     return kept_edges, kept_edge_types
 
 
-def _apply_temporal_invalidation(
+def apply_temporal_invalidation(
     resolved_edge: EntityEdge,
     invalidation_candidates: list[EntityEdge],
 ) -> list[EntityEdge]:
@@ -924,7 +918,6 @@ async def resolve_extracted_edge(
 
     This wrapper resolves one edge and applies its temporal contradictions.
     """
-    resolver_kwargs = {'clients': clients} if clients is not None else {}
     resolved_edge, duplicate_edges, candidates = await _dedupe_extracted_edge(
         llm_client,
         extracted_edge,
@@ -932,11 +925,11 @@ async def resolve_extracted_edge(
         existing_edges,
         episode,
         edge_type_candidates,
-        **resolver_kwargs,
+        clients=clients,
     )
     if candidates is None:
         return resolved_edge, [], duplicate_edges
-    invalidated_edges = _apply_temporal_invalidation(resolved_edge, candidates)
+    invalidated_edges = apply_temporal_invalidation(resolved_edge, candidates)
     return resolved_edge, invalidated_edges, duplicate_edges
 
 
@@ -972,12 +965,12 @@ async def decide_edge_against_candidates(
     no edge.
     """
     # Fast path: if the fact text and endpoints already exist verbatim, reuse the matching edge.
-    normalized_fact = _normalize_string_exact(extracted_edge.fact)
+    normalized_fact = normalize_string_exact(extracted_edge.fact)
     for edge in related_edges:
         if (
             edge.source_node_uuid == extracted_edge.source_node_uuid
             and edge.target_node_uuid == extracted_edge.target_node_uuid
-            and _normalize_string_exact(edge.fact) == normalized_fact
+            and normalize_string_exact(edge.fact) == normalized_fact
         ):
             return EdgeDecision(exact_match=edge)
 
@@ -1063,6 +1056,39 @@ async def decide_edge_against_candidates(
     )
 
 
+async def _extract_edge_attributes(
+    llm_client: LLMClient,
+    edge: EntityEdge,
+    edge_model: type[BaseModel],
+    episode: EpisodicNode,
+    clients: GraphitiClients | None,
+) -> None:
+    edge_attributes_context = {
+        'fact': edge.fact,
+        'reference_time': episode.valid_at if episode is not None else None,
+        'existing_attributes': edge.attributes,
+    }
+    edge_attributes_response = await generate_prompt_response(
+        llm_client,
+        'extract_edges.extract_attributes',
+        edge_attributes_context,
+        clients=clients,
+        response_model=edge_model,  # type: ignore
+        model_size=ModelSize.small,
+        attribute_extraction=True,
+    )
+    merged, _ = apply_capped_attributes(
+        edge_attributes_response,
+        edge_model,
+        edge.attributes,
+        merge_mode='replace',
+        prompt_name='extract_edges.extract_attributes',
+        entity_uuid=edge.uuid,
+        group_id=edge.group_id,
+    )
+    edge.attributes = merged
+
+
 async def _dedupe_extracted_edge(
     llm_client: LLMClient,
     extracted_edge: EntityEdge,
@@ -1114,30 +1140,7 @@ async def _dedupe_extracted_edge(
         # Still extract custom attributes and timestamps even when no dedup needed
         edge_model = edge_type_candidates.get(extracted_edge.name) if edge_type_candidates else None
         if edge_model is not None and len(edge_model.model_fields) != 0:
-            edge_attributes_context = {
-                'fact': extracted_edge.fact,
-                'reference_time': episode.valid_at if episode is not None else None,
-                'existing_attributes': extracted_edge.attributes,
-            }
-            edge_attributes_response = await generate_prompt_response(
-                llm_client,
-                'extract_edges.extract_attributes',
-                edge_attributes_context,
-                clients=clients,
-                response_model=edge_model,  # type: ignore
-                model_size=ModelSize.small,
-                attribute_extraction=True,
-            )
-            merged, _ = apply_capped_attributes(
-                edge_attributes_response,
-                edge_model,
-                extracted_edge.attributes,
-                merge_mode='replace',
-                prompt_name='extract_edges.extract_attributes',
-                entity_uuid=extracted_edge.uuid,
-                group_id=extracted_edge.group_id,
-            )
-            extracted_edge.attributes = merged
+            await _extract_edge_attributes(llm_client, extracted_edge, edge_model, episode, clients)
 
         await _extract_edge_timestamps(llm_client, extracted_edge, episode, **resolver_kwargs)
 
@@ -1167,31 +1170,7 @@ async def _dedupe_extracted_edge(
     # AND the edge model exists for this node pair signature
     edge_model = edge_type_candidates.get(resolved_edge.name) if edge_type_candidates else None
     if edge_model is not None and len(edge_model.model_fields) != 0:
-        edge_attributes_context = {
-            'fact': resolved_edge.fact,
-            'reference_time': episode.valid_at if episode is not None else None,
-            'existing_attributes': resolved_edge.attributes,
-        }
-
-        edge_attributes_response = await generate_prompt_response(
-            llm_client,
-            'extract_edges.extract_attributes',
-            edge_attributes_context,
-            clients=clients,
-            response_model=edge_model,  # type: ignore
-            model_size=ModelSize.small,
-            attribute_extraction=True,
-        )
-        merged, _ = apply_capped_attributes(
-            edge_attributes_response,
-            edge_model,
-            resolved_edge.attributes,
-            merge_mode='replace',
-            prompt_name='extract_edges.extract_attributes',
-            entity_uuid=resolved_edge.uuid,
-            group_id=resolved_edge.group_id,
-        )
-        resolved_edge.attributes = merged
+        await _extract_edge_attributes(llm_client, resolved_edge, edge_model, episode, clients)
     elif edge_type_candidates is not None:
         # Schema map was supplied but this relation has no model. Clear
         # attributes that belong to a prior schema. Do not wipe when the

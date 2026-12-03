@@ -15,7 +15,6 @@ limitations under the License.
 """
 
 import asyncio
-import datetime
 import logging
 from contextlib import suppress
 from typing import TYPE_CHECKING, Any
@@ -35,10 +34,7 @@ else:
         ) from None
 
 from graphiti_core.driver.driver import GraphDriver, GraphDriverSession, GraphProvider
-from graphiti_core.driver.falkordb.fulltext import (
-    build_falkor_fulltext_query,
-    sanitize_falkor_fulltext_query,
-)
+from graphiti_core.driver.falkordb.fulltext import build_falkor_fulltext_query
 from graphiti_core.driver.falkordb.operations.community_edge_ops import (
     FalkorCommunityEdgeOperations,
 )
@@ -70,7 +66,7 @@ from graphiti_core.driver.operations.next_episode_edge_ops import NextEpisodeEdg
 from graphiti_core.driver.operations.saga_node_ops import SagaNodeOperations
 from graphiti_core.driver.operations.search_ops import SearchOperations
 from graphiti_core.graph_queries import get_fulltext_indices, get_range_indices
-from graphiti_core.utils.datetime_utils import convert_datetimes_to_strings, ensure_utc
+from graphiti_core.utils.datetime_utils import convert_datetimes_to_strings
 
 logger = logging.getLogger(__name__)
 
@@ -136,7 +132,6 @@ class FalkorDriver(GraphDriver):
     provider = GraphProvider.FALKORDB
     default_group_id: str = '_'
     fulltext_syntax: str = '@'  # FalkorDB uses a redisearch-like syntax for fulltext queries
-    aoss_client: None = None
 
     def __init__(
         self,
@@ -358,27 +353,9 @@ class FalkorDriver(GraphDriver):
         """Check FalkorDB connectivity by running a simple query."""
         try:
             await self.execute_query('MATCH (n) RETURN 1 LIMIT 1')
-            return None
         except Exception as e:
-            print(f'FalkorDB health check failed: {e}')
+            logger.error('FalkorDB health check failed: %s', e)
             raise
-
-    @staticmethod
-    def convert_datetimes_to_strings(obj):
-        if isinstance(obj, dict):
-            return {k: FalkorDriver.convert_datetimes_to_strings(v) for k, v in obj.items()}
-        elif isinstance(obj, list):
-            return [FalkorDriver.convert_datetimes_to_strings(item) for item in obj]
-        elif isinstance(obj, tuple):
-            return tuple(FalkorDriver.convert_datetimes_to_strings(item) for item in obj)
-        elif isinstance(obj, datetime.datetime):
-            return ensure_utc(obj).isoformat()  # type: ignore[union-attr]
-        else:
-            return obj
-
-    def sanitize(self, query: str) -> str:
-        """Replace FalkorDB special characters with whitespace."""
-        return sanitize_falkor_fulltext_query(query)
 
     def build_fulltext_query(
         self, query: str, group_ids: list[str] | None = None, max_query_length: int = 128

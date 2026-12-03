@@ -173,6 +173,15 @@ async def test_get_episodes_queries_each_group_with_its_own_driver(monkeypatch):
     assert [e['uuid'] for e in response['episodes']] == ['new', 'mid']
 
 
+async def test_get_episodes_requires_a_group_when_no_default_exists(monkeypatch):
+    client = make_client(FakeDriver())
+    install_service(monkeypatch, client, default_group_id='')
+
+    response = await server.get_episodes()
+
+    assert response == {'error': 'At least one group ID is required'}
+
+
 async def test_clear_graph_clears_each_group_with_its_own_driver(monkeypatch):
     client = make_client(FakeDriver())
     install_service(monkeypatch, client, default_group_id='')

@@ -18,6 +18,7 @@ import logging
 from collections import defaultdict
 from collections.abc import Generator
 from contextlib import contextmanager
+from enum import Enum
 from time import time
 from typing import Any
 
@@ -64,8 +65,8 @@ from graphiti_core.tracer import NoOpTracer, Tracer
 logger = logging.getLogger(__name__)
 
 
-def _enum_value(value: Any) -> Any:
-    return value.value if hasattr(value, 'value') else value
+def _enum_value(value: Enum) -> Any:
+    return value.value
 
 
 def _resolve_tracer(search_tracer: Tracer | None) -> Tracer:

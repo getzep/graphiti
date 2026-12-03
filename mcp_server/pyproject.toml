@@ -14,9 +14,6 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-azure = [
-    "azure-identity>=1.25.3",
-]
 providers = [
     "google-genai>=2.8.0",
     "anthropic>=0.107.1",

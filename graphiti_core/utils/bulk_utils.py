@@ -47,10 +47,10 @@ from graphiti_core.models.nodes.node_db_queries import (
 from graphiti_core.nodes import EntityNode, EpisodeType, EpisodicNode
 from graphiti_core.utils.maintenance.dedup_helpers import (
     DedupResolutionState,
-    _build_candidate_indexes,
-    _normalize_string_exact,
-    _promote_resolved_node,
     _resolve_with_similarity,
+    build_candidate_indexes,
+    normalize_string_exact,
+    promote_resolved_node,
 )
 from graphiti_core.utils.maintenance.edge_operations import extract_edges, resolve_extracted_edge
 from graphiti_core.utils.maintenance.graph_data_operations import (
@@ -58,9 +58,9 @@ from graphiti_core.utils.maintenance.graph_data_operations import (
     retrieve_episodes,
 )
 from graphiti_core.utils.maintenance.node_operations import (
-    _identity_key_for_node,
-    _identity_type_for_node,
     extract_nodes,
+    identity_key_for_node,
+    identity_type_for_node,
     resolve_extracted_nodes,
 )
 
@@ -68,8 +68,6 @@ if typing.TYPE_CHECKING:
     from graphiti_core.ingestion.change_set import ResolutionTrace
 
 logger = logging.getLogger(__name__)
-
-CHUNK_SIZE = 10
 
 
 def _build_directed_uuid_map(pairs: list[tuple[str, str]]) -> dict[str, str]:
@@ -201,9 +199,7 @@ async def execute_write_with_timeout(
         await session.close()
 
 
-async def _entity_node_record(
-    node: EntityNode, embedder: EmbedderClient, driver: GraphDriver
-) -> dict[str, Any]:
+async def _entity_node_record(node: EntityNode, embedder: EmbedderClient) -> dict[str, Any]:
     """Return the query parameters of one entity node for a bulk save or a bulk update."""
     if node.name_embedding is None:
         await node.generate_name_embedding(embedder)
@@ -225,9 +221,7 @@ async def _entity_node_record(
     return entity_data
 
 
-async def _entity_edge_record(
-    edge: EntityEdge, embedder: EmbedderClient, driver: GraphDriver
-) -> dict[str, Any]:
+async def _entity_edge_record(edge: EntityEdge, embedder: EmbedderClient) -> dict[str, Any]:
     """Return the query parameters of one entity edge for a bulk save or a bulk update."""
     if edge.fact_embedding is None:
         await edge.generate_embedding(embedder)
@@ -295,7 +289,7 @@ async def update_entity_edges_tx(
     """Update entity edges that exist. An edge that does not exist is not created."""
     if not entity_edges:
         return
-    edges = [await _entity_edge_record(edge, embedder, driver) for edge in entity_edges]
+    edges = [await _entity_edge_record(edge, embedder) for edge in entity_edges]
     if driver.graph_operations_interface:
         await driver.graph_operations_interface.edge_update_bulk(None, driver, tx, edges)
         return
@@ -312,7 +306,7 @@ async def update_entity_nodes_tx(
     """Update entity nodes that exist. A node that does not exist is not created."""
     if not entity_nodes:
         return
-    nodes = [await _entity_node_record(node, embedder, driver) for node in entity_nodes]
+    nodes = [await _entity_node_record(node, embedder) for node in entity_nodes]
     if driver.graph_operations_interface:
         await driver.graph_operations_interface.node_update_bulk(None, driver, tx, nodes)
         return
@@ -334,14 +328,14 @@ async def add_nodes_and_edges_bulk_tx(
         episode['source'] = str(episode['source'].value)
         episode.pop('labels', None)
 
-    nodes = [await _entity_node_record(node, embedder, driver) for node in entity_nodes]
-    edges = [await _entity_edge_record(edge, embedder, driver) for edge in entity_edges]
+    nodes = [await _entity_node_record(node, embedder) for node in entity_nodes]
+    edges = [await _entity_edge_record(edge, embedder) for edge in entity_edges]
 
     if driver.graph_operations_interface:
         await driver.graph_operations_interface.episodic_node_save_bulk(None, driver, tx, episodes)
         await driver.graph_operations_interface.node_save_bulk(None, driver, tx, nodes)
         await driver.graph_operations_interface.episodic_edge_save_bulk(
-            None, driver, tx, [edge.model_dump() for edge in episodic_edges]
+            None, driver, tx, episodic_edges
         )
         await driver.graph_operations_interface.edge_save_bulk(None, driver, tx, edges)
 
@@ -430,7 +424,7 @@ async def _extract_nodes_and_edges_bulk_combined(
             )
             for episode, previous_episodes in episode_tuples
         ],
-        max_coroutines=getattr(clients, 'max_coroutines', None),
+        max_coroutines=clients.max_coroutines,
     )
 
     nodes_bulk = [nodes for nodes, _, _ in results]
@@ -460,7 +454,7 @@ async def _extract_nodes_and_edges_bulk_separate(
             )
             for episode, previous_episodes in episode_tuples
         ],
-        max_coroutines=getattr(clients, 'max_coroutines', None),
+        max_coroutines=clients.max_coroutines,
     )
     extracted_nodes_bulk = [nodes for nodes, _ in extracted_results]
 
@@ -479,7 +473,7 @@ async def _extract_nodes_and_edges_bulk_separate(
             )
             for i, (episode, previous_episodes) in enumerate(episode_tuples)
         ],
-        max_coroutines=getattr(clients, 'max_coroutines', None),
+        max_coroutines=clients.max_coroutines,
     )
 
     extracted_edges_bulk: list[list[EntityEdge]] = []
@@ -545,7 +539,7 @@ async def dedupe_nodes_bulk(
             )
             for i, nodes in enumerate(extracted_nodes)
         ],
-        max_coroutines=getattr(clients, 'max_coroutines', None),
+        max_coroutines=clients.max_coroutines,
     )
 
     episode_resolutions: list[tuple[str, list[EntityNode]]] = []
@@ -573,7 +567,7 @@ async def dedupe_nodes_bulk(
         for identity_type in node.labels:
             if identity_type not in identity_properties:
                 continue
-            identity_key = _identity_key_for_node(
+            identity_key = identity_key_for_node(
                 node,
                 identity_properties,
                 entity_types,
@@ -588,7 +582,7 @@ async def dedupe_nodes_bulk(
         for node in resolved_nodes:
             # NOTE: this loop is O(n^2) in the number of nodes inside the batch because we rebuild
             # the MinHash index for the accumulated canonical pool each time. The LRU-backed
-            # shingle cache keeps the constant factors low for typical batch sizes (≤ CHUNK_SIZE),
+            # shingle cache keeps the constant factors low for batches of up to 10 nodes,
             # but if batches grow significantly we should switch to an incremental index or chunked
             # processing.
             if not canonical_nodes:
@@ -600,8 +594,8 @@ async def dedupe_nodes_bulk(
             if identity_properties:
                 # Attribute and summary hydration uses all episodes that mention an identity-typed
                 # node; name and similarity matches use the first episode (#2156).
-                identity_type = _identity_type_for_node(node, identity_properties, entity_types)
-                identity_key = _identity_key_for_node(
+                identity_type = identity_type_for_node(node, identity_properties, entity_types)
+                identity_key = identity_key_for_node(
                     node,
                     identity_properties,
                     entity_types,
@@ -612,7 +606,7 @@ async def dedupe_nodes_bulk(
                     if identity_match is not None:
                         for key, value in node.attributes.items():
                             identity_match.attributes.setdefault(key, value)
-                        _promote_resolved_node(
+                        promote_resolved_node(
                             node, identity_match, entity_types, merge_attributes=False
                         )
                         index_identity_keys(identity_match)
@@ -620,23 +614,23 @@ async def dedupe_nodes_bulk(
                             duplicate_pairs.append((node.uuid, identity_match.uuid))
                         continue
 
-            normalized = _normalize_string_exact(node.name)
+            normalized = normalize_string_exact(node.name)
             exact_match = next(
                 (
                     candidate
                     for candidate in existing_candidates
-                    if _normalize_string_exact(candidate.name) == normalized
+                    if normalize_string_exact(candidate.name) == normalized
                 ),
                 None,
             )
             if exact_match is not None:
-                _promote_resolved_node(node, exact_match, entity_types, merge_attributes=False)
+                promote_resolved_node(node, exact_match, entity_types, merge_attributes=False)
                 index_identity_keys(exact_match)
                 if exact_match.uuid != node.uuid:
                     duplicate_pairs.append((node.uuid, exact_match.uuid))
                 continue
 
-            indexes = _build_candidate_indexes(existing_candidates)
+            indexes = build_candidate_indexes(existing_candidates)
             state = DedupResolutionState(
                 resolved_nodes=[None],
                 uuid_map={},
@@ -691,9 +685,7 @@ async def dedupe_edges_bulk(
     clients: GraphitiClients,
     extracted_edges: list[list[EntityEdge]],
     episode_tuples: list[tuple[EpisodicNode, list[EpisodicNode]]],
-    _entities: list[EntityNode],
     edge_types: dict[str, type[BaseModel]],
-    _edge_type_map: dict[tuple[str, str], list[str]],
 ) -> dict[str, list[EntityEdge]]:
     embedder = clients.embedder
     min_score = 0.6
@@ -701,28 +693,24 @@ async def dedupe_edges_bulk(
     # generate embeddings
     await semaphore_gather(
         *[create_entity_edge_embeddings(embedder, edges) for edges in extracted_edges],
-        max_coroutines=getattr(clients, 'max_coroutines', None),
+        max_coroutines=clients.max_coroutines,
     )
 
     # Find similar results
     dedupe_tuples: list[tuple[EpisodicNode, EntityEdge, list[EntityEdge]]] = []
-    for i, edges_i in enumerate(extracted_edges):
-        existing_edges: list[EntityEdge] = []
-        for edges_j in extracted_edges:
-            existing_edges += edges_j
+    existing_edges = [edge for batch_edges in extracted_edges for edge in batch_edges]
+    existing_edges_by_pair: dict[tuple[str, str], list[EntityEdge]] = {}
+    for existing_edge in existing_edges:
+        pair = (existing_edge.source_node_uuid, existing_edge.target_node_uuid)
+        existing_edges_by_pair.setdefault(pair, []).append(existing_edge)
 
+    for i, edges_i in enumerate(extracted_edges):
         for edge in edges_i:
             candidates: list[EntityEdge] = []
-            for existing_edge in existing_edges:
+            pair = (edge.source_node_uuid, edge.target_node_uuid)
+            for existing_edge in existing_edges_by_pair.get(pair, []):
                 # Skip self-comparison
                 if edge.uuid == existing_edge.uuid:
-                    continue
-                # Approximate BM25 by checking for word overlaps (this is faster than creating many in-memory indices)
-                # This approach will cast a wider net than BM25, which is ideal for this use case
-                if (
-                    edge.source_node_uuid != existing_edge.source_node_uuid
-                    or edge.target_node_uuid != existing_edge.target_node_uuid
-                ):
                     continue
 
                 edge_words = set(edge.fact.lower().split())
@@ -757,7 +745,7 @@ async def dedupe_edges_bulk(
             )
             for episode, edge, candidates in dedupe_tuples
         ],
-        max_coroutines=getattr(clients, 'max_coroutines', None),
+        max_coroutines=clients.max_coroutines,
     )
 
     # For now we won't track edge invalidation

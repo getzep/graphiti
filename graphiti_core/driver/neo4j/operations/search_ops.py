@@ -88,9 +88,7 @@ class Neo4jSearchOperations(SearchOperations):
         if fuzzy_query == '':
             return []
 
-        filter_queries, filter_params = node_search_filter_query_constructor(
-            search_filter, GraphProvider.NEO4J
-        )
+        filter_queries, filter_params = node_search_filter_query_constructor(search_filter)
 
         if group_ids is not None:
             filter_queries.append('n.group_id IN $group_ids')
@@ -101,9 +99,7 @@ class Neo4jSearchOperations(SearchOperations):
             filter_query = ' WHERE ' + (' AND '.join(filter_queries))
 
         cypher = (
-            get_nodes_query(
-                'node_name_and_summary', '$query', limit=limit, provider=GraphProvider.NEO4J
-            )
+            get_nodes_query('node_name_and_summary', '$query', provider=GraphProvider.NEO4J)
             + 'YIELD node AS n, score'
             + filter_query
             + """
@@ -134,9 +130,7 @@ class Neo4jSearchOperations(SearchOperations):
         limit: int = 10,
         min_score: float = 0.6,
     ) -> list[EntityNode]:
-        filter_queries, filter_params = node_search_filter_query_constructor(
-            search_filter, GraphProvider.NEO4J
-        )
+        filter_queries, filter_params = node_search_filter_query_constructor(search_filter)
 
         if group_ids is not None:
             filter_queries.append('n.group_id IN $group_ids')
@@ -188,9 +182,7 @@ class Neo4jSearchOperations(SearchOperations):
         if not origin_uuids or max_depth < 1:
             return []
 
-        filter_queries, filter_params = node_search_filter_query_constructor(
-            search_filter, GraphProvider.NEO4J
-        )
+        filter_queries, filter_params = node_search_filter_query_constructor(search_filter)
 
         if group_ids is not None:
             filter_queries.append('n.group_id IN $group_ids')
@@ -241,9 +233,7 @@ class Neo4jSearchOperations(SearchOperations):
         if fuzzy_query == '':
             return []
 
-        filter_queries, filter_params = edge_search_filter_query_constructor(
-            search_filter, GraphProvider.NEO4J
-        )
+        filter_queries, filter_params = edge_search_filter_query_constructor(search_filter)
 
         if group_ids is not None:
             filter_queries.append('e.group_id IN $group_ids')
@@ -254,7 +244,7 @@ class Neo4jSearchOperations(SearchOperations):
             filter_query = ' WHERE ' + (' AND '.join(filter_queries))
 
         cypher = (
-            get_relationships_query('edge_name_and_fact', limit=limit, provider=GraphProvider.NEO4J)
+            get_relationships_query('edge_name_and_fact', provider=GraphProvider.NEO4J)
             + """
             YIELD relationship AS rel, score
             MATCH (n:Entity)-[e:RELATES_TO {uuid: rel.uuid}]->(m:Entity)
@@ -292,9 +282,7 @@ class Neo4jSearchOperations(SearchOperations):
         limit: int = 10,
         min_score: float = 0.6,
     ) -> list[EntityEdge]:
-        filter_queries, filter_params = edge_search_filter_query_constructor(
-            search_filter, GraphProvider.NEO4J
-        )
+        filter_queries, filter_params = edge_search_filter_query_constructor(search_filter)
 
         if group_ids is not None:
             filter_queries.append('e.group_id IN $group_ids')
@@ -354,9 +342,7 @@ class Neo4jSearchOperations(SearchOperations):
         if not origin_uuids:
             return []
 
-        filter_queries, filter_params = edge_search_filter_query_constructor(
-            search_filter, GraphProvider.NEO4J
-        )
+        filter_queries, filter_params = edge_search_filter_query_constructor(search_filter)
 
         if group_ids is not None:
             filter_queries.append('e.group_id IN $group_ids')
@@ -415,7 +401,7 @@ class Neo4jSearchOperations(SearchOperations):
             filter_params['group_ids'] = group_ids
 
         cypher = (
-            get_nodes_query('episode_content', '$query', limit=limit, provider=GraphProvider.NEO4J)
+            get_nodes_query('episode_content', '$query', provider=GraphProvider.NEO4J)
             + """
             YIELD node AS episode, score
             MATCH (e:Episodic)
@@ -458,7 +444,7 @@ class Neo4jSearchOperations(SearchOperations):
             filter_params['group_ids'] = group_ids
 
         cypher = (
-            get_nodes_query('community_name', '$query', limit=limit, provider=GraphProvider.NEO4J)
+            get_nodes_query('community_name', '$query', provider=GraphProvider.NEO4J)
             + """
             YIELD node AS c, score
             WITH c, score
@@ -632,23 +618,11 @@ class Neo4jSearchOperations(SearchOperations):
     # --- Filter builders ---
 
     def build_node_search_filters(self, search_filters: SearchFilters) -> Any:
-        filter_queries, filter_params = node_search_filter_query_constructor(
-            search_filters, GraphProvider.NEO4J
-        )
+        filter_queries, filter_params = node_search_filter_query_constructor(search_filters)
         return {'filter_queries': filter_queries, 'filter_params': filter_params}
 
     def build_edge_search_filters(self, search_filters: SearchFilters) -> Any:
-        filter_queries, filter_params = edge_search_filter_query_constructor(
-            search_filters, GraphProvider.NEO4J
-        )
+        filter_queries, filter_params = edge_search_filter_query_constructor(search_filters)
         return {'filter_queries': filter_queries, 'filter_params': filter_params}
 
     # --- Fulltext query builder ---
-
-    def build_fulltext_query(
-        self,
-        query: str,
-        group_ids: list[str] | None = None,
-        max_query_length: int = 8000,
-    ) -> str:
-        return _build_neo4j_fulltext_query(query, group_ids, max_query_length)

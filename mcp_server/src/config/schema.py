@@ -89,7 +89,6 @@ class OpenAIProviderConfig(BaseModel):
 
     api_key: str | None = None
     api_url: str = 'https://api.openai.com/v1'
-    organization_id: str | None = None
 
 
 class AzureOpenAIProviderConfig(BaseModel):
@@ -97,25 +96,18 @@ class AzureOpenAIProviderConfig(BaseModel):
 
     api_key: str | None = None
     api_url: str | None = None
-    api_version: str = '2024-10-21'
-    deployment_name: str | None = None
-    use_azure_ad: bool = False
 
 
 class AnthropicProviderConfig(BaseModel):
     """Anthropic provider configuration."""
 
     api_key: str | None = None
-    api_url: str = 'https://api.anthropic.com'
-    max_retries: int = 3
 
 
 class GeminiProviderConfig(BaseModel):
     """Gemini provider configuration."""
 
     api_key: str | None = None
-    project_id: str | None = None
-    location: str = 'us-central1'
 
 
 class GroqProviderConfig(BaseModel):
@@ -129,8 +121,7 @@ class VoyageProviderConfig(BaseModel):
     """Voyage AI provider configuration."""
 
     api_key: str | None = None
-    api_url: str = 'https://api.voyageai.com/v1'
-    model: str = 'voyage-3'
+    model: str = 'voyage-4'
 
 
 class LLMProvidersConfig(BaseModel):
@@ -258,16 +249,9 @@ class GraphitiAppConfig(BaseModel):
     """Graphiti-specific configuration."""
 
     group_id: str = Field(default='main', description='Group ID')
-    episode_id_prefix: str | None = Field(default='', description='Episode ID prefix')
-    user_id: str = Field(default='mcp_user', description='User ID')
     entity_types: list[EntityTypeConfig] = Field(default_factory=list)
     edge_types: list[EdgeTypeConfig] = Field(default_factory=list)
     edge_type_map: list[EdgeTypeMapEntry] = Field(default_factory=list)
-
-    def model_post_init(self, __context) -> None:
-        """Convert None to empty string for episode_id_prefix."""
-        if self.episode_id_prefix is None:
-            self.episode_id_prefix = ''
 
 
 class GraphitiConfig(BaseSettings):
@@ -335,5 +319,3 @@ class GraphitiConfig(BaseSettings):
         # Override Graphiti settings
         if hasattr(args, 'group_id') and args.group_id:
             self.graphiti.group_id = args.group_id
-        if hasattr(args, 'user_id') and args.user_id:
-            self.graphiti.user_id = args.user_id

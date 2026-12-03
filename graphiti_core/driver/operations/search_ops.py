@@ -153,13 +153,3 @@ class SearchOperations(ABC):
 
     @abstractmethod
     def build_edge_search_filters(self, search_filters: SearchFilters) -> Any: ...
-
-    # Fulltext query builder
-
-    @abstractmethod
-    def build_fulltext_query(
-        self,
-        query: str,
-        group_ids: list[str] | None = None,
-        max_query_length: int = 8000,
-    ) -> str: ...

@@ -633,7 +633,7 @@ writes it.
 2. If the list is empty, the unit waits and calls again.
 3. The unit reads the current nodes with `EntityNode.get_by_uuids`.
 4. The unit applies each `PatchNode` of those nodes with
-   `_promote_resolved_node`.
+   `promote_resolved_node`.
 5. The unit calls `extract_attributes_from_nodes` for those nodes in one call,
    with the episode, the previous episodes, and the edges that the unit
    created. A bulk unit uses the first episode of each node and passes no
