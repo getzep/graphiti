@@ -598,91 +598,11 @@ class NextEpisodeEdgeOperations(ABC):
 
 ### SearchOperations
 
-```python
-class SearchOperations(ABC):
-    # Node search
-    @abstractmethod
-    async def node_fulltext_search(self, executor: QueryExecutor, query: str,
-                                    search_filter: Any, group_ids: list[str] | None = None,
-                                    limit: int = 10) -> list[EntityNode]: ...
-
-    @abstractmethod
-    async def node_similarity_search(self, executor: QueryExecutor, search_vector: list[float],
-                                      search_filter: Any, group_ids: list[str] | None = None,
-                                      limit: int = 10,
-                                      min_score: float = 0.6) -> list[EntityNode]: ...
-
-    @abstractmethod
-    async def node_bfs_search(self, executor: QueryExecutor,
-                               origin_uuids: list[str], search_filter: Any,
-                               max_depth: int, group_ids: list[str] | None = None,
-                               limit: int = 10) -> list[EntityNode]: ...
-
-    # Edge search
-    @abstractmethod
-    async def edge_fulltext_search(self, executor: QueryExecutor, query: str,
-                                    search_filter: Any, group_ids: list[str] | None = None,
-                                    limit: int = 10) -> list[EntityEdge]: ...
-
-    @abstractmethod
-    async def edge_similarity_search(self, executor: QueryExecutor, search_vector: list[float],
-                                      source_node_uuid: str | None,
-                                      target_node_uuid: str | None,
-                                      search_filter: Any,
-                                      group_ids: list[str] | None = None,
-                                      limit: int = 10,
-                                      min_score: float = 0.6) -> list[EntityEdge]: ...
-
-    @abstractmethod
-    async def edge_bfs_search(self, executor: QueryExecutor,
-                               origin_uuids: list[str], max_depth: int,
-                               search_filter: Any, group_ids: list[str] | None = None,
-                               limit: int = 10) -> list[EntityEdge]: ...
-
-    # Episode search
-    @abstractmethod
-    async def episode_fulltext_search(self, executor: QueryExecutor, query: str,
-                                       search_filter: Any,
-                                       group_ids: list[str] | None = None,
-                                       limit: int = 10) -> list[EpisodicNode]: ...
-
-    # Community search
-    @abstractmethod
-    async def community_fulltext_search(self, executor: QueryExecutor, query: str,
-                                         group_ids: list[str] | None = None,
-                                         limit: int = 10) -> list[CommunityNode]: ...
-
-    @abstractmethod
-    async def community_similarity_search(self, executor: QueryExecutor,
-                                           search_vector: list[float],
-                                           group_ids: list[str] | None = None,
-                                           limit: int = 10,
-                                           min_score: float = 0.6) -> list[CommunityNode]: ...
-
-    # Rerankers
-    @abstractmethod
-    async def node_distance_reranker(self, executor: QueryExecutor,
-                                      node_uuids: list[str],
-                                      center_node_uuid: str,
-                                      min_score: float = 0) -> list[EntityNode]: ...
-
-    @abstractmethod
-    async def episode_mentions_reranker(self, executor: QueryExecutor,
-                                         node_uuids: list[str],
-                                         min_score: float = 0) -> list[EntityNode]: ...
-
-    # Filter builders (sync)
-    @abstractmethod
-    def build_node_search_filters(self, search_filters: Any) -> Any: ...
-
-    @abstractmethod
-    def build_edge_search_filters(self, search_filters: Any) -> Any: ...
-
-    # Fulltext query builder
-    @abstractmethod
-    def build_fulltext_query(self, query: str, group_ids: list[str] | None = None,
-                              max_query_length: int = 8000) -> str: ...
-```
+`SearchOperations` is concrete. Its nine search methods take a `GraphDriver` and contain the
+provider-specific query paths that were previously in the search utilities. The public search
+utilities delegate to `driver.search_ops`. The base driver returns a module-level default
+`SearchOperations` instance, and Relate overrides the nine methods. Rerankers and filter builders
+remain in the shared search utilities.
 
 ### GraphMaintenanceOperations
 
@@ -959,16 +879,16 @@ graphiti_core/
 ### Phase 2: Breaking Cleanup (later)
 
 1. Remove DB methods from `EntityNode`, `EntityEdge`, etc.
-2. Remove old `SearchInterface` and `GraphOperationsInterface`
+2. Remove old `GraphOperationsInterface`
 3. Update all internal callers to use namespace API
 4. Remove provider-branching from utility files
-5. Remove `search_interface` and `graph_operations_interface` from driver
+5. Remove `graph_operations_interface` from driver
 
 ## Resolved Questions
 
-- **Import cycles:** Resolved via `QueryExecutor` ABC. Ops ABCs depend on `QueryExecutor`, not `GraphDriver`. No cycles, no `__future__` workarounds.
+- **Import cycles:** Search operations use a type-only `GraphDriver` import. The driver loads the module-level default operations instance when the property is first used.
 - **Embedding loading methods:** Confirmed — live on the respective ops classes (per-object-type DB reads).
-- **`build_fulltext_query`:** Confirmed — lives on `SearchOperations`.
+- **`build_fulltext_query`:** The base method is on `GraphDriver`. `FalkorDriver` provides the RediSearch implementation.
 
 ## Open Questions
 

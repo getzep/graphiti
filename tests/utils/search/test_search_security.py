@@ -5,7 +5,6 @@ from pydantic import ValidationError
 
 from graphiti_core.driver.driver import GraphProvider
 from graphiti_core.driver.falkordb.fulltext import build_falkor_fulltext_query
-from graphiti_core.driver.neo4j.operations.search_ops import _build_neo4j_fulltext_query
 from graphiti_core.errors import GroupIdValidationError, NodeLabelValidationError
 from graphiti_core.helpers import get_default_group_id, validate_group_id
 from graphiti_core.search.search import search
@@ -50,16 +49,11 @@ def test_edge_search_filter_constructor_rejects_unsafe_labels_bypassing_pydantic
         edge_search_filter_query_constructor(filters)
 
 
-def test_fulltext_query_rejects_invalid_group_ids():
+def test_fulltext_query_with_neo4j_driver_rejects_invalid_group_ids():
     driver = SimpleNamespace(provider=GraphProvider.NEO4J, fulltext_syntax='')
 
     with pytest.raises(GroupIdValidationError, match='must contain only alphanumeric'):
         fulltext_query('test', ['bad"group'], driver)
-
-
-def test_build_neo4j_fulltext_query_rejects_invalid_group_ids():
-    with pytest.raises(GroupIdValidationError, match='must contain only alphanumeric'):
-        _build_neo4j_fulltext_query('test', ['bad"group'])
 
 
 def test_falkordb_fulltext_query_rejects_invalid_group_ids():
@@ -122,21 +116,17 @@ def test_falkordb_fulltext_query_escapes_default_group_id():
     assert '@group_id:"_"' not in built
 
 
-def test_build_neo4j_fulltext_query_groups_or_clause_for_multiple_group_ids():
-    result = _build_neo4j_fulltext_query('alice', ['group_a', 'group_b'])
-
-    assert result == '(group_id:"group_a" OR group_id:"group_b") AND (alice)'
-
-
-def test_build_neo4j_fulltext_query_single_and_no_group_ids():
-    assert _build_neo4j_fulltext_query('alice', ['group_a']) == '(group_id:"group_a") AND (alice)'
-    assert _build_neo4j_fulltext_query('alice', None) == '(alice)'
-    assert _build_neo4j_fulltext_query('alice', []) == '(alice)'
-
-
-def test_fulltext_query_groups_or_clause_for_multiple_group_ids():
+def test_fulltext_query_with_neo4j_driver_groups_or_clause_for_multiple_group_ids():
     driver = SimpleNamespace(provider=GraphProvider.NEO4J, fulltext_syntax='')
 
     result = fulltext_query('alice', ['group_a', 'group_b'], driver)
 
     assert result == '(group_id:"group_a" OR group_id:"group_b") AND (alice)'
+
+
+def test_fulltext_query_with_neo4j_driver_single_and_no_group_ids():
+    driver = SimpleNamespace(provider=GraphProvider.NEO4J, fulltext_syntax='')
+
+    assert fulltext_query('alice', ['group_a'], driver) == '(group_id:"group_a") AND (alice)'
+    assert fulltext_query('alice', None, driver) == '(alice)'
+    assert fulltext_query('alice', [], driver) == '(alice)'

@@ -53,7 +53,6 @@ from graphiti_core.driver.falkordb.operations.next_episode_edge_ops import (
     FalkorNextEpisodeEdgeOperations,
 )
 from graphiti_core.driver.falkordb.operations.saga_node_ops import FalkorSagaNodeOperations
-from graphiti_core.driver.falkordb.operations.search_ops import FalkorSearchOperations
 from graphiti_core.driver.operations.community_edge_ops import CommunityEdgeOperations
 from graphiti_core.driver.operations.community_node_ops import CommunityNodeOperations
 from graphiti_core.driver.operations.entity_edge_ops import EntityEdgeOperations
@@ -173,7 +172,7 @@ class FalkorDriver(GraphDriver):
         self._community_edge_ops = FalkorCommunityEdgeOperations()
         self._has_episode_edge_ops = FalkorHasEpisodeEdgeOperations()
         self._next_episode_edge_ops = FalkorNextEpisodeEdgeOperations()
-        self._search_ops = FalkorSearchOperations()
+        self._search_ops = SearchOperations()
         self._graph_ops = FalkorGraphMaintenanceOperations()
 
         self._init_task: asyncio.Task | None = None

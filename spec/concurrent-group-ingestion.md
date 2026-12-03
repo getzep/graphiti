@@ -1060,15 +1060,15 @@ candidate reads use three kinds of query.
 | Query | How it reads | Can it miss a completed write? |
 |---|---|---|
 | Exact name of a node | A property match in the graph (`node_operations.py` 554). | No. It reads the graph data. |
-| Cosine search for nodes and edges | On Neo4j and FalkorDB: a query function on the matched records (`graph_queries.py` 143-151, `search_utils.py` 422 and 760). On Neptune: the code reads the embeddings from the graph and computes the score in Python (`search_utils.py` 354-372, `driver/neptune/operations/search_ops.py` 135 and 325). No backend uses a vector index. | No. It reads the graph data. |
+| Cosine search for nodes and edges | On Neo4j and FalkorDB: a query function on the matched records (`graph_queries.py` 143-151, `driver/operations/search_ops.py`). On Neptune: the code reads the embeddings from the graph and computes the score in Python (`driver/operations/search_ops.py`). No backend uses a vector index. | No. It reads the graph data. |
 | Full-text search | A full-text index of the database, or a separate search service. | See the next table. |
 
 | Backend | Full-text search | Result |
 |---|---|---|
 | Neo4j | `db.index.fulltext.queryNodes` and `queryRelationships` (`graph_queries.py` 140, 163). | The Graphiti code does not show when the database updates the index. Not verified. |
 | FalkorDB | `db.idx.fulltext.queryNodes` and `queryRelationships` (`graph_queries.py` 134, 157). | Not verified, for the same reason. |
-| Neptune | A separate search service, read with `run_aoss_query` (`search_utils.py` 237 and 606). | Yes. `save_to_aoss` is called only for community nodes (`nodes.py` 739, `driver/neptune/operations/community_node_ops.py` 64). The ingestion write (`bulk_utils.py` 225-260) does not call it. The code gives no time after which a full-text search returns an entity record. |
-| A driver with `search_interface` | The implementation of the host (`search_utils.py` 192, 310, 579, 676). | Unknown. The host must set the value. |
+| Neptune | A separate search service, read with `run_aoss_query` (`driver/operations/search_ops.py`). | Yes. `save_to_aoss` is called only for community nodes (`nodes.py` 739, `driver/neptune/operations/community_node_ops.py` 64). The ingestion write (`bulk_utils.py` 225-260) does not call it. The code gives no time after which a full-text search returns an entity record. |
+| Search operations | The shared `SearchOperations` implementation branches on the driver provider. | The provider-specific search path runs through `driver.search_ops`. |
 
 The Graphiti code does not show the full-text freshness of any backend. The default of `index_lag_seconds` is thus the same safe value for each
 backend: 300 seconds. With this value, the delta of a unit has each unit that
@@ -1518,8 +1518,8 @@ commit. Each line that this table names was read.
 | 51 | The entity namespaces have save and delete methods. | `graphiti_core/namespaces/nodes.py` 42-80; `graphiti_core/namespaces/edges.py` 47-76 |
 | 52 | The full-text query of each provider. | `graphiti_core/graph_queries.py` 134-140, 157-163 |
 | 53 | The Neptune search service is written only for community nodes. | `graphiti_core/nodes.py` 739; `graphiti_core/driver/neptune/operations/community_node_ops.py` 64 |
-| 54 | A driver can replace each search with `search_interface`. | `graphiti_core/search/search_utils.py` 192, 310, 579, 676 |
-| 55 | The Neptune cosine search reads the embeddings from the graph. | `graphiti_core/search/search_utils.py` 354-372; `graphiti_core/driver/neptune/operations/search_ops.py` 135, 325 |
+| 54 | Each driver uses the shared search operations implementation, with provider-specific query branches. | `graphiti_core/driver/operations/search_ops.py` |
+| 55 | The Neptune cosine search reads the embeddings from the graph. | `graphiti_core/driver/operations/search_ops.py` |
 | 56 | The exact-name candidates come from `EntityNode.get_by_names`. | `graphiti_core/utils/maintenance/node_operations.py` 554 |
 | 57 | The bulk edge query finds the two endpoint nodes with `MATCH` before the `MERGE` of the edge. | `graphiti_core/models/edges/edge_db_queries.py` 129-132, 142-145 |
 

@@ -17,32 +17,23 @@ limitations under the License.
 import logging
 from collections import defaultdict
 from time import time
-from typing import Any, LiteralString
 
 import numpy as np
 from numpy.typing import NDArray
 
-from graphiti_core.driver.driver import (
-    GraphDriver,
-    GraphProvider,
-)
+from graphiti_core.driver.driver import GraphDriver, GraphProvider
 from graphiti_core.driver.operation_utils import require_episode_node_ops
 from graphiti_core.edges import EntityEdge, get_entity_edge_from_record
 from graphiti_core.graph_queries import (
     get_nodes_query,
-    get_relationships_query,
     get_vector_cosine_func_query,
 )
 from graphiti_core.helpers import (
-    lucene_sanitize,
     normalize_l2,
     semaphore_gather,
-    validate_group_ids,
 )
-from graphiti_core.models.edges.edge_db_queries import get_entity_edge_return_query
 from graphiti_core.models.nodes.node_db_queries import (
     COMMUNITY_NODE_RETURN,
-    EPISODIC_NODE_RETURN,
     get_entity_node_return_query,
 )
 from graphiti_core.nodes import (
@@ -51,61 +42,30 @@ from graphiti_core.nodes import (
     EpisodicNode,
     get_community_node_from_record,
     get_entity_node_from_record,
-    get_episodic_node_from_record,
 )
 from graphiti_core.search.search_filters import (
     SearchFilters,
     edge_search_filter_query_constructor,
     node_search_filter_query_constructor,
 )
+from graphiti_core.search.search_utils_helpers import (
+    DEFAULT_MIN_SCORE,
+    RELEVANT_SCHEMA_LIMIT,
+)
+from graphiti_core.search.search_utils_helpers import (
+    MAX_QUERY_LENGTH as MAX_QUERY_LENGTH,
+)
+from graphiti_core.search.search_utils_helpers import (
+    calculate_cosine_similarity as calculate_cosine_similarity,
+)
+from graphiti_core.search.search_utils_helpers import (
+    fulltext_query as fulltext_query,
+)
 
 logger = logging.getLogger(__name__)
 
-RELEVANT_SCHEMA_LIMIT = 10
-DEFAULT_MIN_SCORE = 0.6
 DEFAULT_MMR_LAMBDA = 0.5
 MAX_SEARCH_DEPTH = 3
-MAX_QUERY_LENGTH = 128
-
-
-def calculate_cosine_similarity(vector1: list[float], vector2: list[float]) -> float:
-    """
-    Calculates the cosine similarity between two vectors using NumPy.
-    """
-    dot_product = np.dot(vector1, vector2)
-    norm_vector1 = np.linalg.norm(vector1)
-    norm_vector2 = np.linalg.norm(vector2)
-
-    if norm_vector1 == 0 or norm_vector2 == 0:
-        return 0  # Handle cases where one or both vectors are zero vectors
-
-    return dot_product / (norm_vector1 * norm_vector2)
-
-
-def fulltext_query(query: str, group_ids: list[str] | None, driver: GraphDriver):
-    validate_group_ids(group_ids)
-
-    if driver.provider == GraphProvider.FALKORDB:
-        return driver.build_fulltext_query(query, group_ids, MAX_QUERY_LENGTH)
-    group_ids_filter_list = (
-        [driver.fulltext_syntax + f'group_id:"{g}"' for g in group_ids]
-        if group_ids is not None
-        else []
-    )
-    # Parenthesize the OR'd group clauses: Lucene's classic parser binds AND to its
-    # neighbours, so `A OR B AND (q)` would only require the last group.
-    group_ids_filter = (
-        '(' + ' OR '.join(group_ids_filter_list) + ') AND ' if group_ids_filter_list else ''
-    )
-
-    lucene_query = lucene_sanitize(query)
-    # If the lucene query is too long return no query
-    if len(lucene_query.split(' ')) + len(group_ids or '') >= MAX_QUERY_LENGTH:
-        return ''
-
-    full_query = group_ids_filter + '(' + lucene_query + ')'
-
-    return full_query
 
 
 async def get_episodes_by_mentions(
@@ -192,106 +152,13 @@ async def edge_fulltext_search(
     group_ids: list[str] | None = None,
     limit=RELEVANT_SCHEMA_LIMIT,
 ) -> list[EntityEdge]:
-    if driver.search_interface:
-        return await driver.search_interface.edge_fulltext_search(
-            driver, query, search_filter, group_ids, limit
-        )
-
-    # fulltext search over facts
-    fuzzy_query = fulltext_query(query, group_ids, driver)
-
-    if fuzzy_query == '':
-        return []
-
-    match_query = """
-    YIELD relationship AS rel, score
-    MATCH (n:Entity)-[e:RELATES_TO {uuid: rel.uuid}]->(m:Entity)
-    """
-    if driver.provider == GraphProvider.FALKORDB:
-        # FalkorDB plans the MATCH above as a full :Entity label scan for EVERY row the
-        # fulltext index yields, so the cost is O(hits x entities). The relationship the
-        # index already returned knows its own endpoints, so read them directly. The label
-        # predicate keeps the result set identical to the pattern's.
-        match_query = """
-        YIELD relationship AS rel, score
-        WITH rel AS e, score, startNode(rel) AS n, endNode(rel) AS m
-        WHERE n:Entity AND m:Entity
-        WITH e, score, n, m
-        """
-    filter_queries, filter_params = edge_search_filter_query_constructor(
+    return await driver.search_ops.edge_fulltext_search(
+        driver,
+        query,
         search_filter,
+        group_ids,
+        limit,
     )
-
-    if group_ids is not None:
-        filter_queries.append('e.group_id IN $group_ids')
-        filter_params['group_ids'] = group_ids
-
-    filter_query = ''
-    if filter_queries:
-        filter_query = ' WHERE ' + (' AND '.join(filter_queries))
-
-    if driver.provider == GraphProvider.NEPTUNE:
-        res = driver.run_aoss_query('edge_name_and_fact', query)  # pyright: ignore reportAttributeAccessIssue
-        if res['hits']['total']['value'] > 0:
-            input_ids = []
-            for r in res['hits']['hits']:
-                input_ids.append({'id': r['_source']['uuid'], 'score': r['_score']})
-
-            # Match the edge ids and return the values
-            query = (
-                """
-                UNWIND $ids as i
-                MATCH (n:Entity)-[e:RELATES_TO]->(m:Entity)
-                WHERE e.uuid = i.id
-                """
-                + (' AND ' + ' AND '.join(filter_queries) if filter_queries else '')
-                + """
-                WITH e, i.score AS score, n, m
-                RETURN
-                """
-                + get_entity_edge_return_query(GraphProvider.NEPTUNE)
-                + """
-                ORDER BY score DESC LIMIT $limit
-                """
-            )
-
-            records, _, _ = await driver.execute_query(
-                query,
-                query=fuzzy_query,
-                ids=input_ids,
-                limit=limit,
-                routing_='r',
-                **filter_params,
-            )
-        else:
-            return []
-    else:
-        query = (
-            get_relationships_query('edge_name_and_fact', provider=driver.provider)
-            + match_query
-            + filter_query
-            + """
-            WITH e, score, n, m
-            RETURN
-            """
-            + get_entity_edge_return_query(driver.provider)
-            + """
-            ORDER BY score DESC
-            LIMIT $limit
-            """
-        )
-
-        records, _, _ = await driver.execute_query(
-            query,
-            query=fuzzy_query,
-            limit=limit,
-            routing_='r',
-            **filter_params,
-        )
-
-    edges = [get_entity_edge_from_record(record, driver.provider) for record in records]
-
-    return edges
 
 
 async def edge_similarity_search(
@@ -304,135 +171,16 @@ async def edge_similarity_search(
     limit: int = RELEVANT_SCHEMA_LIMIT,
     min_score: float = DEFAULT_MIN_SCORE,
 ) -> list[EntityEdge]:
-    if driver.search_interface:
-        return await driver.search_interface.edge_similarity_search(
-            driver,
-            search_vector,
-            source_node_uuid,
-            target_node_uuid,
-            search_filter,
-            group_ids,
-            limit,
-            min_score,
-        )
-
-    match_query = """
-        MATCH (n:Entity)-[e:RELATES_TO]->(m:Entity)
-    """
-    filter_queries, filter_params = edge_search_filter_query_constructor(
+    return await driver.search_ops.edge_similarity_search(
+        driver,
+        search_vector,
+        source_node_uuid,
+        target_node_uuid,
         search_filter,
+        group_ids,
+        limit,
+        min_score,
     )
-
-    if group_ids is not None:
-        filter_queries.append('e.group_id IN $group_ids')
-        filter_params['group_ids'] = group_ids
-
-        if source_node_uuid is not None:
-            filter_params['source_uuid'] = source_node_uuid
-            filter_queries.append('n.uuid = $source_uuid')
-
-        if target_node_uuid is not None:
-            filter_params['target_uuid'] = target_node_uuid
-            filter_queries.append('m.uuid = $target_uuid')
-
-    filter_query = ''
-    if filter_queries:
-        filter_query = ' WHERE ' + (' AND '.join(filter_queries))
-
-    search_vector_var = '$search_vector'
-
-    if driver.provider == GraphProvider.NEPTUNE:
-        query = (
-            """
-                            MATCH (n:Entity)-[e:RELATES_TO]->(m:Entity)
-                            """
-            + filter_query
-            + """
-            RETURN DISTINCT id(e) as id, e.fact_embedding as embedding
-            """
-        )
-        resp, header, _ = await driver.execute_query(
-            query,
-            search_vector=search_vector,
-            limit=limit,
-            min_score=min_score,
-            routing_='r',
-            **filter_params,
-        )
-
-        if len(resp) > 0:
-            # Calculate Cosine similarity then return the edge ids
-            input_ids = []
-            for r in resp:
-                if r['embedding']:
-                    score = calculate_cosine_similarity(
-                        search_vector, list(map(float, r['embedding'].split(',')))
-                    )
-                    if score > min_score:
-                        input_ids.append({'id': r['id'], 'score': score})
-
-            # Match the edge ides and return the values
-            query = """
-                UNWIND $ids as i
-                MATCH ()-[r]->()
-                WHERE id(r) = i.id
-                RETURN
-                    r.uuid AS uuid,
-                    r.group_id AS group_id,
-                    startNode(r).uuid AS source_node_uuid,
-                    endNode(r).uuid AS target_node_uuid,
-                    r.created_at AS created_at,
-                    r.name AS name,
-                    r.fact AS fact,
-                    split(r.episodes, ",") AS episodes,
-                    r.expired_at AS expired_at,
-                    r.valid_at AS valid_at,
-                    r.invalid_at AS invalid_at,
-                    properties(r) AS attributes
-                ORDER BY i.score DESC
-                LIMIT $limit
-                    """
-            records, _, _ = await driver.execute_query(
-                query,
-                ids=input_ids,
-                search_vector=search_vector,
-                limit=limit,
-                min_score=min_score,
-                routing_='r',
-                **filter_params,
-            )
-        else:
-            return []
-    else:
-        query = (
-            match_query
-            + filter_query
-            + """
-            WITH DISTINCT e, n, m, """
-            + get_vector_cosine_func_query('e.fact_embedding', search_vector_var, driver.provider)
-            + """ AS score
-            WHERE score > $min_score
-            RETURN
-            """
-            + get_entity_edge_return_query(driver.provider)
-            + """
-            ORDER BY score DESC
-            LIMIT $limit
-            """
-        )
-
-        records, _, _ = await driver.execute_query(
-            query,
-            search_vector=search_vector,
-            limit=limit,
-            min_score=min_score,
-            routing_='r',
-            **filter_params,
-        )
-
-    edges = [get_entity_edge_from_record(record, driver.provider) for record in records]
-
-    return edges
 
 
 async def edge_bfs_search(
@@ -443,80 +191,14 @@ async def edge_bfs_search(
     group_ids: list[str] | None = None,
     limit: int = RELEVANT_SCHEMA_LIMIT,
 ) -> list[EntityEdge]:
-    if driver.search_interface:
-        try:
-            return await driver.search_interface.edge_bfs_search(
-                driver, bfs_origin_node_uuids, bfs_max_depth, search_filter, group_ids, limit
-            )
-        except NotImplementedError:
-            pass
-
-    # vector similarity search over embedded facts
-    if bfs_origin_node_uuids is None or len(bfs_origin_node_uuids) == 0:
-        return []
-
-    filter_queries, filter_params = edge_search_filter_query_constructor(
+    return await driver.search_ops.edge_bfs_search(
+        driver,
+        bfs_origin_node_uuids,
+        bfs_max_depth,
         search_filter,
+        group_ids,
+        limit,
     )
-
-    if group_ids is not None:
-        filter_queries.append('e.group_id IN $group_ids')
-        filter_params['group_ids'] = group_ids
-
-    filter_query = ''
-    if filter_queries:
-        filter_query = ' WHERE ' + (' AND '.join(filter_queries))
-
-    if driver.provider == GraphProvider.NEPTUNE:
-        query = (
-            f"""
-            UNWIND $bfs_origin_node_uuids AS origin_uuid
-            MATCH path = (origin {{uuid: origin_uuid}})-[:RELATES_TO|MENTIONS *1..{bfs_max_depth}]->(n:Entity)
-            WHERE origin:Entity OR origin:Episodic
-            UNWIND relationships(path) AS rel
-            MATCH (n:Entity)-[e:RELATES_TO {{uuid: rel.uuid}}]-(m:Entity)
-            """
-            + filter_query
-            + """
-            RETURN DISTINCT
-            """
-            + get_entity_edge_return_query(GraphProvider.NEPTUNE)
-            + """
-            LIMIT $limit
-            """
-        )
-    else:
-        query = (
-            f"""
-            UNWIND $bfs_origin_node_uuids AS origin_uuid
-            MATCH path = (origin {{uuid: origin_uuid}})-[:RELATES_TO|MENTIONS*1..{bfs_max_depth}]->(:Entity)
-            UNWIND relationships(path) AS rel
-            WITH rel AS e, startNode(rel) AS n, endNode(rel) AS m
-            WHERE type(e) = 'RELATES_TO'
-            WITH e, n, m
-            """
-            + filter_query
-            + """
-            RETURN DISTINCT
-            """
-            + get_entity_edge_return_query(driver.provider)
-            + """
-            LIMIT $limit
-            """
-        )
-
-    records, _, _ = await driver.execute_query(
-        query,
-        bfs_origin_node_uuids=bfs_origin_node_uuids,
-        depth=bfs_max_depth,
-        limit=limit,
-        routing_='r',
-        **filter_params,
-    )
-
-    edges = [get_entity_edge_from_record(record, driver.provider) for record in records]
-
-    return edges
 
 
 async def node_fulltext_search(
@@ -526,90 +208,13 @@ async def node_fulltext_search(
     group_ids: list[str] | None = None,
     limit=RELEVANT_SCHEMA_LIMIT,
 ) -> list[EntityNode]:
-    if driver.search_interface:
-        return await driver.search_interface.node_fulltext_search(
-            driver, query, search_filter, group_ids, limit
-        )
-
-    # BM25 search to get top nodes
-    fuzzy_query = fulltext_query(query, group_ids, driver)
-    if fuzzy_query == '':
-        return []
-
-    filter_queries, filter_params = node_search_filter_query_constructor(
+    return await driver.search_ops.node_fulltext_search(
+        driver,
+        query,
         search_filter,
+        group_ids,
+        limit,
     )
-
-    if group_ids is not None:
-        filter_queries.append('n.group_id IN $group_ids')
-        filter_params['group_ids'] = group_ids
-
-    filter_query = ''
-    if filter_queries:
-        filter_query = ' WHERE ' + (' AND '.join(filter_queries))
-
-    yield_query = 'YIELD node AS n, score'
-    if driver.provider == GraphProvider.NEPTUNE:
-        res = driver.run_aoss_query('node_name_and_summary', query, limit=limit)  # pyright: ignore reportAttributeAccessIssue
-        if res['hits']['total']['value'] > 0:
-            input_ids = []
-            for r in res['hits']['hits']:
-                input_ids.append({'id': r['_source']['uuid'], 'score': r['_score']})
-
-            # Match the edge ides and return the values
-            query = (
-                """
-                                UNWIND $ids as i
-                                MATCH (n:Entity)
-                                WHERE n.uuid=i.id
-                                """
-                + (' AND ' + ' AND '.join(filter_queries) if filter_queries else '')
-                + """
-                                RETURN
-                                """
-                + get_entity_node_return_query(driver.provider)
-                + """
-                ORDER BY i.score DESC
-                LIMIT $limit
-                            """
-            )
-            records, _, _ = await driver.execute_query(
-                query,
-                ids=input_ids,
-                query=fuzzy_query,
-                limit=limit,
-                routing_='r',
-                **filter_params,
-            )
-        else:
-            return []
-    else:
-        query = (
-            get_nodes_query(
-                'node_name_and_summary', '$query', provider=driver.provider
-            )
-            + yield_query
-            + filter_query
-            + """
-            WITH n, score
-            ORDER BY score DESC
-            LIMIT $limit
-            RETURN
-            """
-            + get_entity_node_return_query(driver.provider)
-        )
-
-        records, _, _ = await driver.execute_query(
-            query,
-            query=fuzzy_query,
-            limit=limit,
-            routing_='r',
-            **filter_params,
-        )
-
-    nodes = [get_entity_node_from_record(record, driver.provider) for record in records]
-
-    return nodes
 
 
 async def node_similarity_search(
@@ -620,112 +225,14 @@ async def node_similarity_search(
     limit=RELEVANT_SCHEMA_LIMIT,
     min_score: float = DEFAULT_MIN_SCORE,
 ) -> list[EntityNode]:
-    if driver.search_interface:
-        return await driver.search_interface.node_similarity_search(
-            driver, search_vector, search_filter, group_ids, limit, min_score
-        )
-
-    filter_queries, filter_params = node_search_filter_query_constructor(
+    return await driver.search_ops.node_similarity_search(
+        driver,
+        search_vector,
         search_filter,
+        group_ids,
+        limit,
+        min_score,
     )
-
-    if group_ids is not None:
-        filter_queries.append('n.group_id IN $group_ids')
-        filter_params['group_ids'] = group_ids
-
-    filter_query = ''
-    if filter_queries:
-        filter_query = ' WHERE ' + (' AND '.join(filter_queries))
-
-    search_vector_var = '$search_vector'
-
-    if driver.provider == GraphProvider.NEPTUNE:
-        query = (
-            """
-                                                                                                                                    MATCH (n:Entity)
-                                                                                                                                    """
-            + filter_query
-            + """
-            RETURN DISTINCT id(n) as id, n.name_embedding as embedding
-            """
-        )
-        resp, header, _ = await driver.execute_query(
-            query,
-            params=filter_params,
-            search_vector=search_vector,
-            limit=limit,
-            min_score=min_score,
-            routing_='r',
-        )
-
-        if len(resp) > 0:
-            # Calculate Cosine similarity then return the edge ids
-            input_ids = []
-            for r in resp:
-                if r['embedding']:
-                    score = calculate_cosine_similarity(
-                        search_vector, list(map(float, r['embedding'].split(',')))
-                    )
-                    if score > min_score:
-                        input_ids.append({'id': r['id'], 'score': score})
-
-            # Match the edge ides and return the values
-            query = (
-                """
-                                                                                                                                                                UNWIND $ids as i
-                                                                                                                                                                MATCH (n:Entity)
-                                                                                                                                                                WHERE id(n)=i.id
-                                                                                                                                                                RETURN 
-                                                                                                                                                                """
-                + get_entity_node_return_query(driver.provider)
-                + """
-                    ORDER BY i.score DESC
-                    LIMIT $limit
-                """
-            )
-            records, header, _ = await driver.execute_query(
-                query,
-                ids=input_ids,
-                search_vector=search_vector,
-                limit=limit,
-                min_score=min_score,
-                routing_='r',
-                **filter_params,
-            )
-        else:
-            return []
-    else:
-        query = (
-            """
-                                                                                                                                    MATCH (n:Entity)
-                                                                                                                                    """
-            + filter_query
-            + """
-            WITH n, """
-            + get_vector_cosine_func_query('n.name_embedding', search_vector_var, driver.provider)
-            + """ AS score
-            WHERE score > $min_score
-            RETURN
-            """
-            + get_entity_node_return_query(driver.provider)
-            + """
-            ORDER BY score DESC
-            LIMIT $limit
-            """
-        )
-
-        records, _, _ = await driver.execute_query(
-            query,
-            search_vector=search_vector,
-            limit=limit,
-            min_score=min_score,
-            routing_='r',
-            **filter_params,
-        )
-
-    nodes = [get_entity_node_from_record(record, driver.provider) for record in records]
-
-    return nodes
 
 
 async def node_bfs_search(
@@ -736,65 +243,14 @@ async def node_bfs_search(
     group_ids: list[str] | None = None,
     limit: int = RELEVANT_SCHEMA_LIMIT,
 ) -> list[EntityNode]:
-    if driver.search_interface:
-        try:
-            return await driver.search_interface.node_bfs_search(
-                driver, bfs_origin_node_uuids, search_filter, bfs_max_depth, group_ids, limit
-            )
-        except NotImplementedError:
-            pass
-
-    if bfs_origin_node_uuids is None or len(bfs_origin_node_uuids) == 0 or bfs_max_depth < 1:
-        return []
-
-    filter_queries, filter_params = node_search_filter_query_constructor(
+    return await driver.search_ops.node_bfs_search(
+        driver,
+        bfs_origin_node_uuids,
         search_filter,
+        bfs_max_depth,
+        group_ids,
+        limit,
     )
-
-    if group_ids is not None:
-        filter_queries.append('n.group_id IN $group_ids')
-        filter_queries.append('origin.group_id IN $group_ids')
-        filter_params['group_ids'] = group_ids
-
-    filter_query = ''
-    if filter_queries:
-        filter_query = ' AND ' + (' AND '.join(filter_queries))
-
-    match_query = (
-        f"""
-        UNWIND $bfs_origin_node_uuids AS origin_uuid
-        MATCH (origin {{uuid: origin_uuid}})-[e:RELATES_TO|MENTIONS*1..{bfs_max_depth}]->(n:Entity)
-        WHERE origin:Entity OR origin.Episode
-        AND n.group_id = origin.group_id
-        """
-        if driver.provider == GraphProvider.NEPTUNE
-        else
-        f"""
-        UNWIND $bfs_origin_node_uuids AS origin_uuid
-        MATCH (origin {{uuid: origin_uuid}})-[:RELATES_TO|MENTIONS*1..{bfs_max_depth}]->(n:Entity)
-        WHERE n.group_id = origin.group_id
-        """
-    )
-
-    records, _, _ = await driver.execute_query(
-        match_query
-        + filter_query
-        + """
-        RETURN
-        """
-        + get_entity_node_return_query(driver.provider)
-        + """
-        LIMIT $limit
-        """,
-        bfs_origin_node_uuids=bfs_origin_node_uuids,
-        limit=limit,
-        routing_='r',
-        **filter_params,
-    )
-
-    nodes = [get_entity_node_from_record(record, driver.provider) for record in records]
-
-    return nodes
 
 
 async def episode_fulltext_search(
@@ -804,88 +260,13 @@ async def episode_fulltext_search(
     group_ids: list[str] | None = None,
     limit=RELEVANT_SCHEMA_LIMIT,
 ) -> list[EpisodicNode]:
-    if driver.search_interface:
-        return await driver.search_interface.episode_fulltext_search(
-            driver, query, _search_filter, group_ids, limit
-        )
-
-    # BM25 search to get top episodes
-    fuzzy_query = fulltext_query(query, group_ids, driver)
-    if fuzzy_query == '':
-        return []
-
-    filter_params: dict[str, Any] = {}
-    group_filter_query: LiteralString = ''
-    if group_ids is not None:
-        group_filter_query += '\nAND e.group_id IN $group_ids'
-        filter_params['group_ids'] = group_ids
-
-    if driver.provider == GraphProvider.NEPTUNE:
-        res = driver.run_aoss_query('episode_content', query, limit=limit)  # pyright: ignore reportAttributeAccessIssue
-        if res['hits']['total']['value'] > 0:
-            input_ids = []
-            for r in res['hits']['hits']:
-                input_ids.append({'id': r['_source']['uuid'], 'score': r['_score']})
-
-            # Match the edge ides and return the values
-            query = (
-                """
-                UNWIND $ids as i
-                MATCH (e:Episodic)
-                WHERE e.uuid=i.id
-                """
-                + group_filter_query
-                + """
-            RETURN
-                    e.content AS content,
-                    e.created_at AS created_at,
-                    e.valid_at AS valid_at,
-                    e.uuid AS uuid,
-                    e.name AS name,
-                    e.group_id AS group_id,
-                    e.source_description AS source_description,
-                    e.source AS source,
-                    e.entity_edges AS entity_edges
-                ORDER BY i.score DESC
-                LIMIT $limit
-                """
-            )
-            records, _, _ = await driver.execute_query(
-                query,
-                ids=input_ids,
-                query=fuzzy_query,
-                limit=limit,
-                routing_='r',
-                **filter_params,
-            )
-        else:
-            return []
-    else:
-        query = (
-            get_nodes_query('episode_content', '$query', provider=driver.provider)
-            + """
-            YIELD node AS episode, score
-            MATCH (e:Episodic)
-            WHERE e.uuid = episode.uuid
-            """
-            + group_filter_query
-            + """
-            RETURN
-            """
-            + EPISODIC_NODE_RETURN
-            + """
-            ORDER BY score DESC
-            LIMIT $limit
-            """
-        )
-
-        records, _, _ = await driver.execute_query(
-            query, query=fuzzy_query, limit=limit, routing_='r', **filter_params
-        )
-
-    episodes = [get_episodic_node_from_record(record) for record in records]
-
-    return episodes
+    return await driver.search_ops.episode_fulltext_search(
+        driver,
+        query,
+        _search_filter,
+        group_ids,
+        limit,
+    )
 
 
 async def community_fulltext_search(
@@ -894,90 +275,12 @@ async def community_fulltext_search(
     group_ids: list[str] | None = None,
     limit=RELEVANT_SCHEMA_LIMIT,
 ) -> list[CommunityNode]:
-    if driver.search_interface:
-        try:
-            return await driver.search_interface.community_fulltext_search(
-                driver, query, group_ids, limit
-            )
-        except NotImplementedError:
-            pass
-
-    # BM25 search to get top communities
-    fuzzy_query = fulltext_query(query, group_ids, driver)
-    if fuzzy_query == '':
-        return []
-
-    filter_params: dict[str, Any] = {}
-    group_filter_query: LiteralString = ''
-    if group_ids is not None:
-        group_filter_query = 'WHERE c.group_id IN $group_ids'
-        filter_params['group_ids'] = group_ids
-
-    yield_query = 'YIELD node AS c, score'
-
-    if driver.provider == GraphProvider.NEPTUNE:
-        res = driver.run_aoss_query('community_name', query, limit=limit)  # pyright: ignore reportAttributeAccessIssue
-        if res['hits']['total']['value'] > 0:
-            # Calculate Cosine similarity then return the edge ids
-            input_ids = []
-            for r in res['hits']['hits']:
-                input_ids.append({'id': r['_source']['uuid'], 'score': r['_score']})
-
-            # Match the edge ides and return the values
-            query = (
-                """
-                UNWIND $ids as i
-                MATCH (comm:Community)
-                WHERE comm.uuid=i.id
-                """
-                + ('\nAND comm.group_id IN $group_ids' if group_ids is not None else '')
-                + """
-                RETURN
-                    comm.uuid AS uuid,
-                    comm.group_id AS group_id,
-                    comm.name AS name,
-                    comm.created_at AS created_at,
-                    comm.summary AS summary,
-                    [x IN split(comm.name_embedding, ",") | toFloat(x)]AS name_embedding
-                ORDER BY i.score DESC
-                LIMIT $limit
-                """
-            )
-            records, _, _ = await driver.execute_query(
-                query,
-                ids=input_ids,
-                query=fuzzy_query,
-                limit=limit,
-                routing_='r',
-                **filter_params,
-            )
-        else:
-            return []
-    else:
-        query = (
-            get_nodes_query('community_name', '$query', provider=driver.provider)
-            + yield_query
-            + """
-            WITH c, score
-            """
-            + group_filter_query
-            + """
-            RETURN
-            """
-            + COMMUNITY_NODE_RETURN
-            + """
-            ORDER BY score DESC
-            LIMIT $limit
-            """
-        )
-
-        records, _, _ = await driver.execute_query(
-            query, query=fuzzy_query, limit=limit, routing_='r', **filter_params
-        )
-
-    communities = [get_community_node_from_record(record) for record in records]
-
-    return communities
+    return await driver.search_ops.community_fulltext_search(
+        driver,
+        query,
+        group_ids,
+        limit,
+    )
 
 
 async def community_similarity_search(
@@ -987,113 +290,13 @@ async def community_similarity_search(
     limit=RELEVANT_SCHEMA_LIMIT,
     min_score=DEFAULT_MIN_SCORE,
 ) -> list[CommunityNode]:
-    if driver.search_interface:
-        try:
-            return await driver.search_interface.community_similarity_search(
-                driver, search_vector, group_ids, limit, min_score
-            )
-        except NotImplementedError:
-            pass
-
-    # vector similarity search over entity names
-    query_params: dict[str, Any] = {}
-
-    group_filter_query: LiteralString = ''
-    if group_ids is not None:
-        group_filter_query += ' WHERE c.group_id IN $group_ids'
-        query_params['group_ids'] = group_ids
-
-    if driver.provider == GraphProvider.NEPTUNE:
-        query = (
-            """
-                                                                                                                                    MATCH (n:Community)
-                                                                                                                                    """
-            + group_filter_query
-            + """
-            RETURN DISTINCT id(n) as id, n.name_embedding as embedding
-            """
-        )
-        resp, header, _ = await driver.execute_query(
-            query,
-            search_vector=search_vector,
-            limit=limit,
-            min_score=min_score,
-            routing_='r',
-            **query_params,
-        )
-
-        if len(resp) > 0:
-            # Calculate Cosine similarity then return the edge ids
-            input_ids = []
-            for r in resp:
-                if r['embedding']:
-                    score = calculate_cosine_similarity(
-                        search_vector, list(map(float, r['embedding'].split(',')))
-                    )
-                    if score > min_score:
-                        input_ids.append({'id': r['id'], 'score': score})
-
-            # Match the edge ides and return the values
-            query = """
-                    UNWIND $ids as i
-                    MATCH (comm:Community)
-                    WHERE id(comm)=i.id
-                    RETURN
-                        comm.uuid As uuid,
-                        comm.group_id AS group_id,
-                        comm.name AS name,
-                        comm.created_at AS created_at,
-                        comm.summary AS summary,
-                        comm.name_embedding AS name_embedding
-                    ORDER BY i.score DESC
-                    LIMIT $limit
-                """
-            records, header, _ = await driver.execute_query(
-                query,
-                ids=input_ids,
-                search_vector=search_vector,
-                limit=limit,
-                min_score=min_score,
-                routing_='r',
-                **query_params,
-            )
-        else:
-            return []
-    else:
-        search_vector_var = '$search_vector'
-
-        query = (
-            """
-                                                                                                                                    MATCH (c:Community)
-                                                                                                                                    """
-            + group_filter_query
-            + """
-            WITH c,
-            """
-            + get_vector_cosine_func_query('c.name_embedding', search_vector_var, driver.provider)
-            + """ AS score
-            WHERE score > $min_score
-            RETURN
-            """
-            + COMMUNITY_NODE_RETURN
-            + """
-            ORDER BY score DESC
-            LIMIT $limit
-            """
-        )
-
-        records, _, _ = await driver.execute_query(
-            query,
-            search_vector=search_vector,
-            limit=limit,
-            min_score=min_score,
-            routing_='r',
-            **query_params,
-        )
-
-    communities = [get_community_node_from_record(record) for record in records]
-
-    return communities
+    return await driver.search_ops.community_similarity_search(
+        driver,
+        search_vector,
+        group_ids,
+        limit,
+        min_score,
+    )
 
 
 async def hybrid_node_search(
@@ -1583,14 +786,6 @@ async def node_distance_reranker(
     neighbors score 1, and other candidates score 0. It sorts by score and applies
     ``min_score``.
     """
-    if driver.search_interface:
-        try:
-            return await driver.search_interface.node_distance_reranker(
-                driver, node_uuids, center_node_uuid, min_score
-            )
-        except NotImplementedError:
-            pass
-
     # filter out node_uuid center node node uuid
     filtered_uuids = list(filter(lambda node_uuid: node_uuid != center_node_uuid, node_uuids))
     scores: dict[str, float] = {center_node_uuid: 0.0}
@@ -1635,14 +830,6 @@ async def node_distance_reranker(
 async def episode_mentions_reranker(
     driver: GraphDriver, node_uuids: list[list[str]], min_score: float = 0
 ) -> tuple[list[str], list[float]]:
-    if driver.search_interface:
-        try:
-            return await driver.search_interface.episode_mentions_reranker(
-                driver, node_uuids, min_score
-            )
-        except NotImplementedError:
-            pass
-
     # use rrf as a preliminary ranker
     sorted_uuids, _ = rrf(node_uuids)
     scores: dict[str, float] = {}
@@ -1759,12 +946,6 @@ async def get_embeddings_for_nodes(
 async def get_embeddings_for_communities(
     driver: GraphDriver, communities: list[CommunityNode]
 ) -> dict[str, list[float]]:
-    if driver.search_interface:
-        try:
-            return await driver.search_interface.get_embeddings_for_communities(driver, communities)
-        except NotImplementedError:
-            pass
-
     if driver.provider == GraphProvider.NEPTUNE:
         query = """
         MATCH (c:Community)

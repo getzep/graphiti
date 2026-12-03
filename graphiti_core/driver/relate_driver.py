@@ -76,7 +76,6 @@ from graphiti_core.driver.relate.operations import (
     RelateSagaNodeOperations,
     RelateSearchOperations,
 )
-from graphiti_core.driver.relate.search_interface import RelateSearchInterface
 from graphiti_core.driver.relate.translation import translate_relate_query
 from graphiti_core.utils.datetime_utils import ensure_utc
 
@@ -234,8 +233,7 @@ class RelateDriver(GraphDriver):
         self._search_ops = RelateSearchOperations()
         self._graph_ops = RelateGraphMaintenanceOperations()
 
-        # The legacy interfaces delegate to the operations above.
-        self.search_interface = RelateSearchInterface()
+        # The legacy graph operations interface delegates to the operations above.
         self.graph_operations_interface = RelateGraphOperationsInterface()
 
     @classmethod

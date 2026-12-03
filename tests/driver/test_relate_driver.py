@@ -635,12 +635,12 @@ async def test_search_ops_and_bfs_depth_clamping(driver: RelateDriver):
 
     # Deep BFS (> 500 hops) must clamp cleanly instead of raising TraversalDepthExceeded.
     bfs_nodes = await driver.search_ops.node_bfs_search(
-        driver, ['s-1'], filters, max_depth=600, group_ids=['g-search']
+        driver, ['s-1'], filters, bfs_max_depth=600, group_ids=['g-search']
     )
     assert [n.uuid for n in bfs_nodes] == ['s-2']
 
     bfs_edges = await driver.search_ops.edge_bfs_search(
-        driver, ['s-1'], max_depth=600, search_filter=filters, group_ids=['g-search']
+        driver, ['s-1'], bfs_max_depth=600, search_filter=filters, group_ids=['g-search']
     )
     assert [e.uuid for e in bfs_edges] == ['s-edge']
 
@@ -663,16 +663,6 @@ async def test_search_ops_and_bfs_depth_clamping(driver: RelateDriver):
         e.uuid
         for e in await utils_edge_bfs_search(driver, ['s-1'], 600, filters, group_ids=['g-search'])
     ] == ['s-edge']
-
-    # Rerankers
-    dist_ranked = await driver.search_ops.node_distance_reranker(driver, ['s-2', 's-1'], 's-1')
-    assert [n.uuid for n in dist_ranked] == ['s-1', 's-2']
-
-    mention_ranked = await driver.search_ops.episode_mentions_reranker(
-        driver, ['s-2', 's-1'], min_score=1
-    )
-    assert [n.uuid for n in mention_ranked] == ['s-1']
-
 
 async def test_transactions_sessions_and_file_persistence(tmp_path: Path):
     db_path = tmp_path / 'graphiti_relate_store'
