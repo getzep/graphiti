@@ -6,12 +6,12 @@ Modes:
 
 Run mock:
   GRAPHITI_TELEMETRY_ENABLED=false NEO4J_PASSWORD=testpass \\
-    uv run python tests/e2e_prompt_library_ingest.py
+    uv run python examples/prompt_library_e2e/e2e_prompt_library_ingest.py
 
 Run real OpenAI:
   set -a && source .env && set +a
   GRAPHITI_TELEMETRY_ENABLED=false NEO4J_PASSWORD=testpass \\
-    uv run python tests/e2e_prompt_library_ingest.py --openai
+    uv run python examples/prompt_library_e2e/e2e_prompt_library_ingest.py --openai
 """
 
 from __future__ import annotations

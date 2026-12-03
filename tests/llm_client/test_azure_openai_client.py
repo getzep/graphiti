@@ -57,7 +57,7 @@ class DummyResponseModel(BaseModel):
 
 
 def test_gpt_6_supports_reasoning_features():
-    assert AzureOpenAILLMClient._supports_reasoning_features('gpt-6-luna')
+    assert AzureOpenAILLMClient._is_reasoning_model('gpt-6-luna')
 
 
 @pytest.mark.asyncio

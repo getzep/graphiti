@@ -77,9 +77,6 @@ class GLiNER2Client(LLMClient):
                 'general-purpose LLM client.'
             )
 
-        if config is None:
-            config = LLMConfig()
-
         super().__init__(config)
 
         self.threshold = threshold
@@ -87,14 +84,14 @@ class GLiNER2Client(LLMClient):
         self.llm_client = llm_client
         self.extraction_latencies: list[float] = []
 
-        model_id = config.model or DEFAULT_MODEL
-        small_model_id = config.small_model or model_id
+        model_id = self.config.model or DEFAULT_MODEL
+        small_model_id = self.config.small_model or model_id
 
-        if config.base_url:
-            logger.info('Initializing GLiNER2 in API mode: %s', config.base_url)
+        if self.config.base_url:
+            logger.info('Initializing GLiNER2 in API mode: %s', self.config.base_url)
             self._model = GLiNER2.from_api(
-                api_key=config.api_key or '',
-                api_base_url=config.base_url,
+                api_key=self.config.api_key or '',
+                api_base_url=self.config.base_url,
             )
             self._small_model = self._model
         else:

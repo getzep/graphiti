@@ -126,12 +126,9 @@ class LLMClient(ABC):
         *,
         model: str | None,
     ) -> dict[str, typing.Any]:
-        try:
-            return await self._generate_response(
-                messages, response_model, max_tokens, model_size, model=model
-            )
-        except (httpx.HTTPStatusError, RateLimitError) as e:
-            raise e
+        return await self._generate_response(
+            messages, response_model, max_tokens, model_size, model=model
+        )
 
     @abstractmethod
     async def _generate_response(

@@ -8,6 +8,7 @@ import pytest
 import pytest_asyncio
 from pydantic import BaseModel
 
+import graphiti_core.llm_client.decision_prompts as decision_prompts
 import graphiti_core.llm_client.jev_client as jev_module
 from graphiti_core.llm_client import (
     JevClient,
@@ -86,13 +87,13 @@ def test_jev_prompt_overrides_build_n6_and_e2_questions():
     node_prompt = overrides.dedupe_nodes.nodes(_node_context())
     node_payload = json.loads(node_prompt.user.content)
     assert node_payload['state'].endswith(
-        '</EXISTING ENTITIES>\n\nRULES FOR THE QUESTIONS:\n' + jev_module.NODE_RULES
+        '</EXISTING ENTITIES>\n\nRULES FOR THE QUESTIONS:\n' + decision_prompts.NODE_RULES
     )
     assert list(node_payload['questions']) == ['e0', 'e1']
     assert node_payload['questions']['e0']['type'] == 'choice'
     assert set(node_payload['questions']['e0']['criteria']) == {'7', 'none'}
     assert node_payload['questions']['e0']['criteria']['7'] == 'candidate_id 7: Alice Smith'
-    assert node_payload['questions']['e0']['criteria']['none'] == jev_module.NODE_NONE
+    assert node_payload['questions']['e0']['criteria']['none'] == decision_prompts.NODE_NONE
 
     edge_prompt = overrides.dedupe_edges.resolve_edge(_edge_context())
     edge_payload = json.loads(edge_prompt.user.content)
@@ -102,9 +103,9 @@ def test_jev_prompt_overrides_build_n6_and_e2_questions():
     assert edge_payload['state'].endswith(
         'RULES FOR THE QUESTIONS:\n'
         + 'DUPLICATE: '
-        + jev_module.DUP_RULES
+        + decision_prompts.DUP_RULES
         + '\nCONTRADICTION: '
-        + jev_module.CON_RULES
+        + decision_prompts.CON_RULES
     )
     assert list(edge_payload['questions']) == ['dup0', 'con0', 'con1']
     assert all(question['type'] == 'noul' for question in edge_payload['questions'].values())

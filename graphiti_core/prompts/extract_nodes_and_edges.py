@@ -115,7 +115,7 @@ CUSTOM INSTRUCTION RULES:
 _SYSTEM_PROMPT = 'You build the long-term memory of an AI agent. From each conversation you extract the entities and the relationship facts that the agent will need later to answer questions, personalize responses, and continue work. The original conversation will not be available later: only your entities and facts will remain, so each fact must stand alone.'
 
 
-_C2_INSTRUCTION_TEXT = """# Goal
+_COMBINED_EXTRACTION_INSTRUCTIONS = """# Goal
 Turn CURRENT MESSAGES into a knowledge graph: a list of entities and a list of facts (edges) between them. A good result lets an agent answer "who said, did, wants, owns, plans, feels, recommends, or knows what" without the source text.
 
 # What good output looks like
@@ -145,7 +145,7 @@ Return only the JSON object: {"extracted_entities":[{"name":"...","entity_type_i
 
 
 def _build_extract_user_prompt(context: dict[str, Any]) -> str:
-    return f"""{_C2_INSTRUCTION_TEXT}
+    return f"""{_COMBINED_EXTRACTION_INSTRUCTIONS}
 
 <ENTITY TYPES>
 {context['entity_types']}
