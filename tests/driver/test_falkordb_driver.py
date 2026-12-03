@@ -18,6 +18,7 @@ import os
 import unittest
 from datetime import UTC, datetime, timezone
 from unittest.mock import AsyncMock, MagicMock, call, patch
+from uuid import uuid4
 
 import pytest
 
@@ -507,45 +508,57 @@ class TestFalkorDriverIntegration:
 
     @pytest.mark.asyncio
     @unittest.skipIf(not HAS_FALKORDB, 'FalkorDB is not installed')
-    async def test_clear_data_group_ids_includes_saga_nodes(self):
-        """clear_data(group_ids=...) must delete Saga nodes of those groups.
-
-        Regression test: the label list only covered Entity, Episodic and
-        Community, so Saga nodes survived group-scoped deletion.
-        """
+    async def test_shared_graph_ops_clear_data_group_ids_includes_saga_nodes(self):
+        """The shared clear_data operation must delete Saga nodes in selected groups."""
         pytest.importorskip('falkordb')
 
         falkor_host = os.getenv('FALKORDB_HOST', 'localhost')
         falkor_port = os.getenv('FALKORDB_PORT', '6379')
+        prefix = f'smoke_pr10_{uuid4().hex}'
+        group_1 = f'{prefix}_g1'
+        group_2 = f'{prefix}_g2'
 
         try:
-            driver = FalkorDriver(host=falkor_host, port=falkor_port, database='test_clear_saga')
-            await driver.execute_query('MATCH (n) DETACH DELETE n')
+            driver = FalkorDriver(host=falkor_host, port=falkor_port, database='default_db')
         except Exception as e:
             pytest.skip(f'FalkorDB not available for integration test: {e}')
 
         try:
             await driver.execute_query(
-                "CREATE (:Saga {uuid: 's1', name: 'saga', group_id: 'g1', "
-                "created_at: '2024-01-01T00:00:00'})"
+                'CREATE (:Saga {uuid: $uuid, name: $name, group_id: $group_id, '
+                'created_at: $created_at})',
+                uuid=f'{prefix}_s1',
+                name='saga',
+                group_id=group_1,
+                created_at='2024-01-01T00:00:00',
             )
             await driver.execute_query(
-                "CREATE (:Entity {uuid: 'e1', name: 'x', group_id: 'g1', "
-                "created_at: '2024-01-01T00:00:00'})"
+                'CREATE (:Entity {uuid: $uuid, name: $name, group_id: $group_id, '
+                'created_at: $created_at})',
+                uuid=f'{prefix}_e1',
+                name='x',
+                group_id=group_1,
+                created_at='2024-01-01T00:00:00',
             )
             await driver.execute_query(
-                "CREATE (:Saga {uuid: 's2', name: 'other', group_id: 'g2', "
-                "created_at: '2024-01-01T00:00:00'})"
+                'CREATE (:Saga {uuid: $uuid, name: $name, group_id: $group_id, '
+                'created_at: $created_at})',
+                uuid=f'{prefix}_s2',
+                name='other',
+                group_id=group_2,
+                created_at='2024-01-01T00:00:00',
             )
 
-            await driver.graph_ops.clear_data(driver, group_ids=['g1'])
+            await driver.graph_ops.clear_data(driver, group_ids=[group_1])
 
-            records, _, _ = await driver.execute_query('MATCH (n) RETURN n.uuid AS uuid')
+            records, _, _ = await driver.execute_query(
+                'MATCH (n) WHERE n.group_id IN $group_ids RETURN n.uuid AS uuid',
+                group_ids=[group_1, group_2],
+            )
             remaining = sorted(r['uuid'] for r in records)
-            # everything in g1 is gone, including the Saga node; g2 is untouched
-            assert remaining == ['s2']
+            assert remaining == [f'{prefix}_s2']
         finally:
-            await driver.execute_query('MATCH (n) DETACH DELETE n')
+            await driver.graph_ops.clear_data(driver, group_ids=[group_1, group_2])
             await driver.close()
 
     @pytest.mark.asyncio
@@ -563,18 +576,19 @@ class TestFalkorDriverIntegration:
 
         falkor_host = os.getenv('FALKORDB_HOST', 'localhost')
         falkor_port = os.getenv('FALKORDB_PORT', '6379')
+        prefix = f'smoke_pr10_{uuid4().hex}'
+        node_uuid = f'{prefix}_bulk_1'
 
         try:
-            driver = FalkorDriver(host=falkor_host, port=falkor_port, database='test_bulk_labels')
-            await driver.execute_query('MATCH (n) DETACH DELETE n')
+            driver = FalkorDriver(host=falkor_host, port=falkor_port, database='default_db')
         except Exception as e:
             pytest.skip(f'FalkorDB not available for integration test: {e}')
 
         try:
             node = {
-                'uuid': 'bulk-1',
+                'uuid': node_uuid,
                 'name': 'BulkGuy',
-                'group_id': 'g1',
+                'group_id': prefix,
                 'summary': 's',
                 'created_at': '2024-01-01T00:00:00',
                 'labels': ['Entity', 'Person'],
@@ -589,13 +603,14 @@ class TestFalkorDriverIntegration:
                 await driver.execute_query(query, **params)
 
             records, _, _ = await driver.execute_query(
-                "MATCH (n:Entity {uuid: 'bulk-1'}) RETURN labels(n) AS labels, n.labels AS prop"
+                'MATCH (n:Entity {uuid: $uuid}) RETURN labels(n) AS labels, n.labels AS prop',
+                uuid=node_uuid,
             )
             assert len(records) == 1
             assert set(records[0]['labels']) == {'Entity', 'Person'}
             assert records[0]['prop'] is None
         finally:
-            await driver.execute_query('MATCH (n) DETACH DELETE n')
+            await driver.graph_ops.clear_data(driver, group_ids=[prefix])
             await driver.close()
 
     @pytest.mark.asyncio
@@ -616,10 +631,10 @@ class TestFalkorDriverIntegration:
 
         falkor_host = os.getenv('FALKORDB_HOST', 'localhost')
         falkor_port = os.getenv('FALKORDB_PORT', '6379')
+        prefix = f'smoke_pr10_{uuid4().hex}'
 
         try:
-            driver = FalkorDriver(host=falkor_host, port=falkor_port, database='test_tz_episodes')
-            await driver.execute_query('MATCH (n) DETACH DELETE n')
+            driver = FalkorDriver(host=falkor_host, port=falkor_port, database='default_db')
         except Exception as e:
             pytest.skip(f'FalkorDB not available for integration test: {e}')
 
@@ -627,7 +642,7 @@ class TestFalkorDriverIntegration:
             tz_plus_3 = timezone(timedelta(hours=3))
             episode = EpisodicNode(
                 name='ep-tz',
-                group_id='tz_group',
+                group_id=prefix,
                 source=EpisodeType.text,
                 source_description='test',
                 content='timezone regression content',
@@ -639,10 +654,10 @@ class TestFalkorDriverIntegration:
 
             reference = datetime(2024, 1, 1, 10, 30, tzinfo=UTC)
             episodes = await driver.episode_node_ops.retrieve_episodes(
-                driver, reference, last_n=5, group_ids=['tz_group']
+                driver, reference, last_n=5, group_ids=[prefix]
             )
 
             assert [e.name for e in episodes] == ['ep-tz']
         finally:
-            await driver.execute_query('MATCH (n) DETACH DELETE n')
+            await driver.graph_ops.clear_data(driver, group_ids=[prefix])
             await driver.close()

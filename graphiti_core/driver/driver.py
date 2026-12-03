@@ -185,8 +185,10 @@ class GraphDriver(QueryExecutor, ABC):
         return DEFAULT_SEARCH_OPERATIONS
 
     @property
-    def graph_ops(self) -> GraphMaintenanceOperations | None:
-        return None
+    def graph_ops(self) -> GraphMaintenanceOperations:
+        from graphiti_core.driver.operations.graph_ops import DEFAULT_GRAPH_OPERATIONS
+
+        return DEFAULT_GRAPH_OPERATIONS
 
 
 class _SessionTransaction(Transaction):

@@ -73,6 +73,36 @@ def _build_relate_fulltext_query(
 
 
 class RelateSearchOperations(SearchOperations):
+    async def get_embeddings_for_nodes(
+        self,
+        driver: Any,
+        nodes: list[EntityNode],
+        batch_size: int = 100,
+    ) -> dict[str, list[float]]:
+        nodes_by_group: dict[str, list[Any]] = {}
+        for node in nodes:
+            nodes_by_group.setdefault(node.group_id, []).append(node)
+        for group_id, group_nodes in nodes_by_group.items():
+            await driver.entity_node_ops.load_embeddings_bulk(
+                driver, group_nodes, group_id, batch_size
+            )
+        return {node.uuid: node.name_embedding for node in nodes if node.name_embedding}
+
+    async def get_embeddings_for_edges(
+        self,
+        driver: Any,
+        edges: list[EntityEdge],
+        batch_size: int = 100,
+    ) -> dict[str, list[float]]:
+        edges_by_group: dict[str, list[Any]] = {}
+        for edge in edges:
+            edges_by_group.setdefault(edge.group_id, []).append(edge)
+        for group_id, group_edges in edges_by_group.items():
+            await driver.entity_edge_ops.load_embeddings_bulk(
+                driver, group_edges, group_id, batch_size
+            )
+        return {edge.uuid: edge.fact_embedding for edge in edges if edge.fact_embedding}
+
     # --- Node search ---
 
     async def node_fulltext_search(

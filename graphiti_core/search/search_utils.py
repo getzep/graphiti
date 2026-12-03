@@ -32,15 +32,10 @@ from graphiti_core.helpers import (
     normalize_l2,
     semaphore_gather,
 )
-from graphiti_core.models.nodes.node_db_queries import (
-    COMMUNITY_NODE_RETURN,
-    get_entity_node_return_query,
-)
 from graphiti_core.nodes import (
     CommunityNode,
     EntityNode,
     EpisodicNode,
-    get_community_node_from_record,
     get_entity_node_from_record,
 )
 from graphiti_core.search.search_filters import (
@@ -94,55 +89,13 @@ async def get_episodes_by_mentions(
 async def get_mentioned_nodes(
     driver: GraphDriver, episodes: list[EpisodicNode]
 ) -> list[EntityNode]:
-    if driver.graph_operations_interface:
-        try:
-            return await driver.graph_operations_interface.get_mentioned_nodes(driver, episodes)
-        except NotImplementedError:
-            pass
-
-    episode_uuids = [episode.uuid for episode in episodes]
-
-    records, _, _ = await driver.execute_query(
-        """
-        MATCH (episode:Episodic)-[:MENTIONS]->(n:Entity)
-        WHERE episode.uuid IN $uuids
-        RETURN DISTINCT
-        """
-        + get_entity_node_return_query(driver.provider),
-        uuids=episode_uuids,
-        routing_='r',
-    )
-
-    nodes = [get_entity_node_from_record(record, driver.provider) for record in records]
-
-    return nodes
+    return await driver.graph_ops.get_mentioned_nodes(driver, episodes)
 
 
 async def get_communities_by_nodes(
     driver: GraphDriver, nodes: list[EntityNode]
 ) -> list[CommunityNode]:
-    if driver.graph_operations_interface:
-        try:
-            return await driver.graph_operations_interface.get_communities_by_nodes(driver, nodes)
-        except NotImplementedError:
-            pass
-
-    node_uuids = [node.uuid for node in nodes]
-
-    records, _, _ = await driver.execute_query(
-        """
-        MATCH (c:Community)-[:HAS_MEMBER]->(m:Entity)
-        WHERE m.uuid IN $uuids
-        RETURN DISTINCT
-        """
-        + COMMUNITY_NODE_RETURN,
-        uuids=node_uuids,
-        routing_='r',
-    )
-
-    communities = [get_community_node_from_record(record) for record in records]
-
-    return communities
+    return await driver.graph_ops.get_communities_by_nodes(driver, nodes)
 
 
 async def edge_fulltext_search(
@@ -909,38 +862,7 @@ def maximal_marginal_relevance(
 async def get_embeddings_for_nodes(
     driver: GraphDriver, nodes: list[EntityNode]
 ) -> dict[str, list[float]]:
-    if driver.graph_operations_interface:
-        return await driver.graph_operations_interface.node_load_embeddings_bulk(driver, nodes)
-    elif driver.provider == GraphProvider.NEPTUNE:
-        query = """
-        MATCH (n:Entity)
-        WHERE n.uuid IN $node_uuids
-        RETURN DISTINCT
-            n.uuid AS uuid,
-            split(n.name_embedding, ",") AS name_embedding
-        """
-    else:
-        query = """
-        MATCH (n:Entity)
-        WHERE n.uuid IN $node_uuids
-        RETURN DISTINCT
-            n.uuid AS uuid,
-            n.name_embedding AS name_embedding
-        """
-    results, _, _ = await driver.execute_query(
-        query,
-        node_uuids=[node.uuid for node in nodes],
-        routing_='r',
-    )
-
-    embeddings_dict: dict[str, list[float]] = {}
-    for result in results:
-        uuid: str = result.get('uuid')
-        embedding: list[float] = result.get('name_embedding')
-        if uuid is not None and embedding is not None:
-            embeddings_dict[uuid] = embedding
-
-    return embeddings_dict
+    return await driver.search_ops.get_embeddings_for_nodes(driver, nodes)
 
 
 async def get_embeddings_for_communities(
@@ -981,35 +903,4 @@ async def get_embeddings_for_communities(
 async def get_embeddings_for_edges(
     driver: GraphDriver, edges: list[EntityEdge]
 ) -> dict[str, list[float]]:
-    if driver.graph_operations_interface:
-        return await driver.graph_operations_interface.edge_load_embeddings_bulk(driver, edges)
-    elif driver.provider == GraphProvider.NEPTUNE:
-        query = """
-        MATCH (n:Entity)-[e:RELATES_TO]-(m:Entity)
-        WHERE e.uuid IN $edge_uuids
-        RETURN DISTINCT
-            e.uuid AS uuid,
-            split(e.fact_embedding, ",") AS fact_embedding
-        """
-    else:
-        query = """
-            MATCH (n:Entity)-[e:RELATES_TO]-(m:Entity)
-        WHERE e.uuid IN $edge_uuids
-        RETURN DISTINCT
-            e.uuid AS uuid,
-            e.fact_embedding AS fact_embedding
-        """
-    results, _, _ = await driver.execute_query(
-        query,
-        edge_uuids=[edge.uuid for edge in edges],
-        routing_='r',
-    )
-
-    embeddings_dict: dict[str, list[float]] = {}
-    for result in results:
-        uuid: str = result.get('uuid')
-        embedding: list[float] = result.get('fact_embedding')
-        if uuid is not None and embedding is not None:
-            embeddings_dict[uuid] = embedding
-
-    return embeddings_dict
+    return await driver.search_ops.get_embeddings_for_edges(driver, edges)

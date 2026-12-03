@@ -20,7 +20,6 @@ from graphiti_core.driver.neo4j.operations.entity_edge_ops import Neo4jEntityEdg
 from graphiti_core.driver.neo4j.operations.entity_node_ops import Neo4jEntityNodeOperations
 from graphiti_core.driver.neo4j.operations.episode_node_ops import Neo4jEpisodeNodeOperations
 from graphiti_core.driver.neo4j.operations.episodic_edge_ops import Neo4jEpisodicEdgeOperations
-from graphiti_core.driver.neo4j.operations.graph_ops import Neo4jGraphMaintenanceOperations
 from graphiti_core.driver.neo4j.operations.has_episode_edge_ops import (
     Neo4jHasEpisodeEdgeOperations,
 )
@@ -39,5 +38,4 @@ __all__ = [
     'Neo4jCommunityEdgeOperations',
     'Neo4jHasEpisodeEdgeOperations',
     'Neo4jNextEpisodeEdgeOperations',
-    'Neo4jGraphMaintenanceOperations',
 ]

@@ -7,15 +7,13 @@ from graphiti_core.driver.driver import GraphDriver
 from graphiti_core.driver.operation_utils import (
     require_community_edge_ops,
     require_community_node_ops,
-    require_entity_node_ops,
 )
 from graphiti_core.edges import CommunityEdge
 from graphiti_core.embedder import EmbedderClient
 from graphiti_core.graphiti_types import GraphitiClients, generate_prompt_response
 from graphiti_core.helpers import semaphore_gather
 from graphiti_core.llm_client import LLMClient
-from graphiti_core.models.nodes.node_db_queries import COMMUNITY_NODE_RETURN
-from graphiti_core.nodes import CommunityNode, EntityNode, get_community_node_from_record
+from graphiti_core.nodes import CommunityNode, EntityNode
 from graphiti_core.prompts import prompt_library
 from graphiti_core.prompts.summarize_nodes import Summary, SummaryDescription
 from graphiti_core.utils.datetime_utils import utc_now
@@ -37,68 +35,7 @@ async def get_community_clusters(
     group_ids: list[str] | None,
     max_coroutines: int | None = None,
 ) -> list[list[EntityNode]]:
-    if driver.graph_operations_interface:
-        try:
-            return await driver.graph_operations_interface.get_community_clusters(driver, group_ids)
-        except NotImplementedError:
-            pass
-
-    community_clusters: list[list[EntityNode]] = []
-
-    if group_ids is None:
-        group_id_values, _, _ = await driver.execute_query(
-            """
-            MATCH (n:Entity)
-            WHERE n.group_id IS NOT NULL
-            RETURN
-                collect(DISTINCT n.group_id) AS group_ids
-            """
-        )
-
-        group_ids = group_id_values[0]['group_ids'] if group_id_values else []
-
-    group_ids = group_ids or []
-
-    for group_id in group_ids:
-        projection: dict[str, list[Neighbor]] = {}
-        nodes = await require_entity_node_ops(driver).get_by_group_ids(driver, [group_id])
-        for node in nodes:
-            match_query = """
-                MATCH (n:Entity {group_id: $group_id, uuid: $uuid})-[e:RELATES_TO]-(m: Entity {group_id: $group_id})
-            """
-            records, _, _ = await driver.execute_query(
-                match_query
-                + """
-                WITH count(e) AS count, m.uuid AS uuid
-                RETURN
-                    uuid,
-                    count
-                """,
-                uuid=node.uuid,
-                group_id=group_id,
-            )
-
-            projection[node.uuid] = [
-                Neighbor(node_uuid=record['uuid'], edge_count=record['count']) for record in records
-            ]
-
-        cluster_uuids = label_propagation(projection)
-
-        community_clusters.extend(
-            list(
-                await semaphore_gather(
-                    *[
-                        require_entity_node_ops(driver).get_by_uuids(
-                            driver, cluster, group_id=group_id
-                        )
-                        for cluster in cluster_uuids
-                    ],
-                    max_coroutines=max_coroutines,
-                )
-            )
-        )
-
-    return community_clusters
+    return await driver.graph_ops.get_community_clusters(driver, group_ids, max_coroutines)
 
 
 def label_propagation(projection: dict[str, list[Neighbor]]) -> list[list[str]]:
@@ -297,95 +234,13 @@ async def build_communities(
 
 
 async def remove_communities(driver: GraphDriver, group_ids: list[str] | None = None):
-    if driver.graph_operations_interface:
-        try:
-            return await driver.graph_operations_interface.remove_communities(
-                driver, group_ids=group_ids
-            )
-        except NotImplementedError:
-            pass
-
-    if driver.graph_ops:
-        return await driver.graph_ops.remove_communities(driver, group_ids=group_ids)
-
-    if group_ids:
-        await driver.execute_query(
-            """
-            MATCH (c:Community)
-            WHERE c.group_id IN $group_ids
-            DETACH DELETE c
-            """,
-            group_ids=group_ids,
-        )
-    else:
-        await driver.execute_query(
-            """
-            MATCH (c:Community)
-            DETACH DELETE c
-            """
-        )
+    return await driver.graph_ops.remove_communities(driver, group_ids)
 
 
 async def determine_entity_community(
     driver: GraphDriver, entity: EntityNode
 ) -> tuple[CommunityNode | None, bool]:
-    if driver.graph_operations_interface:
-        try:
-            return await driver.graph_operations_interface.determine_entity_community(
-                driver, entity
-            )
-        except NotImplementedError:
-            pass
-
-    # Check if the node is already part of a community
-    records, _, _ = await driver.execute_query(
-        """
-        MATCH (c:Community)-[:HAS_MEMBER]->(n:Entity {uuid: $entity_uuid})
-        RETURN
-        """
-        + COMMUNITY_NODE_RETURN,
-        entity_uuid=entity.uuid,
-    )
-
-    if len(records) > 0:
-        return get_community_node_from_record(records[0]), False
-
-    # If the node has no community, add it to the mode community of surrounding entities
-    match_query = """
-        MATCH (c:Community)-[:HAS_MEMBER]->(m:Entity)-[:RELATES_TO]-(n:Entity {uuid: $entity_uuid})
-    """
-    records, _, _ = await driver.execute_query(
-        match_query
-        + """
-        RETURN
-        """
-        + COMMUNITY_NODE_RETURN,
-        entity_uuid=entity.uuid,
-    )
-
-    communities: list[CommunityNode] = [
-        get_community_node_from_record(record) for record in records
-    ]
-
-    community_map: dict[str, int] = defaultdict(int)
-    for community in communities:
-        community_map[community.uuid] += 1
-
-    community_uuid = None
-    max_count = 0
-    for uuid, count in community_map.items():
-        if count > max_count:
-            community_uuid = uuid
-            max_count = count
-
-    if max_count == 0:
-        return None, False
-
-    for community in communities:
-        if community.uuid == community_uuid:
-            return community, True
-
-    return None, False
+    return await driver.graph_ops.determine_entity_community(driver, entity)
 
 
 async def update_community(

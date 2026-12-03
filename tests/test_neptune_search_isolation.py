@@ -40,7 +40,6 @@ class StubNeptuneDriver:
     provider = GraphProvider.NEPTUNE
     search_ops = SearchOperations()
     fulltext_syntax = ''
-    graph_operations_interface = None
 
     def __init__(self):
         self.calls: list[tuple[str, dict[str, Any]]] = []

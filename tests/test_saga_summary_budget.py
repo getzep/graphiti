@@ -78,11 +78,6 @@ class _FakeGraphOperations:
     async def saga_node_get_by_uuid(self, _cls, _driver, uuid: str):
         return SagaNode(uuid=uuid, name='test saga', group_id='graph-1', created_at=_dt(0))
 
-    async def saga_get_episode_contents(self, _driver, _saga_uuid, since=None, limit=200):
-        assert since is None
-        assert limit == MAX_SAGA_EPISODES_FOR_SUMMARY
-        return self.episodes
-
     async def saga_node_save(self, saga, _driver):
         self.saved_saga = saga
 
@@ -103,7 +98,18 @@ class _FakeLLMClient:
 
 def _make_graphiti(operations, llm):
     graphiti = Graphiti.__new__(Graphiti)
-    driver = SimpleNamespace(graph_operations_interface=operations)
+
+    async def execute_query(_query, **_kwargs):
+        records = [
+            {'content': content, 'valid_at': valid_at, 'created_at': created_at}
+            for content, valid_at, created_at in operations.episodes
+        ]
+        return records, None, None
+
+    driver = SimpleNamespace(
+        graph_operations_interface=operations,
+        execute_query=AsyncMock(side_effect=execute_query),
+    )
     driver._database = 'graph-1'
 
     async def get_saga_by_uuid(executor, uuid):
