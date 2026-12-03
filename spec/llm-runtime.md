@@ -25,9 +25,7 @@ There are no caller-invented model nicknames. Bind `LLMModel` instances to local
 Python variables and pass those variables into `PromptRoutes`.
 
 Unknown prompt names are constructor / type errors on the nested dataclasses.
-Graphiti keeps the legacy module-level prompt path when no chat library or runtime is configured.
-The package-level `prompt_library` also keeps its `list[Message]` builders.
-The runtime uses the separate `ChatPromptLibrary` API.
+Graphiti uses ``ChatPromptLibrary`` (``default_chat_prompt_library`` by default) for all prompt construction.
 
 ## 2. Constructor precedence
 
@@ -37,9 +35,9 @@ Graphiti(..., llm_client=..., prompt_library=..., llm_runtime=...)
 
 - `llm_runtime` with `llm_client` or `prompt_library` → `ValueError`
 - Only `llm_runtime` → runtime owns the transports and prompts
-- Only `prompt_library` → legacy `llm_client` + configured chat library
-- Neither → legacy `llm_client` + module-level prompt builders; Graphiti keeps
-  `prompt_library` unset
+- Only `prompt_library` → `llm_client` + configured `ChatPromptLibrary`
+- Neither → `llm_client` + `default_chat_prompt_library`; Graphiti keeps
+  `prompt_library` unset (`None`) on the instance
 
 ## 3. Builder resolution
 

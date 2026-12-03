@@ -738,9 +738,8 @@ Unspecified prompts keep the built-in defaults. Returning ``list[Message]`` from
 ``TypeError`` — migrate with ``return ChatPrompt(system=..., user=...)``. Unicode handling is applied
 via ``ChatPrompt.as_messages()``.
 
-The package-level ``prompt_library`` keeps the existing ``list[Message]`` API.
-The opt-in prompt customization API uses ``ChatPromptLibrary`` and
-``DefaultChatPromptLibrary``.
+The prompt customization API uses ``ChatPromptLibrary``,
+``DefaultChatPromptLibrary``, and ``default_chat_prompt_library``.
 
 For per-prompt routing across providers, pass an opt-in ``llm_runtime``. Create
 one ``LLMTransport`` for each provider client. Each ``LLMModel`` binds a provider

@@ -29,7 +29,7 @@ from graphiti_core.prompts.lib import (
     get_prompt_builder,
     resolve_response_model,
 )
-from graphiti_core.prompts.models import Message, PromptFunction
+from graphiti_core.prompts.models import Message
 from graphiti_core.prompts.names import PromptName
 from graphiti_core.tracer import Tracer
 
@@ -59,7 +59,7 @@ class GraphitiClients(BaseModel):
     ) -> dict[str, Any]:
         """Resolve prompt text + fixed schema and call the LLM.
 
-        Legacy path (no runtime): builder → ChatPrompt.as_messages → llm_client.generate_response.
+        Default path (no runtime): builder → ChatPrompt.as_messages → llm_client.generate_response.
         Runtime path: LLMRuntime.complete. ``model_size`` is forwarded on both paths.
         Schemas come from the immutable builtin registry, not the user library.
         """
@@ -92,25 +92,19 @@ class GraphitiClients(BaseModel):
         )
 
 
-def uses_prompt_routing(clients: GraphitiClients | None) -> bool:
-    return isinstance(clients, GraphitiClients) and (
-        clients.llm_runtime is not None or clients.prompt_library is not None
-    )
-
-
 def resolve_prompt_messages(
     prompt_name: PromptName,
-    legacy_prompt: PromptFunction,
     context: dict[str, Any],
     *,
     clients: GraphitiClients | None = None,
 ) -> list[Message]:
-    if clients is not None and clients.llm_runtime is not None:
-        model = clients.llm_runtime.resolve_model(prompt_name)
-        return clients.llm_runtime.resolve_builder(prompt_name, model)(context).as_messages()
-    if clients is not None and clients.prompt_library is not None:
-        return get_prompt_builder(clients.prompt_library, prompt_name)(context).as_messages()
-    return legacy_prompt(context)
+    llm_runtime = getattr(clients, 'llm_runtime', None)
+    if llm_runtime is not None:
+        model = llm_runtime.resolve_model(prompt_name)
+        return llm_runtime.resolve_builder(prompt_name, model)(context).as_messages()
+    prompt_library = getattr(clients, 'prompt_library', None)
+    library = prompt_library if prompt_library is not None else default_chat_prompt_library
+    return get_prompt_builder(library, prompt_name)(context).as_messages()
 
 
 class GeneratePromptResponseKwargs(TypedDict, total=False):
@@ -125,7 +119,6 @@ class GeneratePromptResponseKwargs(TypedDict, total=False):
 async def generate_prompt_response(
     llm_client: LLMClient,
     prompt_name: PromptName,
-    legacy_prompt: PromptFunction,
     context: dict[str, Any],
     *,
     clients: GraphitiClients | None = None,
@@ -135,7 +128,7 @@ async def generate_prompt_response(
     group_id: str | None = None,
     attribute_extraction: bool = False,
 ) -> dict[str, Any]:
-    if uses_prompt_routing(clients) and clients is not None:
+    if isinstance(clients, GraphitiClients):
         return await clients.complete_prompt(
             prompt_name,
             context,
@@ -146,8 +139,11 @@ async def generate_prompt_response(
             max_tokens=max_tokens,
         )
 
+    resolved_model = resolve_response_model(prompt_name, response_model)
+    messages = resolve_prompt_messages(prompt_name, context, clients=clients)
+
     kwargs: GeneratePromptResponseKwargs = {
-        'response_model': response_model,
+        'response_model': resolved_model,
         'prompt_name': prompt_name,
     }
     if max_tokens is not None:
@@ -159,4 +155,4 @@ async def generate_prompt_response(
     if attribute_extraction:
         kwargs['attribute_extraction'] = True
 
-    return await llm_client.generate_response(legacy_prompt(context), **kwargs)
+    return await llm_client.generate_response(messages, **kwargs)

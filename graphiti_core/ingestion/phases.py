@@ -42,7 +42,7 @@ from graphiti_core.errors import (
     UnitExpiredError,
     UnitInProgressError,
 )
-from graphiti_core.graphiti_types import GraphitiClients, uses_prompt_routing
+from graphiti_core.graphiti_types import GraphitiClients
 from graphiti_core.helpers import semaphore_gather
 from graphiti_core.ingestion.change_set import (
     ChangeSet,
@@ -1157,11 +1157,10 @@ async def _repair_edges(
     if not collided:
         return
 
-    resolver_kwargs: dict[str, Any] = {'clients': clients} if uses_prompt_routing(clients) else {}
     decisions = await semaphore_gather(
         *[
             decide_edge_against_candidates(
-                clients.llm_client, edge, duplicates, invalidations, **resolver_kwargs
+                clients.llm_client, edge, duplicates, invalidations, clients=clients
             )
             for edge, duplicates, invalidations in collided
         ],

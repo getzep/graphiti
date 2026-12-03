@@ -7,9 +7,9 @@ import pytest
 from graphiti_core.graphiti_types import GraphitiClients, resolve_prompt_messages
 from graphiti_core.llm_client.client import LLMClient
 from graphiti_core.llm_client.prompt_config import LLMTransport
-from graphiti_core.prompts import create_prompt_library
+from graphiti_core.prompts import create_prompt_library, default_chat_prompt_library
 from graphiti_core.prompts.extract_nodes import ExtractedEntities
-from graphiti_core.prompts.models import ChatPrompt, Message, SystemMessage, UserMessage
+from graphiti_core.prompts.models import ChatPrompt, SystemMessage, UserMessage
 
 
 def _clients(library=None, llm=None) -> GraphitiClients:
@@ -153,16 +153,16 @@ async def test_complete_prompt_routes_to_runtime_when_set():
     assert clients.llm_client.generate_response.await_count == 0
 
 
-def test_resolve_prompt_messages_uses_legacy_prompt_without_clients():
-    legacy_messages = [Message(role='user', content='legacy prompt')]
+def test_resolve_prompt_messages_uses_default_library_without_clients():
+    context = {'saga_name': 'test saga'}
+    expected = default_chat_prompt_library.summarize_sagas.summarize_saga(context).as_messages()
 
     messages = resolve_prompt_messages(
         'summarize_sagas.summarize_saga',
-        lambda _context: legacy_messages,
-        {'saga_name': 'test saga'},
+        context,
     )
 
-    assert messages == legacy_messages
+    assert messages == expected
 
 
 def test_resolve_prompt_messages_uses_prompt_library_override():
@@ -180,7 +180,6 @@ def test_resolve_prompt_messages_uses_prompt_library_override():
 
     messages = resolve_prompt_messages(
         'summarize_sagas.summarize_saga',
-        lambda _context: [Message(role='user', content='legacy prompt')],
         {'saga_name': 'test saga'},
         clients=clients,
     )

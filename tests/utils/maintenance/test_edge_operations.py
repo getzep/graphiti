@@ -7,6 +7,12 @@ from pydantic import BaseModel, create_model
 
 from graphiti_core.edges import EntityEdge
 from graphiti_core.nodes import EntityNode, EpisodicNode
+from graphiti_core.prompts import (
+    ChatPrompt,
+    SystemMessage,
+    UserMessage,
+    default_chat_prompt_library,
+)
 from graphiti_core.prompts.extract_edges import Edge as ExtractedEdge
 from graphiti_core.prompts.extract_edges import (
     ExtractedEdges,
@@ -804,6 +810,7 @@ async def test_resolve_extracted_edges_fast_path_deduplication(monkeypatch):
         existing_edges,
         episode,
         edge_type_candidates=None,
+        clients=None,
     ):
         nonlocal resolve_call_count
         resolve_call_count += 1
@@ -927,6 +934,7 @@ async def test_resolve_extracted_edges_fast_path_deduplicates_reverse_direction_
         existing_edges,
         episode,
         edge_type_candidates=None,
+        clients=None,
     ):
         nonlocal resolve_call_count
         resolve_call_count += 1
@@ -2008,8 +2016,10 @@ async def test_extract_edge_timestamps_prefers_edge_reference_time(monkeypatch):
         content=edge.fact,
         valid_at=episode_reference_time,
     )
-    prompt = MagicMock(return_value=[])
-    monkeypatch.setattr(edge_ops.prompt_library.extract_edges, 'extract_timestamps', prompt)
+    prompt = MagicMock(
+        return_value=ChatPrompt(system=SystemMessage(content='s'), user=UserMessage(content='u'))
+    )
+    monkeypatch.setattr(default_chat_prompt_library.extract_edges, 'extract_timestamps', prompt)
     apply_timestamps = MagicMock()
     monkeypatch.setattr(edge_ops, 'apply_extracted_timestamps', apply_timestamps)
     llm_client = MagicMock()

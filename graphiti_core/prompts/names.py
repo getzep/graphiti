@@ -27,7 +27,6 @@ PromptGroup = Literal[
     'dedupe_edges',
     'summarize_nodes',
     'summarize_sagas',
-    'eval',
 ]
 
 PromptName = Literal[
@@ -36,13 +35,9 @@ PromptName = Literal[
     'extract_nodes.extract_message',
     'extract_nodes.extract_json',
     'extract_nodes.extract_text',
-    'extract_nodes.classify_nodes',
     'extract_nodes.extract_attributes',
-    'extract_nodes.extract_summary',
     'extract_nodes.extract_summaries_batch',
     'extract_nodes.extract_entity_summaries_from_episodes',
-    'dedupe_nodes.node',
-    'dedupe_nodes.node_list',
     'dedupe_nodes.nodes',
     'extract_edges.edge',
     'extract_edges.extract_attributes',
@@ -51,11 +46,6 @@ PromptName = Literal[
     'extract_nodes_and_edges.extract_message',
     'dedupe_edges.resolve_edge',
     'summarize_nodes.summarize_pair',
-    'summarize_nodes.summarize_context',
     'summarize_nodes.summary_description',
     'summarize_sagas.summarize_saga',
-    'eval.query_expansion',
-    'eval.qa_prompt',
-    'eval.eval_prompt',
-    'eval.eval_add_episode_results',
 ]

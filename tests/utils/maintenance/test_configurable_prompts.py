@@ -221,7 +221,7 @@ async def test_resolve_edges_uses_injected_prompt_library():
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize('configured', [True, False])
-async def test_resolve_extracted_edges_forwards_clients_only_for_prompt_routing(
+async def test_resolve_extracted_edges_forwards_clients(
     monkeypatch,
     configured: bool,
 ):
@@ -259,10 +259,7 @@ async def test_resolve_extracted_edges_forwards_clients_only_for_prompt_routing(
     )
 
     resolver.assert_awaited_once()
-    if configured:
-        assert resolver.await_args.kwargs['clients'] is clients
-    else:
-        assert 'clients' not in resolver.await_args.kwargs
+    assert resolver.await_args.kwargs['clients'] is clients
 
 
 @pytest.mark.asyncio

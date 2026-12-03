@@ -15,11 +15,11 @@ limitations under the License.
 """
 
 from abc import ABC, abstractmethod
-from typing import Any, Protocol, TypedDict
+from typing import Any
 
 from pydantic import BaseModel, Field
 
-from .models import ChatPrompt, Message, PromptFunction, PromptVersion
+from .models import ChatPrompt, Message
 from .prompt_helpers import to_prompt_json
 
 
@@ -76,20 +76,6 @@ class BatchEdgeTimestamps(BaseModel):
     timestamps: list[EdgeTimestamps] = Field(
         ..., description='Timestamps for each fact, in the same order as the input facts'
     )
-
-
-class Prompt(Protocol):
-    edge: PromptVersion
-    extract_attributes: PromptVersion
-    extract_timestamps: PromptVersion
-    extract_timestamps_batch: PromptVersion
-
-
-class Versions(TypedDict):
-    edge: PromptFunction
-    extract_attributes: PromptFunction
-    extract_timestamps: PromptFunction
-    extract_timestamps_batch: PromptFunction
 
 
 def edge(context: dict[str, Any]) -> list[Message]:
@@ -330,14 +316,6 @@ Return one timestamps entry per fact, in the same order.
 """,
         ),
     ]
-
-
-versions: Versions = {
-    'edge': edge,
-    'extract_attributes': extract_attributes,
-    'extract_timestamps': extract_timestamps,
-    'extract_timestamps_batch': extract_timestamps_batch,
-}
 
 
 class ExtractEdgesPrompts(ABC):
