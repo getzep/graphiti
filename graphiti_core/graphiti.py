@@ -690,47 +690,45 @@ class Graphiti:
         since = saga.last_summarized_at
         existing_summary = truncate_at_sentence(saga.summary or '', SAGA_SUMMARY_MAX_CHARS)
 
-        episodes_data: list[tuple[str, datetime | None, datetime]] | None = None
-        if episodes_data is None:
-            if since is not None:
-                records, _, _ = await driver.execute_query(
-                    """
-                    MATCH (s:Saga {uuid: $saga_uuid, group_id: $group_id})
-                          -[:HAS_EPISODE]->(e:Episodic {group_id: $group_id})
-                    WHERE e.group_id = s.group_id AND e.created_at IS NOT NULL AND e.created_at > $since
-                    RETURN e.content AS content, e.valid_at AS valid_at, e.created_at AS created_at
-                    ORDER BY e.created_at ASC, e.valid_at ASC
-                    LIMIT $limit
-                    """,
-                    saga_uuid=saga_id,
-                    group_id=group_id,
-                    since=since,
-                    limit=max_episodes,
-                    routing_='r',
-                )
-            else:
-                records, _, _ = await driver.execute_query(
-                    """
-                    MATCH (s:Saga {uuid: $saga_uuid, group_id: $group_id})
-                          -[:HAS_EPISODE]->(e:Episodic {group_id: $group_id})
-                    WHERE e.group_id = s.group_id AND e.created_at IS NOT NULL
-                    RETURN e.content AS content, e.valid_at AS valid_at, e.created_at AS created_at
-                    ORDER BY e.created_at ASC, e.valid_at ASC
-                    LIMIT $limit
-                    """,
-                    saga_uuid=saga_id,
-                    group_id=group_id,
-                    limit=max_episodes,
-                    routing_='r',
-                )
-            from graphiti_core.helpers import parse_db_date
+        if since is not None:
+            records, _, _ = await driver.execute_query(
+                """
+                MATCH (s:Saga {uuid: $saga_uuid, group_id: $group_id})
+                      -[:HAS_EPISODE]->(e:Episodic {group_id: $group_id})
+                WHERE e.group_id = s.group_id AND e.created_at IS NOT NULL AND e.created_at > $since
+                RETURN e.content AS content, e.valid_at AS valid_at, e.created_at AS created_at
+                ORDER BY e.created_at ASC, e.valid_at ASC
+                LIMIT $limit
+                """,
+                saga_uuid=saga_id,
+                group_id=group_id,
+                since=since,
+                limit=max_episodes,
+                routing_='r',
+            )
+        else:
+            records, _, _ = await driver.execute_query(
+                """
+                MATCH (s:Saga {uuid: $saga_uuid, group_id: $group_id})
+                      -[:HAS_EPISODE]->(e:Episodic {group_id: $group_id})
+                WHERE e.group_id = s.group_id AND e.created_at IS NOT NULL
+                RETURN e.content AS content, e.valid_at AS valid_at, e.created_at AS created_at
+                ORDER BY e.created_at ASC, e.valid_at ASC
+                LIMIT $limit
+                """,
+                saga_uuid=saga_id,
+                group_id=group_id,
+                limit=max_episodes,
+                routing_='r',
+            )
+        from graphiti_core.helpers import parse_db_date
 
-            episodes_data = []
-            for r in records:
-                content = r.get('content')
-                created_at = parse_db_date(r.get('created_at'))
-                if content and created_at is not None:
-                    episodes_data.append((content, parse_db_date(r.get('valid_at')), created_at))
+        episodes_data: list[tuple[str, datetime | None, datetime]] = []
+        for r in records:
+            content = r.get('content')
+            created_at = parse_db_date(r.get('created_at'))
+            if content and created_at is not None:
+                episodes_data.append((content, parse_db_date(r.get('valid_at')), created_at))
 
         if not episodes_data:
             saga._summary_episodes_fetched = 0
