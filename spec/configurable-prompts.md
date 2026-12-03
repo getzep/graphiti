@@ -106,10 +106,10 @@ LLM responses compatible with the response model used at that call site.
 The `prompt_name` passed to LLM clients must remain stable. Prompt customization must not
 rename telemetry or token-tracking keys.
 
-### 3.8. Backward-Compatible Imports
+### 3.8. Default Prompt Library Import
 
-The existing module-level default prompt library import must remain available. Existing code
-that imports the default prompt library for direct prompt rendering must continue to work.
+Code that renders a default prompt directly must import ``default_chat_prompt_library``. The
+legacy module-level ``prompt_library`` is removed in Graphiti 1.0.
 
 ### 3.9. No Global Runtime Mutation
 
@@ -226,6 +226,8 @@ The prompt library must contain these prompt groups:
 5. `dedupe_edges`
 6. `summarize_nodes`
 7. `summarize_sagas`
+8. `classify_entity_subtype`
+9. `classify_edge_subtype`
 
 ### 5.2. Prompt Functions By Group
 
@@ -261,43 +263,31 @@ summarize_nodes:
 
 summarize_sagas:
   summarize_saga
+
+classify_entity_subtype:
+  classify
+
+classify_edge_subtype:
+  classify
 ```
 
-### 5.3. Prompt Library Implementation Map
+### 5.3. Default Chat Prompt Library
 
-Graphiti must keep an implementation map that contains raw prompt functions before wrapping.
-This map is the canonical source for defaults and merging.
+``DefaultChatPromptLibrary`` is the canonical source for the default prompt functions.
+``default_chat_prompt_library`` is the shared instance of this class. Graphiti does not keep
+a separate implementation map or a versioned prompt registry.
+
+### 5.4. Prompt Message Rendering
+
+Every prompt function returns a ``ChatPrompt``. ``ChatPrompt.as_messages()`` converts the
+prompt to ``list[Message]`` and appends the do-not-escape-unicode suffix to the system message.
 
 Pseudocode:
 
 ```text
-DEFAULT_PROMPT_LIBRARY_IMPL = {
-    "extract_nodes": extract_nodes_versions,
-    "dedupe_nodes": dedupe_nodes_versions,
-    "extract_edges": extract_edges_versions,
-    "extract_nodes_and_edges": extract_nodes_and_edges_versions,
-    "dedupe_edges": dedupe_edges_versions,
-    "summarize_nodes": summarize_nodes_versions,
-    "summarize_sagas": summarize_sagas_versions,
-    "eval": eval_versions,
-}
-```
-
-### 5.4. Prompt Function Wrapping
-
-Every prompt function in a library created by Graphiti must be wrapped in a callable wrapper.
-The wrapper must call the raw prompt function, then append the do-not-escape-unicode suffix to
-every system message.
-
-Pseudocode:
-
-```text
-function wrapped_prompt(context):
-    messages = raw_prompt_function(context)
-    for message in messages:
-        if message.role == "system":
-            message.content = message.content + DO_NOT_ESCAPE_UNICODE
-    return messages
+function as_messages(prompt):
+    system = prompt.system + DO_NOT_ESCAPE_UNICODE
+    return [Message("system", system), Message("user", prompt.user)]
 ```
 
 ### 5.5. Validation
@@ -351,10 +341,12 @@ GraphitiClients:
 
 ### 6.3. Runtime Access Rule
 
-Prompt-consuming call sites pass the legacy prompt builder and the optional ``clients`` bundle
-to ``generate_prompt_response``. The helper uses ``clients.complete_prompt`` only when ``clients``
-is a ``GraphitiClients`` instance with a runtime or chat prompt library. Otherwise, it calls the
-legacy module-level prompt builder at call time.
+Prompt-consuming call sites pass the prompt name, the context, and the optional ``clients``
+bundle to ``generate_prompt_response``. The helper resolves the prompt builder in this order:
+
+1. The ``llm_runtime`` on ``clients``, when it is set.
+2. The ``prompt_library`` on ``clients``, when it is set.
+3. ``default_chat_prompt_library``.
 
 Direct calls to ``GraphitiClients.complete_prompt`` use ``default_chat_prompt_library`` when no
 chat prompt library is configured.
@@ -375,70 +367,24 @@ The Graphiti constructor must:
 
 Graphiti methods that build prompts must use ``generate_prompt_response``.
 
-The saga summary flow passes the module-level legacy builder:
+The saga summary flow passes the prompt name and the ``clients`` bundle:
 
 ```text
 generate_prompt_response(
     self.llm_client,
     "summarize_sagas.summarize_saga",
-    prompt_library.summarize_sagas.summarize_saga,
     context,
     clients=self.clients,
 )
 ```
 
-### 7.3. Node Maintenance Operations
+### 7.3. Maintenance Operations
 
-Node maintenance operations must pass the module-level legacy builder and the optional
-``clients`` bundle to ``generate_prompt_response``.
-
-Required changes:
-
-1. `extract_nodes` keeps accepting `clients`.
-2. `_extract_nodes_single` and `_call_extraction_llm` pass ``clients`` through.
-3. `_call_extraction_llm` reads the module-level builder for `extract_message`,
-   `extract_text`, or `extract_json` at call time.
-4. `_resolve_with_llm`, `_extract_entity_attributes`, and `_process_summary_flight` pass the
-   legacy module-level builder to the helper.
-
-### 7.4. Edge Maintenance Operations
-
-Edge maintenance operations must pass the module-level legacy builder and the optional
-``clients`` bundle to ``generate_prompt_response``.
-
-Required changes:
-
-1. `extract_edges` passes the module-level `extract_edges.edge` builder.
-2. `resolve_extracted_edges` passes `clients` to each `resolve_extracted_edge` call.
-3. `resolve_extracted_edge` passes the legacy builders for edge deduplication and attributes.
-4. `_extract_edge_timestamps` passes the legacy timestamp builder.
-
-### 7.5. Combined Extraction Operations
-
-Combined extraction must pass the module-level legacy builder and the optional ``clients``
-bundle to ``generate_prompt_response``.
-
-Required changes:
-
-1. `extract_nodes_and_edges` passes the module-level combined extraction builder.
-2. Batch timestamp extraction passes the module-level batch timestamp builder.
-
-### 7.6. Community Operations
-
-Community operations keep their existing positional arguments and add an optional keyword-only
-``clients`` parameter to each prompt-consuming helper.
-
-Required changes:
-
-1. Each helper passes the legacy builder to ``generate_prompt_response``.
-2. Nested helper calls pass ``clients`` onward.
-3. Graphiti call sites keep the main positional arguments and add ``clients=clients``.
-
-### 7.7. Bulk Utilities
-
-Bulk utilities pass ``GraphitiClients`` to node and edge maintenance functions. Those functions
-use the configured chat prompt library or runtime when present, and keep the legacy prompt
-path otherwise.
+Node, edge, combined extraction, community, subtype classification, and bulk maintenance
+operations pass the prompt name and the optional ``clients`` bundle to
+``generate_prompt_response``. Nested helper calls pass ``clients`` onward. Community
+operations keep their existing positional arguments and accept ``clients`` as an optional
+keyword-only parameter.
 
 ### 7.8. MCP Server Adoption
 
@@ -458,11 +404,10 @@ If service-level prompt configuration is added later, it must pass a `prompt_lib
 the Graphiti constructor. If it accepts partial overrides, it must first compose them with
 `create_prompt_library(overrides)`. It must not mutate the module-level default prompt library.
 
-### 7.10. Eval Prompt Adoption
+### 7.10. Eval Prompts
 
-Eval prompt functions remain part of the prompt library and remain available from the default
-prompt library. Runtime Graphiti code does not currently call eval prompts. Eval code that
-directly imports the default prompt library may continue to do so.
+The library does not contain eval prompts. The evaluation harness in ``tests/evals/`` defines
+its own evaluation prompt.
 
 ## 8. Error Handling
 
@@ -517,14 +462,24 @@ Prompt library function must be callable: <group>.<function>
 
 Existing Graphiti constructor calls must continue to work without modification.
 
-### 9.2. Existing Prompt Imports
+### 9.2. Removed Prompt Imports
 
-Existing imports of the default prompt library must continue to work:
+Graphiti 1.0 removes the legacy versioned prompt library. These names are not available:
 
 ```text
-from graphiti_core.prompts import prompt_library
-from graphiti_core.prompts.lib import prompt_library
+graphiti_core.prompts.prompt_library
+graphiti_core.prompts.PromptFunction
+graphiti_core.prompts.PromptVersion
+graphiti_core.prompts.lib.PromptLibrary
+graphiti_core.prompts.lib.PromptLibraryImpl
+graphiti_core.prompts.lib.PROMPT_LIBRARY_IMPL
+graphiti_core.prompts.lib.VersionWrapper
+graphiti_core.prompts.lib.PromptTypeWrapper
+graphiti_core.prompts.lib.PromptLibraryWrapper
+graphiti_core.prompts.eval
 ```
+
+Use ``default_chat_prompt_library`` or ``create_prompt_library(overrides)`` instead.
 
 ### 9.3. Existing Prompt Names
 
@@ -532,9 +487,8 @@ Existing `prompt_name` strings passed to `generate_response` must not change.
 
 ### 9.4. Existing Tests
 
-Tests that monkeypatch module-level legacy prompt imports must continue to work because
-call sites read the builder at call time. Tests that directly render default prompts may
-continue using the module-level default prompt library.
+Tests that replace a default prompt function patch ``default_chat_prompt_library``. Call
+sites resolve the builder at call time, so the patch takes effect.
 
 ### 9.5. Type Checking
 
@@ -663,12 +617,12 @@ without cross-contamination.
 
 ### 12.5. Runtime Coverage Acceptance
 
-Every runtime prompt call in Graphiti core uses the instance prompt library, not the
-module-level default prompt library.
+Every runtime prompt call in Graphiti core uses the instance prompt library when one is
+configured, and ``default_chat_prompt_library`` otherwise.
 
 ### 12.6. Backward Compatibility Acceptance
 
-Existing public imports and constructor calls continue to work.
+Existing constructor calls continue to work. Section 9.2 lists the removed imports.
 
 ### 12.7. Validation Acceptance
 

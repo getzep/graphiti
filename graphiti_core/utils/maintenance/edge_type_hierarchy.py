@@ -27,9 +27,6 @@ from graphiti_core.nodes import EntityNode, EpisodicNode
 from graphiti_core.prompts.classify_edge_subtype import (
     EdgeSubtypeClassification,
 )
-from graphiti_core.prompts.classify_edge_subtype import (
-    classify as classify_edge_subtype_prompt,
-)
 
 logger = logging.getLogger(__name__)
 
@@ -189,8 +186,8 @@ async def classify_edge_subtypes(
                 result = await generate_prompt_response(
                     clients.llm_client,
                     'classify_edge_subtype.classify',
-                    classify_edge_subtype_prompt,
                     context,
+                    clients=clients,
                     response_model=EdgeSubtypeClassification,
                     model_size=ModelSize.small,
                     group_id=edge.group_id,
