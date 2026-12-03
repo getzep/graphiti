@@ -712,13 +712,13 @@ async def test_remove_episode_rebuilds_summary_from_remaining_episodes(
         pytest.param(
             {'summaries': []},
             False,
-            'Alice summary',
+            'Alice summary from removed episode',
             id='model_skips_entity-no_remaining_facts',
         ),
         pytest.param(
             {'summaries': [{'name': 'Alicia', 'summary': 'Not the stored name.'}]},
             False,
-            'Alice summary',
+            'Alice summary from removed episode',
             id='model_names_unknown_entity-no_remaining_facts',
         ),
         pytest.param(
@@ -751,7 +751,9 @@ async def test_remove_episode_keeps_summary_when_rebuild_returns_none(
     calling the model, so a skipped (or unknown-named) entity used to be saved
     with an empty summary. When the entity still has remaining facts, the
     summary is now reconstructed from them; only a fact-less entity keeps its
-    old summary.
+    old summary. The remaining edge expires in the future even though its
+    expired_at transaction timestamp is already set, so reconstruction must
+    not discard it and restore the removed episode's summary instead.
     """
     mock_llm_client.generate_response = AsyncMock(return_value=rebuild_response)
     graphiti = Graphiti(
@@ -788,7 +790,7 @@ async def test_remove_episode_keeps_summary_when_rebuild_returns_none(
         group_id=group_id,
         labels=['Entity', 'Person'],
         created_at=now,
-        summary='Alice summary',
+        summary='Alice summary from removed episode',
     )
     await alice.generate_name_embedding(mock_embedder)
 
@@ -811,6 +813,8 @@ async def test_remove_episode_keeps_summary_when_rebuild_returns_none(
             fact='Alice works with Bob',
             episodes=[episode2.uuid],
             valid_at=now,
+            expired_at=now,
+            invalid_at=now + timedelta(days=7),
             group_id=group_id,
         )
         await edge.generate_embedding(mock_embedder)
@@ -857,10 +861,11 @@ async def test_remove_episode_fallback_skips_superseded_facts(
     resolution) next to the facts that replaced them, so a fallback that lists
     every remaining fact verbatim can assert both sides of a contradiction --
     or only the dead side when the replacement lived in the removed episode.
-    Superseded facts are skipped, and the survivors are joined in valid_at
-    order (created_at/uuid tiebreakers) so truncation keeps the same facts on
-    every backend, regardless of the order the driver returns edges in. The
-    edges below are inserted out of valid_at order to pin that ordering.
+    Facts whose invalid_at has passed are skipped, while a fact with a future
+    invalid_at survives even when expired_at is already populated. Survivors
+    are joined in valid_at order (created_at/uuid tiebreakers) so truncation
+    keeps the same facts on every backend, regardless of driver return order.
+    The edges below are inserted out of valid_at order to pin that ordering.
     """
     mock_llm_client.generate_response = AsyncMock(return_value={'summaries': []})
     graphiti = Graphiti(
@@ -925,6 +930,7 @@ async def test_remove_episode_fallback_skips_superseded_facts(
         episodes=[episode2.uuid],
         valid_at=now - timedelta(days=2),
         expired_at=now,
+        invalid_at=now - timedelta(days=1),
         group_id=group_id,
     )
     later_edge = EntityEdge(
@@ -937,6 +943,18 @@ async def test_remove_episode_fallback_skips_superseded_facts(
         valid_at=now - timedelta(days=1),
         group_id=group_id,
     )
+    future_ending_edge = EntityEdge(
+        source_node_uuid=alice.uuid,
+        target_node_uuid=bob.uuid,
+        created_at=now,
+        name='likes',
+        fact='Alice likes Bob',
+        episodes=[episode2.uuid],
+        valid_at=now,
+        expired_at=now,
+        invalid_at=now + timedelta(days=7),
+        group_id=group_id,
+    )
     earlier_edge = EntityEdge(
         source_node_uuid=alice.uuid,
         target_node_uuid=bob.uuid,
@@ -947,7 +965,7 @@ async def test_remove_episode_fallback_skips_superseded_facts(
         valid_at=now - timedelta(days=3),
         group_id=group_id,
     )
-    entity_edges = [superseded_edge, later_edge, earlier_edge]
+    entity_edges = [superseded_edge, future_ending_edge, later_edge, earlier_edge]
     for edge in entity_edges:
         await edge.generate_embedding(mock_embedder)
 
@@ -974,7 +992,7 @@ async def test_remove_episode_fallback_skips_superseded_facts(
     await graphiti.remove_episode(episode1.uuid)
 
     retrieved_alice = await EntityNode.get_by_uuid(graph_driver, alice.uuid)
-    assert retrieved_alice.summary == 'Alice manages Bob\nAlice knows Charlie'
+    assert retrieved_alice.summary == 'Alice manages Bob\nAlice knows Charlie\nAlice likes Bob'
 
 
 @pytest.mark.asyncio

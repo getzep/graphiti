@@ -2775,23 +2775,32 @@ class Graphiti:
                     # remaining facts instead: edges the removed episode solely
                     # supported are already deleted at this point, so this is the
                     # same raw fact-append shape ingestion uses for short
-                    # summaries, with no extra model call. Facts Graphiti has
-                    # marked invalid (expired_at set, e.g. superseded by a
-                    # contradicting fact) are skipped: get_by_node_uuid returns
-                    # them next to their replacements, and a summary that
-                    # asserts both sides of a contradiction -- or only the dead
-                    # side -- misstates the entity. Facts that merely carry an
-                    # invalid_at (a past end date Graphiti has not acted on) are
-                    # still listed, matching how model-built summaries treat
-                    # historical facts. Survivors are ordered by valid_at, with
-                    # created_at and uuid as tiebreakers, so the character
-                    # truncation keeps the same facts on every backend. Only an
-                    # entity with no remaining facts keeps its old summary --
-                    # which may still mention the removed episode, so say that
-                    # in the log. See #2260 and the discussion there.
+                    # summaries, with no extra model call. Reconstruct only from
+                    # facts that are still true: invalid_at is the fact's
+                    # real-world end, while expired_at only records when Graphiti
+                    # learned of that end and can already be set for a fact that
+                    # ends in the future. Filtering on invalid_at therefore drops
+                    # superseded facts without discarding future-ending facts.
+                    # Survivors are ordered by valid_at, with created_at and uuid
+                    # as tiebreakers, so character truncation is consistent across
+                    # backends. Only an entity with no current facts keeps its old
+                    # summary -- which may still mention the removed episode, so
+                    # say that in the log. See #2260 and the discussion there.
                     remaining_edges = await EntityEdge.get_by_node_uuid(driver, node.uuid)
+                    reference_time = utc_now()
                     current_edges = sorted(
-                        (edge for edge in remaining_edges if edge.fact and edge.expired_at is None),
+                        (
+                            edge
+                            for edge in remaining_edges
+                            if edge.fact
+                            and (
+                                edge.invalid_at is None
+                                or (
+                                    (invalid_at := ensure_utc(edge.invalid_at)) is not None
+                                    and invalid_at > reference_time
+                                )
+                            )
+                        ),
                         key=lambda edge: (edge.valid_at or edge.created_at, edge.uuid),
                     )
                     fact_summary = '\n'.join(edge.fact for edge in current_edges)
