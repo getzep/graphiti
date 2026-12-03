@@ -6,8 +6,9 @@ from fastapi import Depends
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict  # type: ignore
 
-# graphiti_core no longer loads .env at import. This call keeps the earlier server
-# behavior: the same file search and the same precedence for variables that are set.
+# Before 1.0, the import of graphiti_core made this same call. The installed package
+# is in server/.venv, so its search also found server/.env first. load_dotenv() does
+# not replace a variable that is set, and Settings reads names without case, as before.
 load_dotenv()
 
 
