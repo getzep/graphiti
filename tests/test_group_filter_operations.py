@@ -119,7 +119,7 @@ def _parameter_value(
         return GROUP_IDS
     if name in {'uuid', 'entity_node_uuid', 'node_uuid', 'source_node_uuid', 'target_node_uuid'}:
         return 'record-uuid'
-    if name in {'uuids', 'origin_uuids'}:
+    if name in {'uuids', 'origin_uuids', 'bfs_origin_node_uuids'}:
         return ['record-uuid']
     if name == 'node':
         node_class = CommunityNode if 'Community' in operations_class.__name__ else EntityNode
@@ -148,7 +148,7 @@ def _parameter_value(
         ]
     if name == 'reference_time':
         return datetime(2025, 1, 1, tzinfo=UTC)
-    if name == 'search_filter':
+    if name in {'search_filter', '_search_filter'}:
         return SearchFilters()
     if name == 'search_vector':
         return [0.1, 0.2]
@@ -156,7 +156,7 @@ def _parameter_value(
         return 'record query'
     if name == 'attributes':
         return {'name': 'record'}
-    if name == 'max_depth':
+    if name in {'max_depth', 'bfs_max_depth'}:
         return 1
     raise AssertionError(f'Add a test value for required operation parameter {name!r}')
 

@@ -25,7 +25,6 @@ from typing import TYPE_CHECKING, Any
 
 from graphiti_core.driver.graph_operations.graph_operations import GraphOperationsInterface
 from graphiti_core.driver.query_executor import QueryExecutor, Transaction
-from graphiti_core.driver.search_interface.search_interface import SearchInterface
 
 if TYPE_CHECKING:
     from graphiti_core.driver.operations.community_edge_ops import CommunityEdgeOperations
@@ -80,8 +79,7 @@ class GraphDriver(QueryExecutor, ABC):
     )
     _database: str
     default_group_id: str = ''
-    # Legacy interfaces (kept for backwards compatibility during Phase 1)
-    search_interface: SearchInterface | None = None
+    # Legacy graph operations interface.
     graph_operations_interface: GraphOperationsInterface | None = None
 
     @abstractmethod
@@ -181,8 +179,10 @@ class GraphDriver(QueryExecutor, ABC):
         return None
 
     @property
-    def search_ops(self) -> SearchOperations | None:
-        return None
+    def search_ops(self) -> SearchOperations:
+        from graphiti_core.driver.operations.search_ops import DEFAULT_SEARCH_OPERATIONS
+
+        return DEFAULT_SEARCH_OPERATIONS
 
     @property
     def graph_ops(self) -> GraphMaintenanceOperations | None:

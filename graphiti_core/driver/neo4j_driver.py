@@ -38,7 +38,6 @@ from graphiti_core.driver.neo4j.operations.next_episode_edge_ops import (
     Neo4jNextEpisodeEdgeOperations,
 )
 from graphiti_core.driver.neo4j.operations.saga_node_ops import Neo4jSagaNodeOperations
-from graphiti_core.driver.neo4j.operations.search_ops import Neo4jSearchOperations
 from graphiti_core.driver.operations.community_edge_ops import CommunityEdgeOperations
 from graphiti_core.driver.operations.community_node_ops import CommunityNodeOperations
 from graphiti_core.driver.operations.entity_edge_ops import EntityEdgeOperations
@@ -85,7 +84,7 @@ class Neo4jDriver(GraphDriver):
         self._community_edge_ops = Neo4jCommunityEdgeOperations()
         self._has_episode_edge_ops = Neo4jHasEpisodeEdgeOperations()
         self._next_episode_edge_ops = Neo4jNextEpisodeEdgeOperations()
-        self._search_ops = Neo4jSearchOperations()
+        self._search_ops = SearchOperations()
         self._graph_ops = Neo4jGraphMaintenanceOperations()
 
         self._init_task: asyncio.Task | None = None
