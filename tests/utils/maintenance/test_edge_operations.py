@@ -1,4 +1,4 @@
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 
@@ -45,7 +45,7 @@ def mock_extracted_edge():
         group_id='group_1',
         fact='Test fact',
         episodes=['episode_1'],
-        created_at=datetime.now(timezone.utc),
+        created_at=datetime.now(UTC),
         valid_at=None,
         invalid_at=None,
     )
@@ -61,8 +61,8 @@ def mock_related_edges():
             group_id='group_1',
             fact='Related fact',
             episodes=['episode_2'],
-            created_at=datetime.now(timezone.utc) - timedelta(days=1),
-            valid_at=datetime.now(timezone.utc) - timedelta(days=1),
+            created_at=datetime.now(UTC) - timedelta(days=1),
+            valid_at=datetime.now(UTC) - timedelta(days=1),
             invalid_at=None,
         )
     ]
@@ -78,8 +78,8 @@ def mock_existing_edges():
             group_id='group_1',
             fact='Existing fact',
             episodes=['episode_3'],
-            created_at=datetime.now(timezone.utc) - timedelta(days=2),
-            valid_at=datetime.now(timezone.utc) - timedelta(days=2),
+            created_at=datetime.now(UTC) - timedelta(days=2),
+            valid_at=datetime.now(UTC) - timedelta(days=2),
             invalid_at=None,
         )
     ]
@@ -90,7 +90,7 @@ def mock_current_episode():
     return EpisodicNode(
         uuid='episode_1',
         content='Current episode content',
-        valid_at=datetime.now(timezone.utc),
+        valid_at=datetime.now(UTC),
         name='Current Episode',
         group_id='group_1',
         source='message',
@@ -104,7 +104,7 @@ def mock_previous_episodes():
         EpisodicNode(
             uuid='episode_2',
             content='Previous episode content',
-            valid_at=datetime.now(timezone.utc) - timedelta(days=1),
+            valid_at=datetime.now(UTC) - timedelta(days=1),
             name='Previous Episode',
             group_id='group_1',
             source='message',
@@ -131,7 +131,7 @@ async def test_resolve_extracted_edge_exact_fact_short_circuit(
         group_id='group_1',
         fact='Related fact',
         episodes=['episode_1'],
-        created_at=datetime.now(timezone.utc),
+        created_at=datetime.now(UTC),
         valid_at=None,
         invalid_at=None,
     )
@@ -144,7 +144,7 @@ async def test_resolve_extracted_edge_exact_fact_short_circuit(
             group_id='group_1',
             fact=' related FACT  ',
             episodes=['episode_2'],
-            created_at=datetime.now(timezone.utc) - timedelta(days=1),
+            created_at=datetime.now(UTC) - timedelta(days=1),
             valid_at=None,
             invalid_at=None,
         )
@@ -176,7 +176,7 @@ async def test_resolve_extracted_edge_merges_episode_provenance(exact_match, moc
         source='message',
         source_description='test',
         content='Episode content',
-        valid_at=datetime.now(timezone.utc),
+        valid_at=datetime.now(UTC),
     )
     extracted_edge = EntityEdge(
         uuid='extracted-edge',
@@ -186,7 +186,7 @@ async def test_resolve_extracted_edge_merges_episode_provenance(exact_match, moc
         group_id='group_1',
         fact='Related fact' if exact_match else 'Extracted fact',
         episodes=['episode_1', 'episode_2'],
-        created_at=datetime.now(timezone.utc),
+        created_at=datetime.now(UTC),
     )
     existing_edge = EntityEdge(
         uuid='existing-edge',
@@ -196,7 +196,7 @@ async def test_resolve_extracted_edge_merges_episode_provenance(exact_match, moc
         group_id='group_1',
         fact='Related fact',
         episodes=['episode_0'],
-        created_at=datetime.now(timezone.utc) - timedelta(days=1),
+        created_at=datetime.now(UTC) - timedelta(days=1),
     )
 
     if not exact_match:
@@ -248,7 +248,7 @@ async def test_resolve_extracted_edge_keeps_caller_attributes_without_schema(
         group_id='group_1',
         fact='Customer viewed listing 42',
         episodes=['episode_1'],
-        created_at=datetime.now(timezone.utc),
+        created_at=datetime.now(UTC),
         valid_at=None,
         invalid_at=None,
         attributes={'event_name': 'car_viewed', 'event_id': '42'},
@@ -289,7 +289,7 @@ async def test_resolve_extracted_edge_clears_attributes_when_schema_omits_type(
         group_id='group_1',
         fact='Customer viewed listing 42',
         episodes=['episode_1'],
-        created_at=datetime.now(timezone.utc),
+        created_at=datetime.now(UTC),
         valid_at=None,
         invalid_at=None,
         attributes={'event_name': 'car_viewed'},
@@ -356,7 +356,7 @@ async def test_resolve_extracted_edges_keeps_unknown_names(monkeypatch):
         group_id='group_1',
         fact='User interacted with topic',
         episodes=[],
-        created_at=datetime.now(timezone.utc),
+        created_at=datetime.now(UTC),
         valid_at=None,
         invalid_at=None,
     )
@@ -368,7 +368,7 @@ async def test_resolve_extracted_edges_keeps_unknown_names(monkeypatch):
         source='message',
         source_description='desc',
         content='Episode content',
-        valid_at=datetime.now(timezone.utc),
+        valid_at=datetime.now(UTC),
     )
 
     edge_types = {'OCCURRED_AT': OccurredAtEdge}
@@ -426,7 +426,7 @@ def _signature_edge(name: str, source: EntityNode, target: EntityNode) -> Entity
         fact=f'{source.name} {name} {target.name}',
         attributes={'note': 'x'},
         episodes=[],
-        created_at=datetime.now(timezone.utc),
+        created_at=datetime.now(UTC),
         valid_at=None,
         invalid_at=None,
     )
@@ -563,7 +563,7 @@ async def test_resolve_extracted_edges_applies_signature_before_dedupe(monkeypat
         source='message',
         source_description='desc',
         content='Episode content',
-        valid_at=datetime.now(timezone.utc),
+        valid_at=datetime.now(UTC),
     )
 
     resolved, _, new_edges = await resolve_extracted_edges(
@@ -633,8 +633,8 @@ async def test_resolve_parent_edge_with_stored_subtype_keeps_subtype_attributes(
         name='RELATED_TO',
         group_id='group_1',
         fact='Mira has an employment relationship with Acme.',
-        created_at=datetime.now(timezone.utc),
-        valid_at=datetime.now(timezone.utc),
+        created_at=datetime.now(UTC),
+        valid_at=datetime.now(UTC),
     )
     stored_edge = EntityEdge(
         source_node_uuid='source_uuid',
@@ -643,8 +643,8 @@ async def test_resolve_parent_edge_with_stored_subtype_keeps_subtype_attributes(
         group_id='group_1',
         fact='Mira works for Acme.',
         attributes={'role': 'engineer'},
-        created_at=datetime.now(timezone.utc),
-        valid_at=datetime.now(timezone.utc),
+        created_at=datetime.now(UTC),
+        valid_at=datetime.now(UTC),
     )
     episode = EpisodicNode(
         uuid='episode_uuid',
@@ -653,7 +653,7 @@ async def test_resolve_parent_edge_with_stored_subtype_keeps_subtype_attributes(
         source='message',
         source_description='desc',
         content='Mira works for Acme.',
-        valid_at=datetime.now(timezone.utc),
+        valid_at=datetime.now(UTC),
     )
     source = EntityNode(uuid='source_uuid', name='Mira', group_id='group_1')
     target = EntityNode(uuid='target_uuid', name='Acme', group_id='group_1')
@@ -716,7 +716,7 @@ async def test_resolve_extracted_edge_uses_integer_indices_for_duplicates(mock_l
         group_id='group_1',
         fact='User likes yoga',
         episodes=[],
-        created_at=datetime.now(timezone.utc),
+        created_at=datetime.now(UTC),
         valid_at=None,
         invalid_at=None,
     )
@@ -728,7 +728,7 @@ async def test_resolve_extracted_edge_uses_integer_indices_for_duplicates(mock_l
         source='message',
         source_description='desc',
         content='Episode content',
-        valid_at=datetime.now(timezone.utc),
+        valid_at=datetime.now(UTC),
     )
 
     # Create multiple related edges - LLM should receive these with integer indices
@@ -739,7 +739,7 @@ async def test_resolve_extracted_edge_uses_integer_indices_for_duplicates(mock_l
         group_id='group_1',
         fact='User enjoys yoga',
         episodes=['episode_1'],
-        created_at=datetime.now(timezone.utc) - timedelta(days=1),
+        created_at=datetime.now(UTC) - timedelta(days=1),
         valid_at=None,
         invalid_at=None,
     )
@@ -751,7 +751,7 @@ async def test_resolve_extracted_edge_uses_integer_indices_for_duplicates(mock_l
         group_id='group_1',
         fact='User practices yoga',
         episodes=['episode_2'],
-        created_at=datetime.now(timezone.utc) - timedelta(days=2),
+        created_at=datetime.now(UTC) - timedelta(days=2),
         valid_at=None,
         invalid_at=None,
     )
@@ -763,7 +763,7 @@ async def test_resolve_extracted_edge_uses_integer_indices_for_duplicates(mock_l
         group_id='group_1',
         fact='User loves swimming',
         episodes=['episode_3'],
-        created_at=datetime.now(timezone.utc) - timedelta(days=3),
+        created_at=datetime.now(UTC) - timedelta(days=3),
         valid_at=None,
         invalid_at=None,
     )
@@ -856,7 +856,7 @@ async def test_resolve_extracted_edges_fast_path_deduplication(monkeypatch):
         group_id='group_1',
         fact='assistant recommends yoga poses',
         episodes=[],
-        created_at=datetime.now(timezone.utc),
+        created_at=datetime.now(UTC),
         valid_at=None,
         invalid_at=None,
     )
@@ -868,7 +868,7 @@ async def test_resolve_extracted_edges_fast_path_deduplication(monkeypatch):
         group_id='group_1',
         fact='  Assistant Recommends YOGA Poses  ',  # Different whitespace/case
         episodes=[],
-        created_at=datetime.now(timezone.utc),
+        created_at=datetime.now(UTC),
         valid_at=None,
         invalid_at=None,
     )
@@ -880,7 +880,7 @@ async def test_resolve_extracted_edges_fast_path_deduplication(monkeypatch):
         group_id='group_1',
         fact='assistant recommends yoga poses',
         episodes=[],
-        created_at=datetime.now(timezone.utc),
+        created_at=datetime.now(UTC),
         valid_at=None,
         invalid_at=None,
     )
@@ -892,7 +892,7 @@ async def test_resolve_extracted_edges_fast_path_deduplication(monkeypatch):
         source='message',
         source_description='desc',
         content='Episode content',
-        valid_at=datetime.now(timezone.utc),
+        valid_at=datetime.now(UTC),
     )
 
     resolved_edges, invalidated_edges, new_edges = await resolve_extracted_edges(
@@ -974,7 +974,7 @@ async def test_resolve_extracted_edges_fast_path_deduplicates_reverse_direction_
         group_id='group_1',
         fact='assistant recommends yoga poses',
         episodes=[],
-        created_at=datetime.now(timezone.utc),
+        created_at=datetime.now(UTC),
         valid_at=None,
         invalid_at=None,
     )
@@ -986,7 +986,7 @@ async def test_resolve_extracted_edges_fast_path_deduplicates_reverse_direction_
         group_id='group_1',
         fact=reverse_fact,
         episodes=[],
-        created_at=datetime.now(timezone.utc),
+        created_at=datetime.now(UTC),
         valid_at=None,
         invalid_at=None,
     )
@@ -997,7 +997,7 @@ async def test_resolve_extracted_edges_fast_path_deduplicates_reverse_direction_
         source='message',
         source_description='desc',
         content='Episode content',
-        valid_at=datetime.now(timezone.utc),
+        valid_at=datetime.now(UTC),
     )
 
     resolved_edges, invalidated_edges, new_edges = await resolve_extracted_edges(
@@ -1184,7 +1184,7 @@ async def test_extract_edges_keeps_self_edges(monkeypatch):
         source='message',
         source_description='desc',
         content='Alice congratulated Bob. Alice feels happy.',
-        valid_at=datetime.now(timezone.utc),
+        valid_at=datetime.now(UTC),
     )
 
     edges, _materialized = await extract_edges(
@@ -1248,7 +1248,7 @@ async def test_extract_edges_keeps_valid_edges_with_same_name_different_nodes(mo
         source='message',
         source_description='desc',
         content='Alice lives in Paris.',
-        valid_at=datetime.now(timezone.utc),
+        valid_at=datetime.now(UTC),
     )
 
     edges, _materialized = await extract_edges(
@@ -1306,7 +1306,7 @@ async def test_extract_edges_materializes_missing_target_endpoint():
         source='message',
         source_description='desc',
         content='AMI is pinned at version 2.18.1.',
-        valid_at=datetime.now(timezone.utc),
+        valid_at=datetime.now(UTC),
     )
 
     edges, materialized = await extract_edges(
@@ -1373,7 +1373,7 @@ async def test_extract_edges_does_not_keep_orphans_when_edge_filtered():
         source='message',
         source_description='desc',
         content='AMI is pinned at version 2.18.1.',
-        valid_at=datetime.now(timezone.utc),
+        valid_at=datetime.now(UTC),
     )
 
     edges, materialized = await extract_edges(
@@ -1451,7 +1451,7 @@ async def test_extract_edges_strict_edge_types_filters_derived_relations():
         source='message',
         source_description='desc',
         content='Atlas Home Robot integrates with Acme Smart Hub.',
-        valid_at=datetime.now(timezone.utc),
+        valid_at=datetime.now(UTC),
     )
 
     edges, _materialized = await extract_edges(
@@ -1504,7 +1504,7 @@ async def test_extract_edges_with_empty_edge_type_map_keeps_default_signature(mo
         source='message',
         source_description='desc',
         content='A custom edge fact.',
-        valid_at=datetime.now(timezone.utc),
+        valid_at=datetime.now(UTC),
     )
 
     await extract_edges(
@@ -1561,7 +1561,7 @@ async def test_resolve_extracted_edge_overcap_attribute_preserves_prior(monkeypa
         group_id='group_1',
         fact='Sam was promoted to Senior Engineer at Northwind',
         episodes=[],
-        created_at=datetime.now(timezone.utc),
+        created_at=datetime.now(UTC),
         valid_at=None,
         invalid_at=None,
         attributes={'title': 'Engineer', 'is_current': 'true'},
@@ -1574,7 +1574,7 @@ async def test_resolve_extracted_edge_overcap_attribute_preserves_prior(monkeypa
         source='message',
         source_description='desc',
         content='Sam was promoted to Senior Engineer.',
-        valid_at=datetime.now(timezone.utc),
+        valid_at=datetime.now(UTC),
     )
 
     resolved, dupes, invalidated = await resolve_extracted_edge(
@@ -1611,7 +1611,7 @@ async def test_resolve_extracted_edge_keeps_initial_null_attributes(monkeypatch)
         group_id='group_1',
         fact='Sam is a Senior Engineer at Northwind',
         episodes=[],
-        created_at=datetime.now(timezone.utc),
+        created_at=datetime.now(UTC),
         valid_at=None,
         invalid_at=None,
     )
@@ -1623,7 +1623,7 @@ async def test_resolve_extracted_edge_keeps_initial_null_attributes(monkeypatch)
         source='message',
         source_description='desc',
         content='Sam is a Senior Engineer at Northwind.',
-        valid_at=datetime.now(timezone.utc),
+        valid_at=datetime.now(UTC),
     )
 
     resolved, dupes, invalidated = await resolve_extracted_edge(
@@ -1650,7 +1650,7 @@ def _candidate_edge(idx: int, fact: str, embedding: list[float] | None, age_minu
         fact=fact,
         fact_embedding=embedding,
         episodes=[],
-        created_at=datetime.now(timezone.utc) - timedelta(minutes=age_minutes),
+        created_at=datetime.now(UTC) - timedelta(minutes=age_minutes),
         valid_at=None,
         invalid_at=None,
     )
@@ -1669,7 +1669,7 @@ async def test_resolve_extracted_edges_dedupes_against_reverse_direction(monkeyp
         group_id='group_1',
         fact='Yoga is liked by the user',
         episodes=[],
-        created_at=datetime.now(timezone.utc) - timedelta(days=1),
+        created_at=datetime.now(UTC) - timedelta(days=1),
         valid_at=None,
         invalid_at=None,
     )
@@ -1701,7 +1701,7 @@ async def test_resolve_extracted_edges_dedupes_against_reverse_direction(monkeyp
         group_id='group_1',
         fact='User likes yoga',
         episodes=[],
-        created_at=datetime.now(timezone.utc),
+        created_at=datetime.now(UTC),
         valid_at=None,
         invalid_at=None,
     )
@@ -1712,7 +1712,7 @@ async def test_resolve_extracted_edges_dedupes_against_reverse_direction(monkeyp
         source='message',
         source_description='desc',
         content='Episode content',
-        valid_at=datetime.now(timezone.utc),
+        valid_at=datetime.now(UTC),
     )
     nodes = [
         EntityNode(uuid='source_uuid', name='User', group_id='group_1', labels=['Entity']),
@@ -1812,7 +1812,7 @@ async def test_resolve_extracted_edges_pair_scopes_duplicate_search(monkeypatch)
         group_id='group_1',
         fact='  user LIKES yoga ',  # normalizes to the existing fact
         episodes=[],
-        created_at=datetime.now(timezone.utc),
+        created_at=datetime.now(UTC),
         valid_at=None,
         invalid_at=None,
     )
@@ -1823,7 +1823,7 @@ async def test_resolve_extracted_edges_pair_scopes_duplicate_search(monkeypatch)
         source='message',
         source_description='desc',
         content='Episode content',
-        valid_at=datetime.now(timezone.utc),
+        valid_at=datetime.now(UTC),
     )
     nodes = [
         EntityNode(uuid='source_uuid', name='User', group_id='group_1', labels=['Entity']),
@@ -1889,7 +1889,7 @@ async def test_resolve_extracted_edges_uses_search_candidates(monkeypatch):
         group_id='group_1',
         fact='User likes yoga',
         episodes=[],
-        created_at=datetime.now(timezone.utc),
+        created_at=datetime.now(UTC),
         valid_at=None,
         invalid_at=None,
     )
@@ -1901,7 +1901,7 @@ async def test_resolve_extracted_edges_uses_search_candidates(monkeypatch):
         group_id='group_1',
         fact='User likes yoga',
         episodes=[],
-        created_at=datetime.now(timezone.utc),
+        created_at=datetime.now(UTC),
         valid_at=None,
         invalid_at=None,
     )
@@ -1916,7 +1916,7 @@ async def test_resolve_extracted_edges_uses_search_candidates(monkeypatch):
         source='message',
         source_description='desc',
         content='Episode content',
-        valid_at=datetime.now(timezone.utc),
+        valid_at=datetime.now(UTC),
     )
 
     await resolve_extracted_edges(
@@ -1967,7 +1967,7 @@ async def test_resolve_extracted_edges_reuses_fact_embedding_for_searches(monkey
         fact='User likes yoga',
         fact_embedding=sentinel_embedding,
         episodes=[],
-        created_at=datetime.now(timezone.utc),
+        created_at=datetime.now(UTC),
         valid_at=None,
         invalid_at=None,
     )
@@ -1978,7 +1978,7 @@ async def test_resolve_extracted_edges_reuses_fact_embedding_for_searches(monkey
         source='message',
         source_description='desc',
         content='Episode content',
-        valid_at=datetime.now(timezone.utc),
+        valid_at=datetime.now(UTC),
     )
     nodes = [
         EntityNode(uuid='source_uuid', name='User', group_id='group_1', labels=['Entity']),
@@ -2020,7 +2020,7 @@ async def test_resolve_extracted_edge_retries_timestamps_for_untagged_pairwise(m
         group_id='group_1',
         fact='Alice knows Bob.',
         episodes=['episode_1'],
-        created_at=datetime.now(timezone.utc),
+        created_at=datetime.now(UTC),
         valid_at=None,
         invalid_at=None,
     )
@@ -2031,7 +2031,7 @@ async def test_resolve_extracted_edge_retries_timestamps_for_untagged_pairwise(m
         source='message',
         source_description='desc',
         content='Alice knows Bob.',
-        valid_at=datetime.now(timezone.utc),
+        valid_at=datetime.now(UTC),
     )
 
     await resolve_extracted_edge(
@@ -2047,8 +2047,8 @@ async def test_resolve_extracted_edge_retries_timestamps_for_untagged_pairwise(m
 
 @pytest.mark.asyncio
 async def test_extract_edge_timestamps_prefers_edge_reference_time(monkeypatch):
-    edge_reference_time = datetime(2024, 1, 1, tzinfo=timezone.utc)
-    episode_reference_time = datetime(2024, 2, 1, tzinfo=timezone.utc)
+    edge_reference_time = datetime(2024, 1, 1, tzinfo=UTC)
+    episode_reference_time = datetime(2024, 2, 1, tzinfo=UTC)
     edge = EntityEdge(
         source_node_uuid='source_uuid',
         target_node_uuid='target_uuid',
@@ -2056,7 +2056,7 @@ async def test_extract_edge_timestamps_prefers_edge_reference_time(monkeypatch):
         group_id='group_1',
         fact='Alice knows Bob.',
         episodes=['episode_1'],
-        created_at=datetime.now(timezone.utc),
+        created_at=datetime.now(UTC),
         reference_time=edge_reference_time,
     )
     episode = EpisodicNode(

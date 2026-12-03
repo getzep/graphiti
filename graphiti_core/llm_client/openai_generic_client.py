@@ -38,16 +38,12 @@ StructuredOutputMode = Literal['json_schema', 'json_object']
 
 
 class OpenAIGenericClient(LLMClient):
-    """
-    OpenAIClient is a client class for interacting with OpenAI's language models.
+    """Send chat completion requests to an OpenAI-compatible endpoint.
 
-    This class extends the LLMClient and provides methods to initialize the client,
-    get an embedder, and generate responses from the language model.
-
-    This client targets any OpenAI-compatible ``/chat/completions`` endpoint (OpenAI,
-    vLLM, llama.cpp, Ollama, DeepSeek, Together, etc.). It defaults to native
-    ``json_schema`` structured output (constrained decoding) and can fall back to
-    ``json_object`` for the minority of providers that do not support ``json_schema``.
+    The default model is ``gpt-4.1-mini``. Set a model that the endpoint supports
+    when this default is not available. The client requests ``json_schema`` output
+    by default. Set ``structured_output_mode`` to ``json_object`` when the endpoint
+    does not support ``json_schema``.
 
     Attributes:
         client (AsyncOpenAI): The OpenAI client used to interact with the API.
@@ -64,20 +60,16 @@ class OpenAIGenericClient(LLMClient):
         max_tokens: int = 16384,
         structured_output_mode: StructuredOutputMode = 'json_schema',
     ):
-        """
-        Initialize the OpenAIGenericClient with the provided configuration and client.
+        """Initialize the client with its configuration and API client.
 
         Args:
-            config (LLMConfig | None): The configuration for the LLM client, including API key, model, base URL, temperature, and max tokens.
-            client (Any | None): An optional async client instance to use. If not provided, a new AsyncOpenAI client is created.
-            max_tokens (int): The maximum number of tokens to generate. Defaults to 16384 (16K) for better compatibility with local models.
-            structured_output_mode (StructuredOutputMode): Whether to request structured
-                output via native ``json_schema`` (the default, uses constrained decoding)
-                or to fall back to ``json_object``. Set to ``'json_object'`` for providers
-                that do not support the ``json_schema`` response format (e.g. DeepSeek); in
-                that mode the schema is injected into the prompt instead of being enforced
-                by the API.
-
+            config: The API key, model, base URL, temperature, and token limit.
+            client: An optional async API client. The client creates an ``AsyncOpenAI``
+                instance when this value is not set.
+            max_tokens: Maximum response tokens. The default is 16,384
+                (``DEFAULT_MAX_TOKENS``).
+            structured_output_mode: Use ``json_schema`` by default. Use ``json_object``
+                when the endpoint does not support ``json_schema``.
         """
         super().__init__(config)
 

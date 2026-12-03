@@ -22,7 +22,7 @@ import os
 import re
 import sys
 import uuid
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
 
 from pydantic import BaseModel
@@ -230,7 +230,7 @@ async def _ingest(graphiti: Graphiti, group_id: str) -> Any:
         name='e2e-ep',
         episode_body=EPISODE_BODY,
         source_description='e2e test',
-        reference_time=datetime.now(timezone.utc),
+        reference_time=datetime.now(UTC),
         source=EpisodeType.message,
         group_id=group_id,
     )

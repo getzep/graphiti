@@ -68,7 +68,7 @@ docker-compose up
 
 - **Main Entry Point**: `graphiti.py` - Contains the main `Graphiti` class that orchestrates all functionality
 - **Graph Storage**: `driver/` - Database drivers for Neo4j and FalkorDB
-- **LLM Integration**: `llm_client/` - Clients for OpenAI, Anthropic, Gemini, Groq
+- **LLM Integration**: `llm_client/` - Clients for OpenAI, Anthropic, and Gemini
 - **Embeddings**: `embedder/` - Embedding clients for various providers
 - **Graph Elements**: `nodes.py`, `edges.py` - Core graph data structures
 - **Search**: `search/` - Hybrid search implementation with configurable strategies
@@ -89,7 +89,7 @@ docker-compose up
 ## Testing
 
 - **Unit Tests**: `tests/` - Comprehensive test suite using pytest
-- **Integration Tests**: Tests marked with `_int` suffix require database connections
+- **Integration Tests**: Tests marked with `integration` require database connections
 - **Evaluation**: `tests/evals/` - End-to-end evaluation scripts
 
 ## Configuration
@@ -121,12 +121,12 @@ docker-compose up
 ### Testing Requirements
 
 - Run tests with `make test` or `pytest`
-- Integration tests require database connections and are marked with `_int` suffix
+- Integration tests require database connections and use the `integration` marker
 - Use `pytest-xdist` for parallel test execution
 - Run specific test files: `pytest tests/test_specific_file.py`
 - Run specific test methods: `pytest tests/test_file.py::test_method_name`
-- Run only integration tests: `pytest tests/ -k "_int"`
-- Run only unit tests: `pytest tests/ -k "not _int"`
+- Run only integration tests: `pytest tests/ -m integration`
+- Run only unit tests: `pytest tests/ -m "not integration"`
 
 ### LLM Provider Support
 
@@ -139,7 +139,6 @@ The codebase supports multiple LLM providers but works best with services suppor
   - `gpt-6-luna` - Default OpenAI model; Graphiti sends reasoning effort `none` and turns off prompt caching
 - **GPT-5 Family** (Reasoning models, require temperature=0):
   - `gpt-5-mini` - Fast reasoning model
-  - `gpt-5-nano` - Smallest reasoning model
 - **GPT-4.1 Family** (Standard models):
   - `gpt-4.1` - Full capability model
   - `gpt-4.1-mini` - Efficient model for most tasks
@@ -155,20 +154,17 @@ The codebase supports multiple LLM providers but works best with services suppor
   - `claude-fable-5` - Fable 5 model
 
 **Google Gemini Models:**
-- **Gemini 2.5 Family** (Latest):
+- **Gemini 3.6 Family** (Default):
+  - `gemini-3.6-flash` - Default Gemini model
+- **Gemini 2.5 Family**:
   - `gemini-2.5-pro` - Flagship reasoning and multimodal
   - `gemini-2.5-flash` - Fast, efficient
-- **Gemini 2.0 Family**:
-  - `gemini-2.0-flash` - Experimental fast model
-- **Gemini 1.5 Family** (Stable):
-  - `gemini-1.5-pro` - Production-stable flagship
-  - `gemini-1.5-flash` - Production-stable efficient
 
 **Note**: OpenAI model names depend on the configured endpoint. Graphiti sends reasoning effort `none` for GPT-5.1+ and GPT-6 models. Graphiti turns off prompt caching for `gpt-6-luna`.
 
 ### MCP Server Usage Guidelines
 
-When working with the MCP server, follow the patterns established in `mcp_server/cursor_rules.md`:
+When working with the MCP server, follow the patterns in `mcp_server/docs/cursor_rules.md`:
 
 - Always search for existing knowledge before adding new information
 - Use specific entity type filters (`Preference`, `Procedure`, `Requirement`)

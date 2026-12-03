@@ -60,7 +60,7 @@ class NodeNotFoundError(GraphitiError):
 
 
 class SearchRerankerError(GraphitiError):
-    """Raised when a node is not found."""
+    """Raised when distance reranking has no center node."""
 
     def __init__(self, text: str):
         self.message = text

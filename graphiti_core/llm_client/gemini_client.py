@@ -44,25 +44,18 @@ else:
 
 logger = logging.getLogger(__name__)
 
-DEFAULT_MODEL = 'gemini-3-flash-preview'
+DEFAULT_MODEL = 'gemini-3.6-flash'
 DEFAULT_SMALL_MODEL = 'gemini-2.5-flash-lite'
 
 # Maximum output tokens for different Gemini models
 GEMINI_MODEL_MAX_TOKENS = {
-    # Gemini 3 (preview) models
-    'gemini-3-pro-preview': 65536,
+    # Gemini 3 models
+    'gemini-3.6-flash': 65536,
     'gemini-3-flash-preview': 65536,
     # Gemini 2.5 models
     'gemini-2.5-pro': 65536,
     'gemini-2.5-flash': 65536,
     'gemini-2.5-flash-lite': 64000,
-    # Gemini 2.0 models
-    'gemini-2.0-flash': 8192,
-    'gemini-2.0-flash-lite': 8192,
-    # Gemini 1.5 models
-    'gemini-1.5-pro': 8192,
-    'gemini-1.5-flash': 8192,
-    'gemini-1.5-flash-8b': 8192,
 }
 
 # Default max tokens for models not in the mapping

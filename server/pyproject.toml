@@ -6,7 +6,7 @@ authors = [
     { "name" = "Paul Paliychuk", "email" = "paul@getzep.com" },
 ]
 readme = "README.md"
-requires-python = ">=3.10"
+requires-python = ">=3.11"
 dependencies = [
     "fastapi>=0.115.0",
     "graphiti-core>=0.32.0",
@@ -70,5 +70,5 @@ docstring-code-format = true
 
 [tool.pyright]
 include = ["."]
-pythonVersion = "3.10"
+pythonVersion = "3.11"
 typeCheckingMode = "standard"

@@ -1,6 +1,6 @@
 """Runtime coverage tests for instance-scoped configurable prompts."""
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -311,7 +311,7 @@ async def test_extract_edge_attributes_use_injected_prompt_library():
         group_id='group',
         episodes=[],
         created_at=utc_now(),
-        valid_at=datetime.now(timezone.utc),
+        valid_at=datetime.now(UTC),
     )
     await resolve_extracted_edge(
         clients.llm_client,

@@ -14,7 +14,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 """
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, Mock
 
@@ -304,7 +304,7 @@ async def test_add_episode_extracts_identity_attributes_before_resolution(
         source=EpisodeType.message,
         source_description='test',
         content='Alex uses alex@example.com.',
-        valid_at=datetime.now(timezone.utc),
+        valid_at=datetime.now(UTC),
     )
     order = []
     extracted_nodes = [node, generic_node]
@@ -524,25 +524,25 @@ def _make_bulk_hydration_test_data():
     episode_one = _make_bulk_hydration_episode(
         'episode one',
         'Alex works at Acme.',
-        datetime(2024, 1, 1, tzinfo=timezone.utc),
+        datetime(2024, 1, 1, tzinfo=UTC),
     )
     episode_two = _make_bulk_hydration_episode(
         'episode two',
         'Alex changed teams.',
-        datetime(2024, 1, 2, tzinfo=timezone.utc),
+        datetime(2024, 1, 2, tzinfo=UTC),
     )
     previous_one = [
         _make_bulk_hydration_episode(
             'previous one',
             'Alex joined Acme.',
-            datetime(2023, 12, 30, tzinfo=timezone.utc),
+            datetime(2023, 12, 30, tzinfo=UTC),
         )
     ]
     previous_two = [
         _make_bulk_hydration_episode(
             'previous two',
             'Alex was a manager.',
-            datetime(2023, 12, 31, tzinfo=timezone.utc),
+            datetime(2023, 12, 31, tzinfo=UTC),
         )
     ]
     alex = EntityNode(
@@ -653,7 +653,7 @@ async def test_bulk_resolution_sorts_mixed_timezone_identity_episodes_by_utc(mon
     episode_two = _make_bulk_hydration_episode(
         'episode two',
         'Alex moved to a new team.',
-        datetime(2024, 1, 1, tzinfo=timezone.utc),
+        datetime(2024, 1, 1, tzinfo=UTC),
     )
     previous_one = [
         _make_bulk_hydration_episode('previous one', 'Earlier context.', datetime(2023, 1, 1))
@@ -662,7 +662,7 @@ async def test_bulk_resolution_sorts_mixed_timezone_identity_episodes_by_utc(mon
         _make_bulk_hydration_episode(
             'previous two',
             'Alex joined the company.',
-            datetime(2023, 12, 31, tzinfo=timezone.utc),
+            datetime(2023, 12, 31, tzinfo=UTC),
         )
     ]
     alex = EntityNode(
@@ -725,7 +725,7 @@ async def test_bulk_resolution_hydrates_single_mention_identity_in_its_episode(m
     episode = _make_bulk_hydration_episode(
         'episode',
         'Alex joined Acme.',
-        datetime(2024, 1, 1, tzinfo=timezone.utc),
+        datetime(2024, 1, 1, tzinfo=UTC),
     )
     alex = EntityNode(name='Alex', group_id='group', labels=['Entity', 'Person'])
     result, extract_attributes = await _run_bulk_hydration_test(

@@ -17,11 +17,10 @@ limitations under the License.
 import logging
 from collections import defaultdict
 from time import time
-from typing import Any
+from typing import Any, LiteralString
 
 import numpy as np
 from numpy.typing import NDArray
-from typing_extensions import LiteralString
 
 from graphiti_core.driver.driver import (
     GraphDriver,
@@ -1547,10 +1546,13 @@ async def get_edge_invalidation_candidates(
     return invalidation_edges
 
 
-# takes in a list of rankings of uuids
 def rrf(
     results: list[list[str]], rank_const=1, min_score: float = 0
 ) -> tuple[list[str], list[float]]:
+    """Combine ranked UUID lists with reciprocal rank fusion.
+
+    The default rank constant, ``k``, is 1.
+    """
     scores: dict[str, float] = defaultdict(float)
     for result in results:
         for i, uuid in enumerate(result):
@@ -1572,6 +1574,12 @@ async def node_distance_reranker(
     center_node_uuid: str,
     min_score: float = 0,
 ) -> tuple[list[str], list[float]]:
+    """Rerank candidate nodes with the center-neighbor method.
+
+    The fallback gives the center node score 10 when it is a candidate, direct
+    neighbors score 1, and other candidates score 0. It sorts by score and applies
+    ``min_score``.
+    """
     if driver.search_interface:
         try:
             return await driver.search_interface.node_distance_reranker(
@@ -1589,7 +1597,7 @@ async def node_distance_reranker(
     MATCH (center:Entity {uuid: $center_uuid})-[:RELATES_TO]-(n:Entity {uuid: node_uuid})
     RETURN 1 AS score, node_uuid AS uuid
     """
-    # Find the shortest path to center node
+    # Find direct neighbors of the center node
     results, header, _ = await driver.execute_query(
         query,
         node_uuids=filtered_uuids,
@@ -1608,7 +1616,7 @@ async def node_distance_reranker(
         if uuid not in scores:
             scores[uuid] = float('inf')
 
-    # rerank on shortest distance
+    # Rank direct neighbors before other candidates.
     filtered_uuids.sort(key=lambda cur_uuid: scores[cur_uuid])
 
     # add back in filtered center uuid if it was filtered out
@@ -1636,7 +1644,7 @@ async def episode_mentions_reranker(
     sorted_uuids, _ = rrf(node_uuids)
     scores: dict[str, float] = {}
 
-    # Find the shortest path to center node
+    # Count episode mentions for each node
     results, _, _ = await driver.execute_query(
         """
         UNWIND $node_uuids AS node_uuid

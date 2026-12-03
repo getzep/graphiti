@@ -38,7 +38,7 @@ import asyncio
 import hashlib
 import math
 import re
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -47,7 +47,7 @@ from graphiti_core.nodes import EntityNode, EpisodicNode
 from graphiti_core.search.search_config import SearchResults
 from graphiti_core.utils.maintenance import edge_operations as edge_ops
 
-NOW = datetime(2026, 6, 10, tzinfo=timezone.utc)
+NOW = datetime(2026, 6, 10, tzinfo=UTC)
 
 
 def _text_vec(text: str) -> list[float]:

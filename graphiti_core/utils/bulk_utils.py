@@ -18,10 +18,10 @@ import asyncio
 import logging
 import typing
 from datetime import datetime
+from typing import Any
 
 import numpy as np
 from pydantic import BaseModel, Field
-from typing_extensions import Any
 
 from graphiti_core.driver.driver import (
     GraphDriver,
@@ -696,7 +696,6 @@ async def dedupe_edges_bulk(
         max_coroutines=clients.max_coroutines,
     )
 
-    # Find similar results
     dedupe_tuples: list[tuple[EpisodicNode, EntityEdge, list[EntityEdge]]] = []
     existing_edges = [edge for batch_edges in extracted_edges for edge in batch_edges]
     existing_edges_by_pair: dict[tuple[str, str], list[EntityEdge]] = {}
@@ -713,6 +712,7 @@ async def dedupe_edges_bulk(
                 if edge.uuid == existing_edge.uuid:
                     continue
 
+                # Compare edge facts by word overlap and embedding similarity.
                 edge_words = set(edge.fact.lower().split())
                 existing_edge_words = set(existing_edge.fact.lower().split())
                 has_overlap = not edge_words.isdisjoint(existing_edge_words)
@@ -806,7 +806,6 @@ class UnionFind:
 
 def compress_uuid_map(duplicate_pairs: list[tuple[str, str]]) -> dict[str, str]:
     """
-    all_ids: iterable of all entity IDs (strings)
     duplicate_pairs: iterable of (id1, id2) pairs
     returns: dict mapping each id -> lexicographically smallest id in its duplicate set
     """

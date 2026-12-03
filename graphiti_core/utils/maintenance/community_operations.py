@@ -101,12 +101,6 @@ async def get_community_clusters(
 
 
 def label_propagation(projection: dict[str, list[Neighbor]]) -> list[list[str]]:
-    # Implement the label propagation community detection algorithm.
-    # 1. Start with each node being assigned its own community
-    # 2. Each node will take on the community of the plurality of its neighbors
-    # 3. Ties are broken by going to the largest community
-    # 4. Continue until no communities change during propagation
-
     community_map = {uuid: i for i, uuid in enumerate(projection.keys())}
 
     while True:
@@ -274,11 +268,7 @@ async def build_communities(
         driver, group_ids, max_coroutines=max_coroutines
     )
 
-    # Honour the per-instance `max_coroutines` cap when set; otherwise fall back to the
-    # historical built-in cap of `MAX_COMMUNITY_BUILD_CONCURRENCY` to preserve behavior.
-    # We let `semaphore_gather` enforce the cap directly rather than wrapping each
-    # coroutine in a redundant `asyncio.Semaphore` — both mechanisms would bound the
-    # same fan-out at the same value, and the inner cap obscures the precedence.
+    # A nonzero `max_coroutines` value overrides `MAX_COMMUNITY_BUILD_CONCURRENCY`.
     communities: list[tuple[CommunityNode, list[CommunityEdge]]] = list(
         await semaphore_gather(
             *[

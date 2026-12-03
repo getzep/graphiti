@@ -1,4 +1,4 @@
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from unittest.mock import AsyncMock, Mock
 
 import pytest
@@ -20,7 +20,7 @@ async def test_node_distance_reranker_returns_one_score_per_edge(monkeypatch):
             name='RELATES_TO',
             fact=f'fact-{index}',
             group_id='group',
-            created_at=datetime.now(timezone.utc),
+            created_at=datetime.now(UTC),
         )
         for index in range(2)
     ]

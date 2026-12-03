@@ -14,7 +14,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 """
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from unittest.mock import AsyncMock
 
 import pytest
@@ -190,7 +190,7 @@ async def test_invalid_identity_properties_fail_before_concurrent_writes(monkeyp
                 name='invalid episode',
                 episode_body='content',
                 source_description='test',
-                reference_time=datetime.now(timezone.utc),
+                reference_time=datetime.now(UTC),
                 group_id=GROUP,
                 entity_types={'Person': PersonProperties},
                 identity_properties={'Missing': ['email']},

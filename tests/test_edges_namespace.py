@@ -1,4 +1,4 @@
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from unittest.mock import AsyncMock, Mock
 
 import pytest
@@ -52,7 +52,7 @@ async def test_edge_namespace_save_uses_typed_namespace():
         fact='source relates to target',
         name='RELATES_TO',
         group_id='group',
-        created_at=datetime(2026, 1, 1, tzinfo=timezone.utc),
+        created_at=datetime(2026, 1, 1, tzinfo=UTC),
     )
 
     result = await namespace.save(edge)
@@ -71,7 +71,7 @@ async def test_edge_namespace_delete_uses_typed_delete_operations():
         fact='source relates to target',
         name='RELATES_TO',
         group_id='group',
-        created_at=datetime(2026, 1, 1, tzinfo=timezone.utc),
+        created_at=datetime(2026, 1, 1, tzinfo=UTC),
     )
 
     await namespace.delete(edge)
@@ -91,7 +91,7 @@ async def test_edge_namespace_delete_passes_transaction_to_typed_operation():
         fact='source relates to target',
         name='RELATES_TO',
         group_id='group',
-        created_at=datetime(2026, 1, 1, tzinfo=timezone.utc),
+        created_at=datetime(2026, 1, 1, tzinfo=UTC),
     )
     tx = Mock()
 

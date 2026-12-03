@@ -16,8 +16,7 @@ limitations under the License.
 
 import logging
 from datetime import datetime
-
-from typing_extensions import LiteralString
+from typing import LiteralString
 
 from graphiti_core.driver.driver import GraphDriver, GraphProvider
 from graphiti_core.models.nodes.node_db_queries import (

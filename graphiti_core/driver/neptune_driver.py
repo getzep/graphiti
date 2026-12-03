@@ -364,11 +364,9 @@ class NeptuneDriverSession(GraphDriverSession):
         return self
 
     async def __aexit__(self, exc_type, exc, tb):
-        # No cleanup needed for Neptune, but method must exist
         pass
 
     async def close(self):
-        # No explicit close needed for Neptune, but method must exist
         pass
 
     async def execute_write(self, func, *args, **kwargs):
