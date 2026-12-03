@@ -23,7 +23,6 @@ from contextlib import asynccontextmanager
 from enum import Enum
 from typing import TYPE_CHECKING, Any
 
-from graphiti_core.driver.graph_operations.graph_operations import GraphOperationsInterface
 from graphiti_core.driver.query_executor import QueryExecutor, Transaction
 
 if TYPE_CHECKING:
@@ -79,8 +78,6 @@ class GraphDriver(QueryExecutor, ABC):
     )
     _database: str
     default_group_id: str = ''
-    # Legacy graph operations interface.
-    graph_operations_interface: GraphOperationsInterface | None = None
 
     @abstractmethod
     async def execute_query(self, cypher_query_: str, **kwargs: Any) -> Any:

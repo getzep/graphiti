@@ -10,7 +10,6 @@ from graphiti_core.namespaces.edges import EdgeNamespace, EntityEdgeNamespace
 
 def make_edge_namespace():
     driver = Mock()
-    driver.graph_operations_interface = None
     operations = {}
     for name in (
         'entity_edge_ops',
@@ -32,7 +31,6 @@ def make_edge_namespace():
 @pytest.mark.asyncio
 async def test_entity_edge_namespace_load_fact_embedding_uses_operations():
     driver = Mock()
-    driver.graph_operations_interface = None
     operations = Mock()
     operations.load_embeddings = AsyncMock()
     namespace = EntityEdgeNamespace(driver, operations, Mock())

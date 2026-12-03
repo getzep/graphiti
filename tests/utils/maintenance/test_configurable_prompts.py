@@ -52,7 +52,6 @@ def _make_clients(custom_library=None) -> GraphitiClients:
         return_value={'extracted_entities': [], 'edges': [], 'entity_resolutions': []}
     )
     driver = MagicMock()
-    driver.graph_operations_interface = None
     return GraphitiClients.model_construct(
         driver=driver,
         embedder=MagicMock(),
