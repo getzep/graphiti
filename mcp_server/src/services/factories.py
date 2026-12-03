@@ -1,6 +1,7 @@
 """Factory classes for creating LLM, Embedder, and Database clients."""
 
 import re
+from typing import TYPE_CHECKING
 
 from graphiti_core.cross_encoder.client import CrossEncoderClient
 from graphiti_core.embedder import EmbedderClient, OpenAIEmbedder
@@ -9,6 +10,10 @@ from graphiti_core.llm_client.config import LLMConfig as GraphitiLLMConfig
 from graphiti_core.llm_client.openai_generic_client import OpenAIGenericClient
 
 from config.schema import DatabaseConfig, EmbedderConfig, LLMConfig
+
+if TYPE_CHECKING:
+    from openai import AsyncOpenAI
+
 
 # Try to import FalkorDriver if available
 try:
@@ -91,6 +96,18 @@ def _validate_api_key(provider_name: str, api_key: str | None, logger) -> str:
     logger.info(f'Creating {provider_name} client')
 
     return api_key
+
+
+def _azure_v1_client(api_url: str, api_key: str | None) -> tuple['AsyncOpenAI', str]:
+    from openai import AsyncOpenAI
+
+    base_url = api_url
+    if not base_url.endswith('/'):
+        base_url += '/'
+    if not base_url.endswith('openai/v1/'):
+        base_url += 'openai/v1/'
+
+    return AsyncOpenAI(base_url=base_url, api_key=api_key), base_url
 
 
 def is_non_openai_provider(base_url: str | None) -> bool:
@@ -199,21 +216,7 @@ class LLMClientFactory:
                 api_key = azure_config.api_key
                 _validate_api_key('Azure OpenAI', api_key, logger)
 
-                # Azure OpenAI should use the standard AsyncOpenAI client with v1 compatibility endpoint
-                # See: https://github.com/getzep/graphiti README Azure OpenAI section
-                from openai import AsyncOpenAI
-
-                # Ensure the base_url ends with /openai/v1/ for Azure v1 compatibility
-                base_url = azure_config.api_url
-                if not base_url.endswith('/'):
-                    base_url += '/'
-                if not base_url.endswith('openai/v1/'):
-                    base_url += 'openai/v1/'
-
-                azure_client = AsyncOpenAI(
-                    base_url=base_url,
-                    api_key=api_key,
-                )
+                azure_client, base_url = _azure_v1_client(azure_config.api_url, api_key)
 
                 # Then create the LLMConfig
                 from graphiti_core.llm_client.config import LLMConfig as CoreLLMConfig
@@ -349,21 +352,7 @@ class EmbedderFactory:
                 api_key = azure_config.api_key
                 _validate_api_key('Azure OpenAI Embedder', api_key, logger)
 
-                # Azure OpenAI should use the standard AsyncOpenAI client with v1 compatibility endpoint
-                # See: https://github.com/getzep/graphiti README Azure OpenAI section
-                from openai import AsyncOpenAI
-
-                # Ensure the base_url ends with /openai/v1/ for Azure v1 compatibility
-                base_url = azure_config.api_url
-                if not base_url.endswith('/'):
-                    base_url += '/'
-                if not base_url.endswith('openai/v1/'):
-                    base_url += 'openai/v1/'
-
-                azure_client = AsyncOpenAI(
-                    base_url=base_url,
-                    api_key=api_key,
-                )
+                azure_client, _ = _azure_v1_client(azure_config.api_url, api_key)
 
                 return AzureOpenAIEmbedderClient(
                     azure_client=azure_client,
