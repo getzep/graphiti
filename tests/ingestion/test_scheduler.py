@@ -248,14 +248,6 @@ async def test_enabled_for_group_selects_the_path(monkeypatch):
     assert concurrent_call.await_count == 1
 
 
-async def test_update_communities_is_rejected_on_the_concurrent_path(monkeypatch):
-    monkeypatch.setattr(ConcurrentIngestor, 'add_episode', AsyncMock())
-    graphiti = make_graphiti(ConcurrentIngestionConfig(window=2))
-
-    with pytest.raises(ValueError, match='update_communities'):
-        await add_episode(graphiti, update_communities=True)
-
-
 async def test_bulk_call_uses_the_scheduler_only_when_the_mode_is_on(monkeypatch):
     concurrent_call = AsyncMock(return_value='concurrent result')
     monkeypatch.setattr(ConcurrentIngestor, 'add_episode_bulk', concurrent_call)

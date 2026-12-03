@@ -179,7 +179,6 @@ class TestQueueServiceThreading:
             excluded_entity_types=['Object'],
             previous_episode_uuids=['prev-uuid'],
             custom_extraction_instructions='extra',
-            update_communities=True,
             saga='my-saga',
             saga_previous_episode_uuid='saga-prev',
         )
@@ -195,7 +194,6 @@ class TestQueueServiceThreading:
         assert kwargs['excluded_entity_types'] == ['Object']
         assert kwargs['previous_episode_uuids'] == ['prev-uuid']
         assert kwargs['custom_extraction_instructions'] == 'extra'
-        assert kwargs['update_communities'] is True
         assert kwargs['saga'] == 'my-saga'
         assert kwargs['saga_previous_episode_uuid'] == 'saga-prev'
         assert kwargs['uuid'] == 'ep-uuid'
@@ -241,7 +239,6 @@ class TestCoreSignatureCompatibility:
             'excluded_entity_types',
             'previous_episode_uuids',
             'custom_extraction_instructions',
-            'update_communities',
             'saga',
             'saga_previous_episode_uuid',
             'uuid',

@@ -574,7 +574,7 @@ The Graphiti MCP server exposes the following tools:
 
 - `add_memory`: Add an episode to the knowledge graph (supports text, JSON, and message formats).
   Supports the bi-temporal `reference_time`, `excluded_entity_types`, `custom_extraction_instructions`,
-  `previous_episode_uuids`, `update_communities`, and `saga` / `saga_previous_episode_uuid`.
+  `previous_episode_uuids` and `saga` / `saga_previous_episode_uuid`.
 - `add_triplet`: Add a single fact (source entity -> fact -> target entity) directly, bypassing extraction.
 - `search_nodes`: Search the knowledge graph for relevant entities; supports `entity_types` and `center_node_uuid`.
 - `search_memory_facts`: Search for relevant facts (edges); supports `edge_types`, `center_node_uuid`,

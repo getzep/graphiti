@@ -102,7 +102,6 @@ class QueueService:
         excluded_entity_types: list[str] | None = None,
         previous_episode_uuids: list[str] | None = None,
         custom_extraction_instructions: str | None = None,
-        update_communities: bool = False,
         saga: str | None = None,
         saga_previous_episode_uuid: str | None = None,
     ) -> None:
@@ -127,8 +126,6 @@ class QueueService:
                 use as context (overrides automatic retrieval)
             custom_extraction_instructions: Optional extra natural-language
                 instructions for the extraction LLM
-            update_communities: Whether to incrementally update communities after
-                ingestion
             saga: Optional saga name/id to attach this episode to
             saga_previous_episode_uuid: Optional UUID of the prior episode in the saga
 
@@ -155,7 +152,6 @@ class QueueService:
                     excluded_entity_types=excluded_entity_types,
                     previous_episode_uuids=previous_episode_uuids,
                     custom_extraction_instructions=custom_extraction_instructions,
-                    update_communities=update_communities,
                     saga=saga,
                     saga_previous_episode_uuid=saga_previous_episode_uuid,
                     uuid=uuid,

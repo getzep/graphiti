@@ -112,7 +112,6 @@ from graphiti_core.utils.datetime_utils import ensure_utc, utc_now
 from graphiti_core.utils.maintenance.community_operations import (
     build_communities,
     remove_communities,
-    update_community,
 )
 from graphiti_core.utils.maintenance.dedup_helpers import normalize_string_exact
 from graphiti_core.utils.maintenance.edge_operations import (
@@ -1557,7 +1556,6 @@ class Graphiti:
         reference_time: datetime,
         source: EpisodeType = EpisodeType.message,
         uuid: str | None = None,
-        update_communities: bool = False,
         entity_types: dict[str, type[BaseModel]] | None = None,
         excluded_entity_types: list[str] | None = None,
         previous_episode_uuids: list[str] | None = None,
@@ -1592,8 +1590,6 @@ class Graphiti:
             An id for the graph partition the episode is a part of.
         uuid : str | None
             Optional uuid of the episode.
-        update_communities : bool
-            Optional. Whether to update communities with new node information
         entity_types : dict[str, BaseModel] | None
             Optional. Dictionary mapping entity type names to their Pydantic model definitions.
         excluded_entity_types : list[str] | None
@@ -1656,11 +1652,6 @@ class Graphiti:
             await get_episode_by_uuid(driver, saga_previous_episode_uuid, group_id=group_id)
 
         if self._concurrent_ingestion_enabled(group_id):
-            if update_communities:
-                raise ValueError(
-                    'update_communities=True has no support in concurrent ingestion. '
-                    'Call build_communities after the ingestion.'
-                )
             if uuid is not None:
                 await get_episode_by_uuid(driver, uuid, group_id=group_id)
             if previous_episode_uuids is not None:
@@ -1814,24 +1805,6 @@ class Graphiti:
                     clients=clients,
                 )
 
-                # Update communities if requested
-                communities = []
-                community_edges = []
-                if update_communities:
-                    communities, community_edges = await semaphore_gather(
-                        *[
-                            update_community(
-                                driver,
-                                clients.llm_client,
-                                clients.embedder,
-                                node,
-                                clients=clients,
-                            )
-                            for node in nodes
-                        ],
-                        max_coroutines=self.max_coroutines,
-                    )
-
                 end = time()
 
                 # Add span attributes
@@ -1847,8 +1820,6 @@ class Graphiti:
                         'previous_episodes.count': len(previous_episodes),
                         'entity_types.count': len(entity_types) if entity_types else 0,
                         'edge_types.count': len(edge_types) if edge_types else 0,
-                        'update_communities': update_communities,
-                        'communities.count': len(communities) if update_communities else 0,
                         'duration_ms': (end - start) * 1000,
                     }
                 )
@@ -1860,8 +1831,8 @@ class Graphiti:
                     episodic_edges=episodic_edges,
                     nodes=hydrated_nodes,
                     edges=entity_edges,
-                    communities=communities,
-                    community_edges=community_edges,
+                    communities=[],
+                    community_edges=[],
                 )
 
             except Exception as e:
