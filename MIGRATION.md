@@ -46,3 +46,7 @@ Graphiti continues to read its environment variables, for example `OPENAI_API_KE
 ## Removed search helpers
 
 `graphiti_core.search.search_utils.get_episodes_by_mentions` has been removed. No Graphiti code called it.
+
+## OpenAI client defaults
+
+`OpenAIGenericClient` and `OpenAIRerankerClient` use `gpt-6-luna` as their default model. Set `LLMConfig(model=...)` to use another model.

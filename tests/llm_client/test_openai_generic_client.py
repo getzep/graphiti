@@ -172,3 +172,38 @@ async def test_non_retryable_error_is_not_retried():
         await client.generate_response(_messages(), response_model=ResponseModel)
 
     assert len(completions.create_calls) == 1
+
+
+@pytest.mark.asyncio
+async def test_default_model_uses_gpt_6_request_options():
+    completions = DummyChatCompletions()
+    client = OpenAIGenericClient(
+        config=LLMConfig(api_key='test'),
+        client=DummyClient(completions),
+    )
+
+    await client.generate_response(_messages(), response_model=ResponseModel)
+
+    call = completions.create_calls[0]
+    assert call['model'] == 'gpt-6-luna'
+    assert 'max_completion_tokens' in call
+    assert 'max_tokens' not in call
+    assert 'temperature' not in call
+    assert call['extra_body'] == {'prompt_cache_options': {'mode': 'explicit'}}
+
+
+@pytest.mark.asyncio
+async def test_local_model_keeps_the_existing_request_options():
+    completions = DummyChatCompletions()
+    client = OpenAIGenericClient(
+        config=LLMConfig(api_key='test', model='llama3.1', temperature=0.25),
+        client=DummyClient(completions),
+    )
+
+    await client.generate_response(_messages(), response_model=ResponseModel)
+
+    call = completions.create_calls[0]
+    assert call['model'] == 'llama3.1'
+    assert 'max_tokens' in call
+    assert call['temperature'] == 0.25
+    assert 'extra_body' not in call
