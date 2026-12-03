@@ -20,7 +20,10 @@ import httpx
 import openai
 import pytest
 
-from graphiti_core.cross_encoder.openai_reranker_client import OpenAIRerankerClient
+from graphiti_core.cross_encoder.openai_reranker_client import (
+    DEFAULT_MODEL,
+    OpenAIRerankerClient,
+)
 from graphiti_core.llm_client import LLMConfig, RateLimitError
 
 
@@ -63,6 +66,67 @@ def _make_reranker(
         client=DummyClient(completions),  # type: ignore[arg-type]
     )
     return reranker, completions
+
+
+def test_default_model_is_gpt_6_luna():
+    assert DEFAULT_MODEL == 'gpt-6-luna'
+
+
+@pytest.mark.asyncio
+async def test_default_model_ranks_by_parsed_score():
+    reranker, completions = _make_reranker(
+        contents={'alpha text': '35', 'beta text': '100', 'gamma text': '0'}
+    )
+
+    results = await reranker.rank('query', ['alpha text', 'beta text', 'gamma text'])
+
+    assert results == [('beta text', 1.0), ('alpha text', 0.35), ('gamma text', 0.0)]
+
+
+@pytest.mark.asyncio
+async def test_default_model_sends_options_gpt_6_luna_accepts():
+    reranker, completions = _make_reranker(contents={'passage': '50'})
+
+    await reranker.rank('query', ['passage'])
+
+    call_args = completions.create_calls[0]
+    assert call_args['model'] == 'gpt-6-luna'
+    assert call_args['reasoning_effort'] == 'none'
+    assert call_args['max_completion_tokens'] == 16
+    assert call_args['extra_body'] == {'prompt_cache_options': {'mode': 'explicit'}}
+    for rejected in ('max_tokens', 'logit_bias', 'logprobs', 'top_logprobs', 'temperature'):
+        assert rejected not in call_args
+
+
+@pytest.mark.asyncio
+async def test_gpt_5_model_gets_minimal_effort_and_no_cache_options():
+    reranker, completions = _make_reranker(model='gpt-5-mini', contents={'passage': '50'})
+
+    await reranker.rank('query', ['passage'])
+
+    call_args = completions.create_calls[0]
+    assert call_args['reasoning_effort'] == 'minimal'
+    assert 'extra_body' not in call_args
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ('answer', 'expected'),
+    [
+        ('85', 0.85),
+        (' Score: 7 ', 0.07),
+        ('250', 1.0),
+        ('not a number', 0.0),
+        ('', 0.0),
+        (None, 0.0),
+    ],
+)
+async def test_score_parsing(answer, expected):
+    reranker, _ = _make_reranker(contents={'passage': answer})
+
+    results = await reranker.rank('query', ['passage'])
+
+    assert results == [('passage', pytest.approx(expected))]
 
 
 @pytest.mark.asyncio

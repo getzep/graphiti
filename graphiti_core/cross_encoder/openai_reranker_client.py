@@ -15,6 +15,7 @@ limitations under the License.
 """
 
 import logging
+import re
 from typing import Any
 
 import numpy as np
@@ -23,13 +24,18 @@ from openai import AsyncAzureOpenAI, AsyncOpenAI
 
 from ..helpers import semaphore_gather
 from ..llm_client import LLMConfig, OpenAIClient, RateLimitError
+from ..llm_client.openai_base_client import BaseOpenAIClient
 from ..prompts import Message
 from .client import CrossEncoderClient
 
 logger = logging.getLogger(__name__)
 
-# gpt-6-luna rejects max_tokens and logit_bias, so the logprob reranker uses a non-reasoning model.
-DEFAULT_MODEL = 'gpt-4.1-mini'
+DEFAULT_MODEL = 'gpt-6-luna'
+# gpt-6-luna at reasoning effort 'none' answers a 0-100 score in 4 completion tokens.
+SCORE_MAX_COMPLETION_TOKENS = 16
+SCORE_SYSTEM_PROMPT = (
+    'You are an expert at rating passage relevance. Respond with only a number from 0-100.'
+)
 
 
 class OpenAIRerankerClient(CrossEncoderClient):
@@ -41,8 +47,14 @@ class OpenAIRerankerClient(CrossEncoderClient):
         """
         Initialize the OpenAIRerankerClient with the provided configuration and client.
 
-        This reranker uses the OpenAI API to run a simple boolean classifier prompt concurrently
-        for each passage. Log-probabilities are used to rank the passages.
+        This reranker scores each passage concurrently with the OpenAI API. How it scores depends
+        on the model:
+
+        - Reasoning models (GPT-5 and later, o1, o3), including the default gpt-6-luna, reject
+          max_tokens and logit_bias, and gpt-6-luna returns saturated log-probabilities. The
+          model rates each passage from 0 to 100 and the score is parsed from its answer.
+        - Other models run a boolean classifier prompt, and the log-probability of the answer
+          ranks the passages.
 
         Args:
             config (LLMConfig | None): The configuration for the LLM client, including API key, model, base URL, temperature, and max tokens.
@@ -62,7 +74,10 @@ class OpenAIRerankerClient(CrossEncoderClient):
     async def rank(self, query: str, passages: list[str]) -> list[tuple[str, float]]:
         model = self.config.model or DEFAULT_MODEL
         try:
-            results = await self._rank_by_logprobs(model, query, passages)
+            if BaseOpenAIClient._is_reasoning_model(model):
+                results = await self._rank_by_score(model, query, passages)
+            else:
+                results = await self._rank_by_logprobs(model, query, passages)
         except openai.RateLimitError as e:
             raise RateLimitError from e
         except Exception as e:
@@ -71,6 +86,56 @@ class OpenAIRerankerClient(CrossEncoderClient):
 
         results.sort(reverse=True, key=lambda x: x[1])
         return results
+
+    async def _rank_by_score(
+        self, model: str, query: str, passages: list[str]
+    ) -> list[tuple[str, float]]:
+        request_kwargs: dict[str, Any] = {
+            'model': model,
+            'max_completion_tokens': SCORE_MAX_COMPLETION_TOKENS,
+        }
+        effort = BaseOpenAIClient._resolve_reasoning_effort(model, 'auto')
+        if effort:
+            request_kwargs['reasoning_effort'] = effort
+        cache_options = BaseOpenAIClient._prompt_cache_options(model)
+        if cache_options is not None:
+            request_kwargs['extra_body'] = {'prompt_cache_options': cache_options}
+
+        responses = await semaphore_gather(
+            *[
+                self.client.chat.completions.create(
+                    messages=[
+                        {'role': 'system', 'content': SCORE_SYSTEM_PROMPT},
+                        {
+                            'role': 'user',
+                            'content': f"""Rate how well this passage answers or relates to the query. Use a scale from 0 to 100.
+
+Query: {query}
+
+Passage: {passage}
+
+Provide only a number between 0 and 100 (no explanation, just the number):""",
+                        },
+                    ],
+                    **request_kwargs,
+                )
+                for passage in passages
+            ]
+        )
+
+        return [
+            (passage, self._parse_score(response.choices[0].message.content))
+            for passage, response in zip(passages, responses, strict=True)
+        ]
+
+    @staticmethod
+    def _parse_score(content: str | None) -> float:
+        """Return a 0-100 score from the model's answer as a value in [0, 1], or 0.0."""
+        score_match = re.search(r'\b(\d{1,3})\b', content or '')
+        if score_match is None:
+            logger.warning(f'Could not extract numeric score from response: {content!r}')
+            return 0.0
+        return max(0.0, min(1.0, float(score_match.group(1)) / 100.0))
 
     async def _rank_by_logprobs(
         self, model: str, query: str, passages: list[str]
