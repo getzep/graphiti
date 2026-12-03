@@ -33,7 +33,7 @@ from .openai_base_client import BaseOpenAIClient
 
 logger = logging.getLogger(__name__)
 
-DEFAULT_MODEL = 'gpt-4.1-mini'
+DEFAULT_MODEL = 'gpt-6-luna'
 
 StructuredOutputMode = Literal['json_schema', 'json_object']
 

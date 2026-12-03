@@ -162,6 +162,22 @@ async def test_strips_markdown_code_fence_before_parsing():
 
 
 @pytest.mark.asyncio
+async def test_default_model_is_gpt_6_luna_with_its_options():
+    completions = DummyChatCompletions(content='{"foo": "bar"}')
+    client = OpenAIGenericClient(config=LLMConfig(api_key='test'), client=DummyClient(completions))
+
+    await client.generate_response(_messages(), response_model=ResponseModel, max_tokens=64)
+
+    call_args = completions.create_calls[0]
+    assert call_args['model'] == 'gpt-6-luna'
+    assert call_args['max_completion_tokens'] == 64
+    assert call_args['reasoning_effort'] == 'none'
+    assert call_args['extra_body'] == {'prompt_cache_options': {'mode': 'explicit'}}
+    assert 'max_tokens' not in call_args
+    assert 'temperature' not in call_args
+
+
+@pytest.mark.asyncio
 async def test_gpt_5_model_keeps_max_tokens_and_drops_temperature():
     completions = DummyChatCompletions(content='{"foo": "bar"}')
     client = OpenAIGenericClient(
