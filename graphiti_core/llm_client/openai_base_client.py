@@ -58,9 +58,6 @@ class BaseOpenAIClient(LLMClient):
         reasoning: str | None = DEFAULT_REASONING,
         verbosity: str | None = DEFAULT_VERBOSITY,
     ):
-        if config is None:
-            config = LLMConfig()
-
         super().__init__(config)
         self.max_tokens = max_tokens
         self.reasoning = reasoning

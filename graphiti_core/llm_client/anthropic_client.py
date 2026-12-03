@@ -19,7 +19,7 @@ import logging
 import os
 import typing
 from json import JSONDecodeError
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING
 
 from pydantic import BaseModel, ValidationError
 
@@ -46,18 +46,14 @@ else:
 
 logger = logging.getLogger(__name__)
 
-AnthropicModel = Literal[
-    'claude-haiku-5-5',
-    'claude-sonnet-5',
-    'claude-opus-5',
-    'claude-fable-5',
-]
-
-DEFAULT_MODEL: AnthropicModel = 'claude-haiku-5-5'
+DEFAULT_MODEL: str = 'claude-haiku-5-5'
 
 class AnthropicClient(LLMClient):
     """
     A client for the Anthropic LLM.
+
+    Supported models are `claude-haiku-5-5`, `claude-sonnet-5`, `claude-opus-5`, and
+    `claude-fable-5`.
 
     Args:
         config: A configuration object for the LLM.
@@ -73,7 +69,7 @@ class AnthropicClient(LLMClient):
 
     """
 
-    model: AnthropicModel
+    model: str
 
     def __init__(
         self,
@@ -97,7 +93,7 @@ class AnthropicClient(LLMClient):
                 self.temperature,
             )
         # Explicitly set the instance model to the config model to prevent type checking errors
-        self.model = typing.cast(AnthropicModel, config.model)
+        self.model = typing.cast(str, config.model)
 
         if not client:
             self.client = AsyncAnthropic(

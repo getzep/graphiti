@@ -257,6 +257,18 @@ HARD RULES — violating any of these is a failure:
     ]
 
 
+_COMMON_TIMESTAMP_RULES = """- Preserve future occurrence dates and deadlines in the fact text. Do NOT use a soft deadline ("by March 2026", "by the end of Q3 2025") as invalid_at.
+- Use a future date as invalid_at only when the fact describes an ongoing state that ends then (for example, "is unavailable until December 25, 2024" or "works at Acme until January 15, 2027").
+- If a change or end is expressed, set invalid_at to the relevant time.
+- Leave both null if no time is stated or resolvable.
+- If only a date is mentioned (no time), assume 00:00:00.
+- Use ISO 8601 with Z suffix (e.g., 2025-04-30T00:00:00Z).
+- Do NOT hallucinate or infer dates from unrelated events.
+- Examples with REFERENCE_TIME 2020-01-01T00:00:00Z:
+  - "Emma will relocate to Tokyo on December 25, 2022" -> valid_at 2020-01-01T00:00:00Z, invalid_at null.
+  - "Alice will complete the project by July 30, 2024" -> valid_at 2020-01-01T00:00:00Z, invalid_at null."""
+
+
 def extract_timestamps(context: dict[str, Any]) -> list[Message]:
     return [
         Message(
@@ -272,16 +284,7 @@ Rules:
 - Resolve relative expressions ("last week", "2 years ago", "yesterday") using REFERENCE TIME.
 - If the fact is ongoing (present tense), set valid_at to REFERENCE TIME.
 - If the fact is a future-tense plan, promise, scheduled event, or deadline, set valid_at to REFERENCE TIME. Do NOT set valid_at to the future occurrence date.
-- Preserve future occurrence dates and deadlines in the fact text. Do NOT use a soft deadline ("by March 2026", "by the end of Q3 2025") as invalid_at.
-- Use a future date as invalid_at only when the fact describes an ongoing state that ends then (for example, "is unavailable until December 25, 2024" or "works at Acme until January 15, 2027").
-- If a change or end is expressed, set invalid_at to the relevant time.
-- Leave both null if no time is stated or resolvable.
-- If only a date is mentioned (no time), assume 00:00:00.
-- Use ISO 8601 with Z suffix (e.g., 2025-04-30T00:00:00Z).
-- Do NOT hallucinate or infer dates from unrelated events.
-- Examples with REFERENCE_TIME 2020-01-01T00:00:00Z:
-  - "Emma will relocate to Tokyo on December 25, 2022" -> valid_at 2020-01-01T00:00:00Z, invalid_at null.
-  - "Alice will complete the project by July 30, 2024" -> valid_at 2020-01-01T00:00:00Z, invalid_at null.
+{_COMMON_TIMESTAMP_RULES}
 
 <FACT>
 {context['fact']}
@@ -310,16 +313,7 @@ Rules:
 - Resolve relative expressions ("last week", "2 years ago", "yesterday") using each fact's REFERENCE TIME.
 - If the fact is ongoing (present tense), set valid_at to its REFERENCE TIME.
 - If the fact is a future-tense plan, promise, scheduled event, or deadline, set valid_at to its REFERENCE TIME. Do NOT set valid_at to the future occurrence date.
-- Preserve future occurrence dates and deadlines in the fact text. Do NOT use a soft deadline ("by March 2026", "by the end of Q3 2025") as invalid_at.
-- Use a future date as invalid_at only when the fact describes an ongoing state that ends then (for example, "is unavailable until December 25, 2024" or "works at Acme until January 15, 2027").
-- If a change or end is expressed, set invalid_at to the relevant time.
-- Leave both null if no time is stated or resolvable.
-- If only a date is mentioned (no time), assume 00:00:00.
-- Use ISO 8601 with Z suffix (e.g., 2025-04-30T00:00:00Z).
-- Do NOT hallucinate or infer dates from unrelated events.
-- Examples with REFERENCE_TIME 2020-01-01T00:00:00Z:
-  - "Emma will relocate to Tokyo on December 25, 2022" -> valid_at 2020-01-01T00:00:00Z, invalid_at null.
-  - "Alice will complete the project by July 30, 2024" -> valid_at 2020-01-01T00:00:00Z, invalid_at null.
+{_COMMON_TIMESTAMP_RULES}
   - "The team will ship version 2.0 by the end of Q3 2025" -> valid_at 2020-01-01T00:00:00Z, invalid_at null.
 
 Return one timestamps entry per fact, in the same order.
