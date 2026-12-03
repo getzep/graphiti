@@ -125,6 +125,7 @@ from graphiti_core.utils.ontology_utils.entity_types_utils import (
     validate_identity_properties,
 )
 from graphiti_core.utils.text_utils import (
+    MAX_SUMMARY_CHARS,
     SAGA_SUMMARY_MAX_CHARS,
     truncate_at_sentence,
     truncate_utf8_to_bytes,
@@ -2766,6 +2767,61 @@ class Graphiti:
                         skip_fact_appending=True,
                         clients=clients,
                     )
+                if not node.summary.strip() and old_summary:
+                    # The rebuild prompt permits the model to skip an entity with
+                    # no existing summary, and the summary was just cleared, so a
+                    # skipped or unknown-named entity would be saved with an empty
+                    # summary. Recover deterministically from the entity's
+                    # remaining facts instead: edges the removed episode solely
+                    # supported are already deleted at this point, so this is the
+                    # same raw fact-append shape ingestion uses for short
+                    # summaries, with no extra model call. Reconstruct only from
+                    # facts that are still true: invalid_at is the fact's
+                    # real-world end, while expired_at only records when Graphiti
+                    # learned of that end and can already be set for a fact that
+                    # ends in the future. Filtering on invalid_at therefore drops
+                    # superseded facts without discarding future-ending facts.
+                    # Survivors are ordered by valid_at, with created_at and uuid
+                    # as tiebreakers, so character truncation is consistent across
+                    # backends. Only an entity with no current facts keeps its old
+                    # summary -- which may still mention the removed episode, so
+                    # say that in the log. See #2260 and the discussion there.
+                    remaining_edges = await EntityEdge.get_by_node_uuid(driver, node.uuid)
+                    reference_time = utc_now()
+                    current_edges = sorted(
+                        (
+                            edge
+                            for edge in remaining_edges
+                            if edge.fact
+                            and (
+                                edge.invalid_at is None
+                                or (
+                                    (invalid_at := ensure_utc(edge.invalid_at)) is not None
+                                    and invalid_at > reference_time
+                                )
+                            )
+                        ),
+                        key=lambda edge: (edge.valid_at or edge.created_at, edge.uuid),
+                    )
+                    fact_summary = '\n'.join(edge.fact for edge in current_edges)
+                    if fact_summary.strip():
+                        node.summary = truncate_at_sentence(fact_summary, MAX_SUMMARY_CHARS)
+                        logger.warning(
+                            'Summary rebuild for entity %s after removal of episode %s returned '
+                            'no summary; reconstructed it from %d remaining facts',
+                            node.uuid,
+                            episode.uuid,
+                            len(current_edges),
+                        )
+                    else:
+                        node.summary = old_summary
+                        logger.warning(
+                            'Summary rebuild for entity %s after removal of episode %s returned '
+                            'no summary and the entity has no remaining facts; keeping the '
+                            'previous summary, which may mention the removed episode',
+                            node.uuid,
+                            episode.uuid,
+                        )
                 await node.load_name_embedding(driver)
                 await node.save(driver)
             except Exception:
