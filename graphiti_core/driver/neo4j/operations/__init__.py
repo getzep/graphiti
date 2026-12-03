@@ -28,7 +28,6 @@ from graphiti_core.driver.neo4j.operations.next_episode_edge_ops import (
     Neo4jNextEpisodeEdgeOperations,
 )
 from graphiti_core.driver.neo4j.operations.saga_node_ops import Neo4jSagaNodeOperations
-from graphiti_core.driver.neo4j.operations.search_ops import Neo4jSearchOperations
 
 __all__ = [
     'Neo4jEntityNodeOperations',
@@ -40,6 +39,5 @@ __all__ = [
     'Neo4jCommunityEdgeOperations',
     'Neo4jHasEpisodeEdgeOperations',
     'Neo4jNextEpisodeEdgeOperations',
-    'Neo4jSearchOperations',
     'Neo4jGraphMaintenanceOperations',
 ]

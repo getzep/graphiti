@@ -24,8 +24,8 @@ from graphiti_core.driver.driver import GraphProvider
 from graphiti_core.driver.neptune.operations.community_node_ops import (
     NeptuneCommunityNodeOperations,
 )
-from graphiti_core.driver.neptune.operations.search_ops import NeptuneSearchOperations
 from graphiti_core.driver.neptune_driver import NeptuneDriver
+from graphiti_core.driver.operations.search_ops import SearchOperations
 from graphiti_core.nodes import CommunityNode
 from graphiti_core.search.search_filters import SearchFilters
 from graphiti_core.search.search_utils import (
@@ -38,7 +38,7 @@ from graphiti_core.search.search_utils import (
 
 class StubNeptuneDriver:
     provider = GraphProvider.NEPTUNE
-    search_interface = None
+    search_ops = SearchOperations()
     fulltext_syntax = ''
     graph_operations_interface = None
 
@@ -69,7 +69,7 @@ class StubNeptuneDriver:
         ('community', 'comm.group_id IN $group_ids'),
     ],
 )
-async def test_legacy_fulltext_search_filters_group_ids(search_kind: str, group_filter: str):
+async def test_fulltext_search_filters_group_ids(search_kind: str, group_filter: str):
     driver = StubNeptuneDriver()
     group_ids = ['group-a']
 
@@ -94,35 +94,36 @@ async def test_legacy_fulltext_search_filters_group_ids(search_kind: str, group_
     [
         ('node', 'n.group_id IN $group_ids'),
         ('episode', 'e.group_id IN $group_ids'),
-        ('community', 'n.group_id IN $group_ids'),
+        ('community', 'comm.group_id IN $group_ids'),
     ],
 )
-async def test_neptune_search_operations_fulltext_filters_group_ids(
+async def test_search_operations_fulltext_filters_group_ids(
     search_kind: str, group_filter: str
 ):
     driver = StubNeptuneDriver()
-    executor = StubNeptuneDriver()
-    search_ops = NeptuneSearchOperations(driver)  # type: ignore[arg-type]
+    search_ops = SearchOperations()
     group_ids = ['group-a']
 
     if search_kind == 'node':
         await search_ops.node_fulltext_search(
-            executor,
+            driver,  # type: ignore[arg-type]
             'query',
             SearchFilters(),
             group_ids=group_ids,  # type: ignore[arg-type]
         )
     elif search_kind == 'episode':
         await search_ops.episode_fulltext_search(
-            executor,
+            driver,  # type: ignore[arg-type]
             'query',
             SearchFilters(),
             group_ids=group_ids,  # type: ignore[arg-type]
         )
     else:
-        await search_ops.community_fulltext_search(executor, 'query', group_ids=group_ids)  # type: ignore[arg-type]
+        await search_ops.community_fulltext_search(
+            driver, 'query', group_ids=group_ids  # type: ignore[arg-type]
+        )
 
-    query, params = executor.calls[0]
+    query, params = driver.calls[0]
     assert group_filter in query
     assert params['group_ids'] == group_ids
     if search_kind == 'episode':
@@ -131,35 +132,21 @@ async def test_neptune_search_operations_fulltext_filters_group_ids(
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize('search_layer', ['legacy', 'staged'])
 @pytest.mark.parametrize('group_ids', [None, ['group-a']])
-async def test_neptune_edge_fulltext_search_filters_and_matches_uuid(search_layer, group_ids):
+async def test_neptune_edge_fulltext_search_filters_and_matches_uuid(group_ids):
     driver = StubNeptuneDriver()
-    executor = StubNeptuneDriver()
-    search_ops = NeptuneSearchOperations(driver)  # type: ignore[arg-type]
     search_filter = SearchFilters(edge_types=['WORKS_AT'], edge_uuids=['edge-uuid'])
 
-    if search_layer == 'legacy':
-        await edge_fulltext_search(
-            driver,
-            'query',
-            search_filter,
-            group_ids=group_ids,
-        )  # type: ignore[arg-type]
-        cypher, params = driver.calls[0]
-        assert 'UNWIND $ids as i' in cypher
-        assert 'WHERE e.uuid = i.id' in cypher
-        assert 'WITH e, i.score AS score, n, m' in cypher
-    else:
-        await search_ops.edge_fulltext_search(
-            executor,
-            'query',
-            search_filter,
-            group_ids=group_ids,
-        )  # type: ignore[arg-type]
-        cypher, params = executor.calls[0]
-        assert 'UNWIND $ids as id' in cypher
-        assert 'WHERE e.uuid = id.id' in cypher
+    await edge_fulltext_search(
+        driver,
+        'query',
+        search_filter,
+        group_ids=group_ids,
+    )  # type: ignore[arg-type]
+    cypher, params = driver.calls[0]
+    assert 'UNWIND $ids as i' in cypher
+    assert 'WHERE e.uuid = i.id' in cypher
+    assert 'WITH e, i.score AS score, n, m' in cypher
 
     assert cypher.count('WHERE') == 1
     assert 'e.name in $edge_types' in cypher

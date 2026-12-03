@@ -14,10 +14,6 @@ from graphiti_core.search.search_utils import episode_mentions_reranker
 
 def _mock_driver(records):
     driver = AsyncMock()
-    # driver.search_interface must be falsy to exercise the direct-query
-    # fallback path exercised by these tests, rather than a driver-specific
-    # override.
-    driver.search_interface = None
     driver.execute_query = AsyncMock(return_value=(records, None, None))
     return driver
 

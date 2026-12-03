@@ -32,7 +32,6 @@ from graphiti_core.driver.falkordb.operations.next_episode_edge_ops import (
     FalkorNextEpisodeEdgeOperations,
 )
 from graphiti_core.driver.falkordb.operations.saga_node_ops import FalkorSagaNodeOperations
-from graphiti_core.driver.falkordb.operations.search_ops import FalkorSearchOperations
 
 __all__ = [
     'FalkorEntityNodeOperations',
@@ -44,6 +43,5 @@ __all__ = [
     'FalkorCommunityEdgeOperations',
     'FalkorHasEpisodeEdgeOperations',
     'FalkorNextEpisodeEdgeOperations',
-    'FalkorSearchOperations',
     'FalkorGraphMaintenanceOperations',
 ]

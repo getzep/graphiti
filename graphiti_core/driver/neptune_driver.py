@@ -44,7 +44,6 @@ from graphiti_core.driver.neptune.operations.next_episode_edge_ops import (
     NeptuneNextEpisodeEdgeOperations,
 )
 from graphiti_core.driver.neptune.operations.saga_node_ops import NeptuneSagaNodeOperations
-from graphiti_core.driver.neptune.operations.search_ops import NeptuneSearchOperations
 from graphiti_core.driver.operations.community_edge_ops import CommunityEdgeOperations
 from graphiti_core.driver.operations.community_node_ops import CommunityNodeOperations
 from graphiti_core.driver.operations.entity_edge_ops import EntityEdgeOperations
@@ -192,7 +191,7 @@ class NeptuneDriver(GraphDriver):
         self._community_edge_ops = NeptuneCommunityEdgeOperations()
         self._has_episode_edge_ops = NeptuneHasEpisodeEdgeOperations()
         self._next_episode_edge_ops = NeptuneNextEpisodeEdgeOperations()
-        self._search_ops = NeptuneSearchOperations(driver=self)
+        self._search_ops = SearchOperations()
         self._graph_ops = NeptuneGraphMaintenanceOperations(driver=self)
 
     # --- Operations properties ---
