@@ -1,4 +1,4 @@
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from unittest.mock import AsyncMock, Mock
 from uuid import uuid4
 
@@ -27,7 +27,7 @@ from graphiti_core.nodes import (
 from graphiti_core.utils.bulk_utils import add_nodes_and_edges_bulk
 from tests.helpers_test import group_id, group_id_2
 
-NOW = datetime(2026, 1, 1, tzinfo=timezone.utc)
+NOW = datetime(2026, 1, 1, tzinfo=UTC)
 SUPPORTED_PROVIDERS = {GraphProvider.NEO4J, GraphProvider.FALKORDB}
 
 

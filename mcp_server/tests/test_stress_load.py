@@ -103,7 +103,7 @@ class LoadTester:
                 self.metrics.append((operation_start, duration, True))
                 stats['success'] += 1
 
-            except asyncio.TimeoutError:
+            except TimeoutError:
                 duration = time.time() - operation_start
                 self.metrics.append((operation_start, duration, False))
                 self.errors['timeout'] = self.errors.get('timeout', 0) + 1
@@ -353,7 +353,7 @@ class TestLoadScenarios:
                 print(f'  Total requests: {len(long_tasks)}')
                 print(f'  Connection errors: {connection_errors}')
 
-            except asyncio.TimeoutError:
+            except TimeoutError:
                 print('  Test timed out - possible deadlock or exhaustion')
 
     @pytest.mark.asyncio
@@ -445,7 +445,7 @@ class TestResourceLimits:
                     duration = time.time() - start_time
                     status = '✅ Success'
 
-                except asyncio.TimeoutError:
+                except TimeoutError:
                     duration = 30.0
                     status = '⏱️  Timeout'
 

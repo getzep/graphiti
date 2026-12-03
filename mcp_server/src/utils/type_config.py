@@ -12,7 +12,7 @@ unit-tested without a live database or LLM:
   ``dict[tuple[str, str], list[str]]`` shape expected by ``Graphiti.add_episode``.
 """
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from graphiti_core.search.search_filters import (
     ComparisonOperator,
@@ -42,10 +42,7 @@ def parse_reference_time(value: str | None) -> datetime | None:
         normalized = normalized[:-1] + '+00:00'
 
     parsed = datetime.fromisoformat(normalized)
-    if parsed.tzinfo is None:
-        parsed = parsed.replace(tzinfo=timezone.utc)
-    else:
-        parsed = parsed.astimezone(timezone.utc)
+    parsed = parsed.replace(tzinfo=UTC) if parsed.tzinfo is None else parsed.astimezone(UTC)
     return parsed
 
 

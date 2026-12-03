@@ -17,7 +17,7 @@
 from __future__ import annotations
 
 import logging
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from unittest.mock import AsyncMock
 
@@ -265,7 +265,7 @@ async def test_indices_build_and_delete(driver: RelateDriver):
 
 async def test_node_crud_and_attribute_lookup(driver: RelateDriver):
     await driver.build_indices_and_constraints()
-    now = datetime(2026, 1, 1, 12, 0, tzinfo=timezone.utc)
+    now = datetime(2026, 1, 1, 12, 0, tzinfo=UTC)
 
     entity = EntityNode(
         uuid='ent-1',
@@ -350,7 +350,7 @@ async def test_node_crud_and_attribute_lookup(driver: RelateDriver):
 
 
 async def test_bulk_save_update_and_label_hygiene(driver: RelateDriver):
-    now = datetime(2026, 1, 2, 8, 0, tzinfo=timezone.utc)
+    now = datetime(2026, 1, 2, 8, 0, tzinfo=UTC)
     n1 = EntityNode(
         uuid='b-1',
         name='Alice',
@@ -448,7 +448,7 @@ async def test_bulk_save_update_and_label_hygiene(driver: RelateDriver):
 
 
 async def test_edge_crud_and_embeddings(driver: RelateDriver):
-    now = datetime(2026, 1, 3, 12, 0, tzinfo=timezone.utc)
+    now = datetime(2026, 1, 3, 12, 0, tzinfo=UTC)
     n1 = EntityNode(uuid='e-n1', name='A', group_id='g1', created_at=now)
     n2 = EntityNode(uuid='e-n2', name='B', group_id='g1', created_at=now)
     ep1 = EpisodicNode(
@@ -535,7 +535,7 @@ async def test_edge_crud_and_embeddings(driver: RelateDriver):
 
 async def test_search_ops_and_bfs_depth_clamping(driver: RelateDriver):
     await driver.build_indices_and_constraints()
-    now = datetime(2026, 1, 4, 12, 0, tzinfo=timezone.utc)
+    now = datetime(2026, 1, 4, 12, 0, tzinfo=UTC)
 
     n1 = EntityNode(
         uuid='s-1',

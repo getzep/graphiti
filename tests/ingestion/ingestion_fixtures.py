@@ -19,7 +19,7 @@ limitations under the License.
 
 from contextlib import contextmanager
 from copy import deepcopy
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock
@@ -43,7 +43,7 @@ from graphiti_core.utils.maintenance.dedup_helpers import (
 )
 
 GROUP = 'g'
-T0 = datetime(2026, 1, 1, tzinfo=timezone.utc)
+T0 = datetime(2026, 1, 1, tzinfo=UTC)
 T1 = T0 + timedelta(days=10)
 T2 = T0 + timedelta(days=20)
 

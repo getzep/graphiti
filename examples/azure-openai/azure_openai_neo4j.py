@@ -18,7 +18,7 @@ import asyncio
 import json
 import logging
 import os
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from logging import INFO
 
 from dotenv import load_dotenv
@@ -147,7 +147,7 @@ async def main():
                 ),
                 source=episode['type'],
                 source_description=episode['description'],
-                reference_time=datetime.now(timezone.utc),
+                reference_time=datetime.now(UTC),
                 group_id=group_id,
             )
             print(f'Added episode: California Politics {i} ({episode["type"].value})')

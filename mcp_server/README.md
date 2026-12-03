@@ -85,7 +85,7 @@ docker compose -f docker/docker-compose-neo4j.yml up
 
 1. Docker and Docker Compose (for the default FalkorDB setup)
 2. OpenAI API key for LLM operations (or API keys for other supported LLM providers)
-3. (Optional) Python 3.10+ if running the MCP server standalone with an external FalkorDB instance
+3. (Optional) Python 3.11+ if running the MCP server standalone with an external FalkorDB instance
 
 ### Setup
 
@@ -703,7 +703,7 @@ The Graphiti MCP Server uses HTTP transport (at endpoint `/mcp/`). Claude Deskto
 
 ## Requirements
 
-- Python 3.10 or higher
+- Python 3.11 or higher
 - OpenAI API key (for LLM operations and embeddings) or other LLM provider API keys
 - MCP-compatible client
 - Docker and Docker Compose (for the default FalkorDB combined container)

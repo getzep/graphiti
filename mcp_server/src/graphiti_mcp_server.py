@@ -9,7 +9,7 @@ import copy
 import logging
 import os
 import sys
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Optional
 from uuid import uuid4
@@ -834,7 +834,7 @@ async def get_episodes(
                     )
                 )
             episodes.sort(
-                key=lambda episode: episode.created_at or datetime.min.replace(tzinfo=timezone.utc),
+                key=lambda episode: episode.created_at or datetime.min.replace(tzinfo=UTC),
                 reverse=True,
             )
             episodes = episodes[:max_episodes]
@@ -1015,7 +1015,7 @@ async def add_triplet(
         effective_group_id = group_id or config.graphiti.group_id
         if not effective_group_id:
             return ErrorResponse(error='No group_id provided and no default group_id is configured')
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
 
         source_node = EntityNode(
             uuid=source_node_uuid or str(uuid4()),

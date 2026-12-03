@@ -1,4 +1,4 @@
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from unittest.mock import Mock
 
 import pytest
@@ -29,7 +29,7 @@ async def test_namespace_reads_and_deletes_are_group_scoped(graph_driver, mock_e
         graph_driver = graph_driver.clone(database=group_id)
 
     graphiti = _make_graphiti(graph_driver, mock_embedder)
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     entity_a = EntityNode(name='Alice', group_id=group_id)
     entity_b = EntityNode(name='Bob', group_id=group_id_2)
     target_a = EntityNode(name='Bob', group_id=group_id)

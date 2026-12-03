@@ -19,12 +19,11 @@ import logging
 from collections.abc import Sequence
 from datetime import datetime
 from time import time
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, LiteralString
 from uuid import uuid4
 
 from dotenv import load_dotenv
 from pydantic import BaseModel
-from typing_extensions import LiteralString
 
 from graphiti_core.cross_encoder.client import CrossEncoderClient
 from graphiti_core.cross_encoder.openai_reranker_client import OpenAIRerankerClient
@@ -491,8 +490,6 @@ class Graphiti:
             return 'crossencoder'
         elif 'gemini' in class_name:
             return 'gemini'
-        elif 'groq' in class_name:
-            return 'groq'
         # Database providers
         elif 'neo4j' in class_name:
             return 'neo4j'

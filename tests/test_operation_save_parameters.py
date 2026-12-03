@@ -14,7 +14,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 """
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 from uuid import uuid4
@@ -49,9 +49,9 @@ _ENTITY_EDGE_OPERATIONS = [
 @pytest.mark.parametrize('operations_type', _SAGA_OPERATIONS)
 @pytest.mark.parametrize('bulk', [False, True])
 async def test_saga_save_passes_all_query_parameters(operations_type, bulk):
-    created_at = datetime(2026, 1, 1, tzinfo=timezone.utc)
-    summarized_at = datetime(2026, 1, 2, tzinfo=timezone.utc)
-    summarized_valid_at = datetime(2026, 1, 3, tzinfo=timezone.utc)
+    created_at = datetime(2026, 1, 1, tzinfo=UTC)
+    summarized_at = datetime(2026, 1, 2, tzinfo=UTC)
+    summarized_valid_at = datetime(2026, 1, 3, tzinfo=UTC)
     saga = SagaNode(
         uuid=str(uuid4()),
         name='saga',
@@ -99,7 +99,7 @@ def _contains_reference_time(value, reference_time):
 @pytest.mark.parametrize('operations_type', _ENTITY_EDGE_OPERATIONS)
 @pytest.mark.parametrize('bulk', [False, True])
 async def test_entity_edge_save_passes_reference_time(operations_type, bulk):
-    reference_time = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    reference_time = datetime(2026, 1, 1, tzinfo=UTC)
     edge = EntityEdge(
         uuid=str(uuid4()),
         source_node_uuid=str(uuid4()),

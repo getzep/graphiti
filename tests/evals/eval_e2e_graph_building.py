@@ -15,7 +15,7 @@ limitations under the License.
 """
 
 import json
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 import pandas as pd
 
@@ -49,7 +49,7 @@ async def build_subgraph(
             message_count += 1
             date = multi_session_dates[session_idx] + ' UTC'
             date_format = '%Y/%m/%d (%a) %H:%M UTC'
-            date_string = datetime.strptime(date, date_format).replace(tzinfo=timezone.utc)
+            date_string = datetime.strptime(date, date_format).replace(tzinfo=UTC)
 
             episode_body = f'{msg["role"]}: {msg["content"]}'
             results = await graphiti.add_episode(
