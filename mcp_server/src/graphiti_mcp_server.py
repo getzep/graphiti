@@ -18,6 +18,7 @@ from dotenv import load_dotenv
 from graphiti_core import Graphiti
 from graphiti_core.driver.driver import GraphDriver
 from graphiti_core.edges import EntityEdge
+from graphiti_core.llm_client import LLMRuntime, LLMTransport
 from graphiti_core.nodes import EntityNode, EpisodeType, EpisodicNode, SagaNode
 from graphiti_core.search.search_filters import SearchFilters
 from graphiti_core.utils.maintenance.graph_data_operations import clear_data
@@ -249,6 +250,13 @@ class GraphitiService:
             except Exception as e:
                 logger.warning(f'Failed to create LLM client: {e}')
 
+            # Graphiti uses its default OpenAI runtime when no client was created.
+            llm_runtime = (
+                LLMRuntime(model=LLMTransport(llm_client).model(self.config.llm.model))
+                if llm_client is not None
+                else None
+            )
+
             # Create embedder client based on configured provider
             try:
                 embedder_client = EmbedderFactory.create(self.config.embedder)
@@ -286,7 +294,7 @@ class GraphitiService:
 
                     self.client = Graphiti(
                         graph_driver=falkor_driver,
-                        llm_client=llm_client,
+                        llm_runtime=llm_runtime,
                         embedder=embedder_client,
                         cross_encoder=cross_encoder_client,
                         max_coroutines=self.semaphore_limit,
@@ -304,7 +312,7 @@ class GraphitiService:
 
                     self.client = Graphiti(
                         graph_driver=neo4j_driver,
-                        llm_client=llm_client,
+                        llm_runtime=llm_runtime,
                         embedder=embedder_client,
                         cross_encoder=cross_encoder_client,
                         max_coroutines=self.semaphore_limit,

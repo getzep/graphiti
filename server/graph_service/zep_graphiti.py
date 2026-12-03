@@ -5,7 +5,13 @@ from fastapi import Depends, HTTPException
 from graphiti_core import Graphiti  # type: ignore
 from graphiti_core.edges import EntityEdge  # type: ignore
 from graphiti_core.errors import EdgeNotFoundError, GroupsEdgesNotFoundError, NodeNotFoundError
-from graphiti_core.llm_client import LLMClient  # type: ignore
+from graphiti_core.llm_client import (  # type: ignore
+    LLMConfig,
+    LLMRuntime,
+    LLMTransport,
+    OpenAIClient,
+)
+from graphiti_core.llm_client.openai_base_client import DEFAULT_MODEL  # type: ignore
 from graphiti_core.nodes import EntityNode, EpisodicNode  # type: ignore
 
 from graph_service.config import ZepEnvDep
@@ -20,10 +26,9 @@ class ZepGraphiti(Graphiti):
         uri: str | None = None,
         user: str | None = None,
         password: str | None = None,
-        llm_client: LLMClient | None = None,
         **kwargs,
     ):
-        super().__init__(uri, user, password, llm_client, **kwargs)  # type: ignore
+        super().__init__(uri, user, password, **kwargs)  # type: ignore
 
     async def save_entity_node(self, name: str, uuid: str, group_id: str, summary: str = ''):
         new_node = EntityNode(
@@ -78,6 +83,18 @@ class ZepGraphiti(Graphiti):
             raise HTTPException(status_code=404, detail=e.message) from e
 
 
+def _create_llm_runtime(settings: ZepEnvDep) -> LLMRuntime:
+    """Create the OpenAI runtime from the service settings."""
+    llm_client = OpenAIClient(
+        config=LLMConfig(
+            api_key=settings.openai_api_key,
+            base_url=settings.openai_base_url,
+            model=settings.model_name,
+        )
+    )
+    return LLMRuntime(model=LLMTransport(llm_client).model(settings.model_name or DEFAULT_MODEL))
+
+
 def _create_graphiti_client(settings: ZepEnvDep) -> ZepGraphiti:
     """Create a ZepGraphiti client based on the configured database backend."""
     if settings.db_backend == 'falkordb':
@@ -88,7 +105,7 @@ def _create_graphiti_client(settings: ZepEnvDep) -> ZepGraphiti:
             port=settings.falkordb_port or 6379,  # type: ignore
             database=settings.falkordb_database or 'default_db',  # type: ignore
         )
-        return ZepGraphiti(graph_driver=driver)  # type: ignore
+        return ZepGraphiti(graph_driver=driver, llm_runtime=_create_llm_runtime(settings))  # type: ignore
     else:
         # Validate Neo4j settings are present
         if not all([settings.neo4j_uri, settings.neo4j_user, settings.neo4j_password]):
@@ -100,17 +117,12 @@ def _create_graphiti_client(settings: ZepEnvDep) -> ZepGraphiti:
             uri=settings.neo4j_uri,
             user=settings.neo4j_user,
             password=settings.neo4j_password,
+            llm_runtime=_create_llm_runtime(settings),
         )
 
 
 async def get_graphiti(settings: ZepEnvDep):
     client = _create_graphiti_client(settings)
-    if settings.openai_base_url is not None:
-        client.llm_client.config.base_url = settings.openai_base_url
-    if settings.openai_api_key is not None:
-        client.llm_client.config.api_key = settings.openai_api_key
-    if settings.model_name is not None:
-        client.llm_client.model = settings.model_name
 
     try:
         yield client
