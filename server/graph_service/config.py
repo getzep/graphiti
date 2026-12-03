@@ -1,9 +1,12 @@
 from functools import lru_cache
 from typing import Annotated
 
+from dotenv import load_dotenv
 from fastapi import Depends
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict  # type: ignore
+
+load_dotenv()
 
 
 class Settings(BaseSettings):
