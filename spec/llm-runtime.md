@@ -34,7 +34,7 @@ Graphiti(graph_driver=driver, llm_runtime=...)
 ```
 
 - `Graphiti` has no `llm_client` or `prompt_library` parameter. All parameters
-  after `password` are keyword-only.
+  after `graph_driver` are keyword-only.
 - `llm_runtime` given → the runtime owns the transports, the routes, and the prompts.
 - `llm_runtime` omitted → Graphiti makes a runtime with a default `OpenAIClient`
   and its default model ID.
