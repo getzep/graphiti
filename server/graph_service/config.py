@@ -6,6 +6,8 @@ from fastapi import Depends
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict  # type: ignore
 
+# graphiti_core no longer loads .env at import. This call keeps the earlier server
+# behavior: the same file search and the same precedence for variables that are set.
 load_dotenv()
 
 
