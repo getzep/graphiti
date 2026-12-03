@@ -47,10 +47,15 @@ def _messages() -> list[Message]:
     ]
 
 
-def _make_client(content: str = '{"foo": "bar"}', error: Exception | None = None, **kwargs):
+def _make_client(
+    content: str = '{"foo": "bar"}',
+    error: Exception | None = None,
+    config_temperature: float = 1,
+    **kwargs,
+):
     completions = DummyChatCompletions(content=content, error=error)
     client = OpenAIGenericClient(
-        config=LLMConfig(api_key='test', model='test-model'),
+        config=LLMConfig(api_key='test', model='test-model', temperature=config_temperature),
         client=DummyClient(completions),
         **kwargs,
     )
@@ -154,6 +159,37 @@ async def test_strips_markdown_code_fence_before_parsing():
     result = await client.generate_response(_messages(), response_model=ResponseModel)
 
     assert result == {'foo': 'bar'}
+
+
+@pytest.mark.asyncio
+async def test_gpt_5_model_keeps_max_tokens_and_drops_temperature():
+    completions = DummyChatCompletions(content='{"foo": "bar"}')
+    client = OpenAIGenericClient(
+        config=LLMConfig(api_key='test', model='gpt-5-mini'), client=DummyClient(completions)
+    )
+
+    await client.generate_response(_messages(), response_model=ResponseModel, max_tokens=64)
+
+    call_args = completions.create_calls[0]
+    assert call_args['max_tokens'] == 64
+    assert call_args['reasoning_effort'] == 'minimal'
+    assert 'max_completion_tokens' not in call_args
+    assert 'temperature' not in call_args
+    assert 'extra_body' not in call_args
+
+
+@pytest.mark.asyncio
+async def test_non_openai_model_keeps_temperature_and_max_tokens():
+    client, completions = _make_client(config_temperature=0.3)
+
+    await client.generate_response(_messages(), response_model=ResponseModel, max_tokens=64)
+
+    call_args = completions.create_calls[0]
+    assert call_args['model'] == 'test-model'
+    assert call_args['temperature'] == 0.3
+    assert call_args['max_tokens'] == 64
+    for openai_only in ('max_completion_tokens', 'reasoning_effort', 'extra_body'):
+        assert openai_only not in call_args
 
 
 @pytest.mark.asyncio

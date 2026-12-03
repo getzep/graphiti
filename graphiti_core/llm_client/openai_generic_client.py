@@ -29,6 +29,7 @@ from ..prompts.models import Message
 from .client import LLMClient, get_extraction_language_instruction
 from .config import DEFAULT_MAX_TOKENS, LLMConfig, ModelSize
 from .errors import EmptyResponseError, RateLimitError
+from .openai_base_client import BaseOpenAIClient
 
 logger = logging.getLogger(__name__)
 
@@ -123,6 +124,38 @@ class OpenAIGenericClient(LLMClient):
             },
         }
 
+    def _build_request_kwargs(
+        self,
+        model: str,
+        messages: list[ChatCompletionMessageParam],
+        max_tokens: int,
+    ) -> dict[str, Any]:
+        """Build the model-specific chat completion arguments.
+
+        OpenAI reasoning models (GPT-5 and later, o1, o3) reject temperature and get the
+        reasoning effort that OpenAIClient sends ('none' for gpt-6-luna). gpt-6 models reject
+        max_tokens, so they get max_completion_tokens and have prompt caching turned off.
+        Other model names, such as those of local OpenAI-compatible servers, keep temperature
+        and max_tokens.
+        """
+        request_kwargs: dict[str, Any] = {'model': model, 'messages': messages}
+        if BaseOpenAIClient._is_reasoning_model(model):
+            effort = BaseOpenAIClient._resolve_reasoning_effort(model, 'auto')
+            if effort:
+                request_kwargs['reasoning_effort'] = effort
+        else:
+            request_kwargs['temperature'] = self.temperature
+
+        if model.startswith('gpt-6'):
+            request_kwargs['max_completion_tokens'] = max_tokens
+        else:
+            request_kwargs['max_tokens'] = max_tokens
+
+        cache_options = BaseOpenAIClient._prompt_cache_options(model)
+        if cache_options is not None:
+            request_kwargs['extra_body'] = {'prompt_cache_options': cache_options}
+        return request_kwargs
+
     @staticmethod
     def _strip_code_fences(text: str) -> str:
         """Strip a wrapping markdown code fence from a JSON payload.
@@ -155,10 +188,9 @@ class OpenAIGenericClient(LLMClient):
                 openai_messages.append({'role': 'system', 'content': m.content})
         try:
             response = await self.client.chat.completions.create(
-                model=model or self.model or DEFAULT_MODEL,
-                messages=openai_messages,
-                temperature=self.temperature,
-                max_tokens=max_tokens,
+                **self._build_request_kwargs(
+                    model or self.model or DEFAULT_MODEL, openai_messages, max_tokens
+                ),
                 response_format=self._build_response_format(response_model),  # type: ignore[arg-type]
             )
             result = response.choices[0].message.content or ''
