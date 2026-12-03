@@ -82,8 +82,8 @@ class GeminiClient(LLMClient):
         max_tokens (int): The maximum number of tokens to generate in a response.
         thinking_config (types.ThinkingConfig | None): Optional thinking configuration for models that support it.
     Methods:
-        __init__(config: LLMConfig | None = None, cache: bool = False, thinking_config: types.ThinkingConfig | None = None):
-            Initializes the GeminiClient with the provided configuration, cache setting, and optional thinking config.
+        __init__(config: LLMConfig | None = None, thinking_config: types.ThinkingConfig | None = None):
+            Initializes the GeminiClient with the provided configuration and optional thinking config.
 
         _generate_response(messages: list[Message]) -> dict[str, typing.Any]:
             Generates a response from the language model based on the provided messages.
@@ -95,17 +95,15 @@ class GeminiClient(LLMClient):
     def __init__(
         self,
         config: LLMConfig | None = None,
-        cache: bool = False,
         max_tokens: int | None = None,
         thinking_config: types.ThinkingConfig | None = None,
         client: 'genai.Client | None' = None,
     ):
         """
-        Initialize the GeminiClient with the provided configuration, cache setting, and optional thinking config.
+        Initialize the GeminiClient with the provided configuration and optional thinking config.
 
         Args:
             config (LLMConfig | None): The configuration for the LLM client, including API key, model, temperature, and max tokens.
-            cache (bool): Whether to use caching for responses. Defaults to False.
             thinking_config (types.ThinkingConfig | None): Optional thinking configuration for models that support it.
                 Only use with models that support thinking (gemini-2.5+). Defaults to None.
             client (genai.Client | None): An optional async client instance to use. If not provided, a new genai.Client is created.
@@ -113,7 +111,7 @@ class GeminiClient(LLMClient):
         if config is None:
             config = LLMConfig()
 
-        super().__init__(config, cache)
+        super().__init__(config)
 
         self.model = config.model
 
@@ -247,7 +245,7 @@ class GeminiClient(LLMClient):
         max_tokens: int | None = None,
         model_size: ModelSize = ModelSize.medium,
         *,
-        model: str | None = None,
+        model: str | None,
     ) -> tuple[dict[str, typing.Any], int, int]:
         """
         Generate a response from the Gemini language model.

@@ -24,6 +24,7 @@ from dotenv import load_dotenv
 
 from examples.wizard_of_oz.parser import get_wizard_of_oz_messages
 from graphiti_core import Graphiti
+from graphiti_core.driver.neo4j_driver import Neo4jDriver
 from graphiti_core.llm_client import LLMRuntime, LLMTransport
 from graphiti_core.llm_client.anthropic_client import AnthropicClient
 from graphiti_core.llm_client.config import LLMConfig
@@ -61,7 +62,10 @@ async def main():
     setup_logging()
     llm_client = AnthropicClient(LLMConfig(api_key=os.environ.get('ANTHROPIC_API_KEY')))
     llm_runtime = LLMRuntime(model=LLMTransport(llm_client).model('claude-haiku-5-5'))
-    client = Graphiti(neo4j_uri, neo4j_user, neo4j_password, llm_runtime=llm_runtime)
+    client = Graphiti(
+        graph_driver=Neo4jDriver(neo4j_uri, neo4j_user, neo4j_password),
+        llm_runtime=llm_runtime,
+    )
     messages = get_wizard_of_oz_messages()
     print(messages)
     print(len(messages))

@@ -212,7 +212,7 @@ custom_prompts = create_prompt_library({
 })
 
 runtime = LLMRuntime(model=openai.model("gpt-6-luna"), library=custom_prompts)
-graphiti = Graphiti(..., llm_runtime=runtime)
+graphiti = Graphiti(graph_driver=driver, llm_runtime=runtime)
 ```
 
 ## 5. Prompt Library Model

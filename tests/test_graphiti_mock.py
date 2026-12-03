@@ -79,8 +79,6 @@ def mock_llm_client():
     mock_llm.small_model = 'test-small-model'
     mock_llm.temperature = 0.0
     mock_llm.max_tokens = 1000
-    mock_llm.cache_enabled = False
-    mock_llm.cache_dir = None
 
     # Mock the public method that's actually called
     mock_llm.generate_response = Mock()

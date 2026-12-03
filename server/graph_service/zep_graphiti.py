@@ -3,6 +3,8 @@ from typing import Annotated
 
 from fastapi import Depends, HTTPException
 from graphiti_core import Graphiti  # type: ignore
+from graphiti_core.driver.driver import GraphDriver  # type: ignore
+from graphiti_core.driver.neo4j_driver import Neo4jDriver  # type: ignore
 from graphiti_core.edges import EntityEdge  # type: ignore
 from graphiti_core.errors import EdgeNotFoundError, GroupsEdgesNotFoundError, NodeNotFoundError
 from graphiti_core.llm_client import (  # type: ignore
@@ -23,12 +25,10 @@ logger = logging.getLogger(__name__)
 class ZepGraphiti(Graphiti):
     def __init__(
         self,
-        uri: str | None = None,
-        user: str | None = None,
-        password: str | None = None,
+        graph_driver: GraphDriver,
         **kwargs,
     ):
-        super().__init__(uri, user, password, **kwargs)  # type: ignore
+        super().__init__(graph_driver=graph_driver, **kwargs)  # type: ignore
 
     async def save_entity_node(self, name: str, uuid: str, group_id: str, summary: str = ''):
         new_node = EntityNode(
@@ -108,15 +108,17 @@ def _create_graphiti_client(settings: ZepEnvDep) -> ZepGraphiti:
         return ZepGraphiti(graph_driver=driver, llm_runtime=_create_llm_runtime(settings))  # type: ignore
     else:
         # Validate Neo4j settings are present
-        if not all([settings.neo4j_uri, settings.neo4j_user, settings.neo4j_password]):
+        if not settings.neo4j_uri or not settings.neo4j_user or not settings.neo4j_password:
             raise ValueError(
                 'Neo4j configuration (neo4j_uri, neo4j_user, neo4j_password) is required '
                 "when db_backend is 'neo4j'"
             )
         return ZepGraphiti(
-            uri=settings.neo4j_uri,
-            user=settings.neo4j_user,
-            password=settings.neo4j_password,
+            graph_driver=Neo4jDriver(
+                uri=settings.neo4j_uri,
+                user=settings.neo4j_user,
+                password=settings.neo4j_password,
+            ),
             llm_runtime=_create_llm_runtime(settings),
         )
 

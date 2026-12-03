@@ -22,6 +22,7 @@ import pandas as pd
 from pydantic import BaseModel, Field
 
 from graphiti_core import Graphiti
+from graphiti_core.driver.neo4j_driver import Neo4jDriver
 from graphiti_core.graphiti import AddEpisodeResults
 from graphiti_core.helpers import semaphore_gather
 from graphiti_core.llm_client import LLMConfig, LLMRuntime, LLMTransport, OpenAIClient
@@ -149,9 +150,7 @@ async def build_baseline_graph(multi_session_count: int, session_length: int):
     # Use gpt-6-luna for the graph building baseline
     llm_client = OpenAIClient(config=LLMConfig(model='gpt-6-luna'))
     graphiti = Graphiti(
-        NEO4J_URI,
-        NEO4j_USER,
-        NEO4j_PASSWORD,
+        graph_driver=Neo4jDriver(NEO4J_URI, NEO4j_USER, NEO4j_PASSWORD),
         llm_runtime=LLMRuntime(model=LLMTransport(llm_client).model('gpt-6-luna')),
     )
 
@@ -174,9 +173,7 @@ async def eval_graph(multi_session_count: int, session_length: int, llm_client=N
     if llm_client is None:
         llm_client = OpenAIClient(config=LLMConfig(model='gpt-6-luna'))
     graphiti = Graphiti(
-        NEO4J_URI,
-        NEO4j_USER,
-        NEO4j_PASSWORD,
+        graph_driver=Neo4jDriver(NEO4J_URI, NEO4j_USER, NEO4j_PASSWORD),
         llm_runtime=LLMRuntime(model=LLMTransport(llm_client).model('gpt-6-luna')),
     )
     with open('baseline_graph_results.json') as file:

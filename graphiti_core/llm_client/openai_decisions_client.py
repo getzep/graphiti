@@ -76,7 +76,7 @@ class OpenAIDecisionsClient(LLMClient):
             max_tokens=source_config.max_tokens,
             small_model=source_config.small_model,
         )
-        super().__init__(resolved_config, cache=False)
+        super().__init__(resolved_config)
         self.api_key = api_key
         self.base_url = (
             base_url
@@ -99,7 +99,7 @@ class OpenAIDecisionsClient(LLMClient):
         max_tokens: int = DEFAULT_MAX_TOKENS,
         model_size: ModelSize = ModelSize.medium,
         *,
-        model: str | None = None,
+        model: str | None,
     ) -> dict[str, Any]:
         raise NotImplementedError(
             'OpenAIDecisionsClient requires a dedupe prompt_name through LLMRuntime'
@@ -159,9 +159,7 @@ class OpenAIDecisionsClient(LLMClient):
                     'llm.provider': 'openai',
                     'model.size': model_size.value,
                     'max_tokens': max_tokens,
-                    'cache.enabled': self.cache_enabled,
                     'prompt.name': prompt_name,
-                    'cache.hit': False,
                 }
             )
             try:

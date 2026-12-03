@@ -38,21 +38,19 @@ class OpenAIClient(BaseOpenAIClient):
     def __init__(
         self,
         config: LLMConfig | None = None,
-        cache: bool = False,
         client: typing.Any = None,
         max_tokens: int = DEFAULT_MAX_TOKENS,
         reasoning: str = DEFAULT_REASONING,
         verbosity: str = DEFAULT_VERBOSITY,
     ):
         """
-        Initialize the OpenAIClient with the provided configuration, cache setting, and client.
+        Initialize the OpenAIClient with the provided configuration and client.
 
         Args:
             config (LLMConfig | None): The configuration for the LLM client, including API key, model, base URL, temperature, and max tokens.
-            cache (bool): Whether to use caching for responses. Defaults to False.
             client (Any | None): An optional async client instance to use. If not provided, a new AsyncOpenAI client is created.
         """
-        super().__init__(config, cache, max_tokens, reasoning, verbosity)
+        super().__init__(config, max_tokens, reasoning, verbosity)
 
         if config is None:
             config = LLMConfig()

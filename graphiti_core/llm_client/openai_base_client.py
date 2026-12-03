@@ -54,18 +54,14 @@ class BaseOpenAIClient(LLMClient):
     def __init__(
         self,
         config: LLMConfig | None = None,
-        cache: bool = False,
         max_tokens: int = DEFAULT_MAX_TOKENS,
         reasoning: str | None = DEFAULT_REASONING,
         verbosity: str | None = DEFAULT_VERBOSITY,
     ):
-        if cache:
-            raise NotImplementedError('Caching is not implemented for OpenAI-based clients')
-
         if config is None:
             config = LLMConfig()
 
-        super().__init__(config, cache)
+        super().__init__(config)
         self.max_tokens = max_tokens
         self.reasoning = reasoning
         self.verbosity = verbosity
@@ -204,7 +200,7 @@ class BaseOpenAIClient(LLMClient):
         max_tokens: int = DEFAULT_MAX_TOKENS,
         model_size: ModelSize = ModelSize.medium,
         *,
-        model: str | None = None,
+        model: str | None,
     ) -> tuple[dict[str, Any], int, int]:
         """Generate a response using the appropriate client implementation.
 

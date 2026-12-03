@@ -172,7 +172,7 @@ class CustomSignatureLLMClient(LLMClient):
         max_tokens: int | None = None,
         model_size: ModelSize = ModelSize.medium,
         *,
-        model: str | None = None,
+        model: str | None,
     ) -> dict[str, Any]:
         return {}
 

@@ -25,6 +25,7 @@ from pathlib import Path
 from dotenv import load_dotenv
 
 from graphiti_core import Graphiti
+from graphiti_core.driver.neo4j_driver import Neo4jDriver
 from graphiti_core.nodes import EpisodeType
 from graphiti_core.utils.bulk_utils import RawEpisode
 from graphiti_core.utils.maintenance.graph_data_operations import clear_data
@@ -86,7 +87,7 @@ async def add_messages(client: Graphiti):
 
 async def main():
     setup_logging()
-    client = Graphiti(neo4j_uri, neo4j_user, neo4j_password)
+    client = Graphiti(graph_driver=Neo4jDriver(neo4j_uri, neo4j_user, neo4j_password))
     await clear_data(client.driver)
     await client.build_indices_and_constraints()
     await ingest_products_data(client)

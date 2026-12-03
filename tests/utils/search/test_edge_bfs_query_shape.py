@@ -125,7 +125,7 @@ async def test_neptune_generic_edge_searches_return_reference_time():
 async def test_neptune_operations_bfs_search_returns_reference_time():
     executor = RecordingNeptuneDriver()
 
-    await NeptuneSearchOperations().edge_bfs_search(
+    await NeptuneSearchOperations(driver=executor).edge_bfs_search(  # type: ignore[arg-type]
         executor,  # type: ignore[arg-type]
         ['origin-uuid'],
         2,

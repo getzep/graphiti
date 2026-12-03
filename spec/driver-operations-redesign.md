@@ -25,7 +25,9 @@ Graphiti Client (graphiti.py)
 ### User-Facing API
 
 ```python
-graphiti = Graphiti(uri, user, password)
+from graphiti_core.driver.neo4j_driver import Neo4jDriver
+
+graphiti = Graphiti(graph_driver=Neo4jDriver(uri, user, password))
 group_id = 'team-1'
 
 # Node operations

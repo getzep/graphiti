@@ -1,6 +1,6 @@
 from datetime import datetime, timezone
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_serializer
 
 from graph_service.dto.common import Message
 
@@ -25,8 +25,11 @@ class FactResult(BaseModel):
     target_node_uuid: str
     episodes: list[str] = Field(default_factory=list)
 
-    class Config:
-        json_encoders = {datetime: lambda v: v.astimezone(timezone.utc).isoformat()}
+    @field_serializer('valid_at', 'invalid_at', 'created_at', 'expired_at')
+    def serialize_datetime(self, value: datetime | None) -> str | None:
+        if value is None:
+            return None
+        return value.astimezone(timezone.utc).isoformat()
 
 
 class SearchResults(BaseModel):

@@ -97,7 +97,6 @@ docker-compose up
 ### Environment Variables
 
 - `OPENAI_API_KEY` - Required for LLM inference and embeddings
-- `USE_PARALLEL_RUNTIME` - Optional boolean for Neo4j parallel runtime (enterprise only)
 - Provider-specific keys: `ANTHROPIC_API_KEY`, `GOOGLE_API_KEY`, `GROQ_API_KEY`, `VOYAGE_API_KEY`
 
 ### Database Setup

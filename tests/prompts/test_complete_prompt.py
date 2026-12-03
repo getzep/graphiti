@@ -152,7 +152,7 @@ async def test_complete_prompt_routes_to_runtime_transport():
 
 
 def test_resolve_prompt_messages_uses_default_library_without_clients():
-    context = {'saga_name': 'test saga'}
+    context = {'saga_name': 'test saga', 'existing_summary': '', 'episodes': ['ep']}
     expected = default_chat_prompt_library.summarize_sagas.summarize_saga(context).as_messages()
 
     messages = resolve_prompt_messages(

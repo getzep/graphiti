@@ -38,7 +38,7 @@ class ConcurrentIngestionConfig(BaseModel):
     window : int
         The largest number of units of one graph that run at one time in this process.
         Each unit also runs its model calls through `semaphore_gather`, so the largest
-        number of model calls at one time is `window` times `SEMAPHORE_LIMIT`.
+        number of model calls at one time is `window` times `max_coroutines`.
     state_store : IngestionStateStore | None
         The store of the sequence, the change sets, and the enrichment order. The default
         is a new `InMemoryIngestionStateStore`.

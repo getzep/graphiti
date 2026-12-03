@@ -6,6 +6,7 @@ from typing import Any
 import httpx
 import pytest
 import pytest_asyncio
+from pydantic import BaseModel
 
 import graphiti_core.llm_client.jev_client as jev_module
 from graphiti_core.llm_client import (
@@ -18,7 +19,7 @@ from graphiti_core.llm_client import (
     jev_prompt_overrides,
 )
 from graphiti_core.llm_client.client import LLMClient
-from graphiti_core.llm_client.config import LLMConfig
+from graphiti_core.llm_client.config import LLMConfig, ModelSize
 from graphiti_core.prompts.models import Message
 
 
@@ -453,10 +454,18 @@ async def test_token_tracker_sums_usage_across_split_requests(client_factory, mo
 
 class FakeLLM(LLMClient):
     def __init__(self) -> None:
-        super().__init__(LLMConfig(model='default-model'), cache=False)
+        super().__init__(LLMConfig(model='default-model'))
         self.calls: list[dict[str, Any]] = []
 
-    async def _generate_response(self, *args: Any, **kwargs: Any) -> dict[str, Any]:
+    async def _generate_response(
+        self,
+        messages: list[Message],
+        response_model: type[BaseModel] | None = None,
+        max_tokens: int | None = None,
+        model_size: ModelSize = ModelSize.medium,
+        *,
+        model: str | None,
+    ) -> dict[str, Any]:
         return {'default': True}
 
     async def generate_response(self, messages: list[Message], **kwargs: Any) -> dict[str, Any]:

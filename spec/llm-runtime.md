@@ -30,7 +30,7 @@ The runtime uses the `ChatPromptLibrary` API for all prompt construction.
 ## 2. Constructor
 
 ```text
-Graphiti(..., llm_runtime=...)
+Graphiti(graph_driver=driver, llm_runtime=...)
 ```
 
 - `Graphiti` has no `llm_client` or `prompt_library` parameter. All parameters

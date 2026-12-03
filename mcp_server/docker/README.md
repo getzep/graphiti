@@ -93,7 +93,6 @@ NEO4J_URI=bolt://neo4j:7687  # Connection URI (default: bolt://neo4j:7687)
 NEO4J_USER=neo4j  # Username (default: neo4j)
 NEO4J_PASSWORD=demodemo  # Password (default: demodemo)
 NEO4J_DATABASE=neo4j  # Database name (default: neo4j)
-USE_PARALLEL_RUNTIME=false  # Enterprise feature (default: false)
 ```
 
 #### Accessing Neo4j
