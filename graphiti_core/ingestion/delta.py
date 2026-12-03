@@ -26,18 +26,18 @@ from graphiti_core.nodes import EntityNode
 from graphiti_core.search.search_config import DEFAULT_SEARCH_LIMIT
 from graphiti_core.search.search_utils import DEFAULT_MIN_SCORE
 from graphiti_core.utils.maintenance.dedup_helpers import (
-    _FUZZY_JACCARD_THRESHOLD,
+    FUZZY_JACCARD_THRESHOLD,
     DedupCandidateIndexes,
-    _build_candidate_indexes,
-    _cached_shingles,
-    _has_high_entropy,
-    _identity_key_for_node,
-    _jaccard_similarity,
-    _lsh_bands,
-    _minhash_signature,
-    _normalize_name_for_fuzzy,
-    _normalize_string_exact,
-    _promote_resolved_node,
+    build_candidate_indexes,
+    cached_shingles,
+    has_high_entropy,
+    identity_key_for_node,
+    jaccard_similarity,
+    lsh_bands,
+    minhash_signature,
+    normalize_name_for_fuzzy,
+    normalize_string_exact,
+    promote_resolved_node,
 )
 from graphiti_core.utils.maintenance.node_operations import (
     NODE_DEDUP_CANDIDATE_LIMIT,
@@ -59,7 +59,7 @@ def _unit_matrix(vectors: list[list[float]]) -> np.ndarray:
 
 
 def patch_as_node(node: EntityNode, patch: PatchNode) -> EntityNode:
-    """Return the labels and the attributes of a patch as a node, for `_promote_resolved_node`."""
+    """Return the labels and the attributes of a patch as a node, for `promote_resolved_node`."""
     return EntityNode(
         uuid=node.uuid,
         name=node.name,
@@ -71,11 +71,11 @@ def patch_as_node(node: EntityNode, patch: PatchNode) -> EntityNode:
 
 def _fuzzy_query(name: str) -> tuple[set[str], list[tuple[int, ...]]] | None:
     """Return the shingles and the LSH bands of a name, or None when the name has low entropy."""
-    normalized = _normalize_name_for_fuzzy(name)
-    if not _has_high_entropy(normalized):
+    normalized = normalize_name_for_fuzzy(name)
+    if not has_high_entropy(normalized):
         return None
-    shingles = _cached_shingles(normalized)
-    return shingles, list(_lsh_bands(_minhash_signature(shingles)))
+    shingles = cached_shingles(normalized)
+    return shingles, list(lsh_bands(minhash_signature(shingles)))
 
 
 def _fuzzy_match(
@@ -94,13 +94,13 @@ def _fuzzy_match(
     best_uuid: str | None = None
     best_score = 0.0
     for candidate_id in candidate_ids:
-        score = _jaccard_similarity(
+        score = jaccard_similarity(
             shingles, indexes.shingles_by_candidate.get(candidate_id, set())
         )
         if score > best_score:
             best_score = score
             best_uuid = candidate_id
-    return best_uuid if best_score >= _FUZZY_JACCARD_THRESHOLD else None
+    return best_uuid if best_score >= FUZZY_JACCARD_THRESHOLD else None
 
 
 @dataclass
@@ -134,7 +134,7 @@ def _digest(unit: DeltaUnit) -> _UnitDigest:
         seq=unit.seq,
         status=unit.status,
         nodes=nodes,
-        node_indexes=_build_candidate_indexes(nodes),
+        node_indexes=build_candidate_indexes(nodes),
         node_vector_uuids=[node.uuid for node in nodes_with_vector],
         node_vectors=_unit_matrix([node.name_embedding or [] for node in nodes_with_vector]),
         edges=[
@@ -243,7 +243,7 @@ class Delta:
             return node
         copy = node.model_copy(deep=True)
         for patch in patches:
-            _promote_resolved_node(patch_as_node(copy, patch), copy)
+            promote_resolved_node(patch_as_node(copy, patch), copy)
         return copy
 
     def match_nodes(
@@ -262,17 +262,25 @@ class Delta:
         if not self.digests:
             return results
 
+        patched_identity_keys: dict[
+            int, tuple[str, tuple[tuple[str, object], ...]] | None
+        ] = {}
+
         for index, node in enumerate(nodes):
-            normalized_name = _normalize_string_exact(node.name)
-            identity_key = _identity_key_for_node(node, identity_properties)
+            normalized_name = normalize_string_exact(node.name)
+            identity_key = identity_key_for_node(node, identity_properties)
             fuzzy_query = _fuzzy_query(node.name)
             for digest in self.digests:
                 for candidate in digest.node_indexes.normalized_existing.get(normalized_name, []):
                     results[index].append(candidate.uuid)
                 if identity_key is not None:
                     for candidate in digest.nodes:
-                        patched = self._patched_copy(candidate)
-                        if _identity_key_for_node(patched, identity_properties) == identity_key:
+                        candidate_id = id(candidate)
+                        if candidate_id not in patched_identity_keys:
+                            patched_identity_keys[candidate_id] = identity_key_for_node(
+                                self._patched_copy(candidate), identity_properties
+                            )
+                        if patched_identity_keys[candidate_id] == identity_key:
                             results[index].append(candidate.uuid)
                 fuzzy_match = _fuzzy_match(fuzzy_query, digest.node_indexes)
                 if fuzzy_match is not None:
@@ -307,7 +315,7 @@ class Delta:
         results: list[list[str]] = [[] for _ in nodes]
         if not identity_properties or not self.patches:
             return results
-        keys = [_identity_key_for_node(node, identity_properties) for node in nodes]
+        keys = [identity_key_for_node(node, identity_properties) for node in nodes]
         if not any(key is not None for key in keys):
             return results
         for node_uuid in self.patches:
@@ -316,7 +324,7 @@ class Delta:
             patched = self._patched_copy(
                 EntityNode(uuid=node_uuid, name='', group_id=nodes[0].group_id, labels=[])
             )
-            patched_key = _identity_key_for_node(patched, identity_properties)
+            patched_key = identity_key_for_node(patched, identity_properties)
             if patched_key is None:
                 continue
             for index, key in enumerate(keys):

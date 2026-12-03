@@ -80,7 +80,7 @@ class FalkorSearchOperations(SearchOperations):
 
         cypher = (
             get_nodes_query(
-                'node_name_and_summary', '$query', limit=limit, provider=GraphProvider.FALKORDB
+                'node_name_and_summary', '$query', provider=GraphProvider.FALKORDB
             )
             + 'YIELD node AS n, score'
             + filter_query
@@ -230,7 +230,7 @@ class FalkorSearchOperations(SearchOperations):
 
         cypher = (
             get_relationships_query(
-                'edge_name_and_fact', limit=limit, provider=GraphProvider.FALKORDB
+                'edge_name_and_fact', provider=GraphProvider.FALKORDB
             )
             + """
             YIELD relationship AS rel, score
@@ -390,7 +390,7 @@ class FalkorSearchOperations(SearchOperations):
 
         cypher = (
             get_nodes_query(
-                'episode_content', '$query', limit=limit, provider=GraphProvider.FALKORDB
+                'episode_content', '$query', provider=GraphProvider.FALKORDB
             )
             + """
             YIELD node AS episode, score
@@ -435,7 +435,7 @@ class FalkorSearchOperations(SearchOperations):
 
         cypher = (
             get_nodes_query(
-                'community_name', '$query', limit=limit, provider=GraphProvider.FALKORDB
+                'community_name', '$query', provider=GraphProvider.FALKORDB
             )
             + """
             YIELD node AS c, score

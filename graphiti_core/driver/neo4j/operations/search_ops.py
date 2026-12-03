@@ -102,7 +102,7 @@ class Neo4jSearchOperations(SearchOperations):
 
         cypher = (
             get_nodes_query(
-                'node_name_and_summary', '$query', limit=limit, provider=GraphProvider.NEO4J
+                'node_name_and_summary', '$query', provider=GraphProvider.NEO4J
             )
             + 'YIELD node AS n, score'
             + filter_query
@@ -254,7 +254,7 @@ class Neo4jSearchOperations(SearchOperations):
             filter_query = ' WHERE ' + (' AND '.join(filter_queries))
 
         cypher = (
-            get_relationships_query('edge_name_and_fact', limit=limit, provider=GraphProvider.NEO4J)
+            get_relationships_query('edge_name_and_fact', provider=GraphProvider.NEO4J)
             + """
             YIELD relationship AS rel, score
             MATCH (n:Entity)-[e:RELATES_TO {uuid: rel.uuid}]->(m:Entity)
@@ -415,7 +415,7 @@ class Neo4jSearchOperations(SearchOperations):
             filter_params['group_ids'] = group_ids
 
         cypher = (
-            get_nodes_query('episode_content', '$query', limit=limit, provider=GraphProvider.NEO4J)
+            get_nodes_query('episode_content', '$query', provider=GraphProvider.NEO4J)
             + """
             YIELD node AS episode, score
             MATCH (e:Episodic)
@@ -458,7 +458,7 @@ class Neo4jSearchOperations(SearchOperations):
             filter_params['group_ids'] = group_ids
 
         cypher = (
-            get_nodes_query('community_name', '$query', limit=limit, provider=GraphProvider.NEO4J)
+            get_nodes_query('community_name', '$query', provider=GraphProvider.NEO4J)
             + """
             YIELD node AS c, score
             WITH c, score

@@ -30,8 +30,9 @@ from graphiti_core.prompts.extract_edges import BatchEdgeTimestamps
 from graphiti_core.prompts.extract_nodes_and_edges import CombinedExtraction, CombinedFact
 from graphiti_core.utils.datetime_utils import utc_now
 from graphiti_core.utils.maintenance.dangling_endpoints import materialize_dangling_endpoint_node
-from graphiti_core.utils.maintenance.dedup_helpers import _normalize_string_exact
+from graphiti_core.utils.maintenance.dedup_helpers import normalize_string_exact
 from graphiti_core.utils.maintenance.edge_type_hierarchy import top_level_edge_types
+from graphiti_core.utils.maintenance.extraction_utils import build_edge_types_context
 from graphiti_core.utils.maintenance.node_operations import (
     _build_entity_types_context,
     _collapse_exact_duplicate_extracted_nodes,
@@ -118,30 +119,12 @@ async def extract_nodes_and_edges(
         logger.debug('No entity types available for combined extraction after exclusions')
         return [], [], {}
 
-    # Build edge types context (same format as separate extraction path)
-    edge_types_context: list[dict] = []
     prompt_edge_types = top_level_edge_types(edge_types)
-    if prompt_edge_types and edge_type_map:
-        prompt_edge_type_names = set(prompt_edge_types)
-        edge_type_signatures_map: dict[str, list] = {}
-        for signature, type_names in edge_type_map.items():
-            for type_name in type_names:
-                if type_name not in prompt_edge_type_names:
-                    continue
-                if type_name not in edge_type_signatures_map:
-                    edge_type_signatures_map[type_name] = []
-                edge_type_signatures_map[type_name].append(signature)
-
-        edge_types_context = [
-            {
-                'fact_type_name': type_name,
-                'fact_type_signatures': edge_type_signatures_map.get(
-                    type_name, [('Entity', 'Entity')]
-                ),
-                'fact_type_description': type_model.__doc__,
-            }
-            for type_name, type_model in prompt_edge_types.items()
-        ]
+    edge_types_context = build_edge_types_context(
+        prompt_edge_types,
+        edge_type_map,
+        require_edge_type_map=True,
+    )
 
     if strict_edge_types and not edge_types_context:
         logger.debug('No edge types available for strict combined extraction')
@@ -202,7 +185,7 @@ async def extract_nodes_and_edges(
             entity_type_name = 'Entity'
 
         if excluded_entity_types and entity_type_name in excluded_entity_types:
-            excluded_entity_names.add(_normalize_string_exact(entity.name))
+            excluded_entity_names.add(normalize_string_exact(entity.name))
             logger.debug(f'Excluding entity of type "{entity_type_name}"')
             continue
 
@@ -227,7 +210,7 @@ async def extract_nodes_and_edges(
 
     # Build normalized name-to-node map so case/whitespace differences don't drop edges
     name_to_node: dict[str, EntityNode] = {
-        _normalize_string_exact(node.name): node for node in extracted_nodes
+        normalize_string_exact(node.name): node for node in extracted_nodes
     }
 
     extracted_edges: list[EntityEdge] = []
@@ -262,8 +245,8 @@ async def extract_nodes_and_edges(
             )
             continue
 
-        source_key = _normalize_string_exact(source_name)
-        target_key = _normalize_string_exact(target_name)
+        source_key = normalize_string_exact(source_name)
+        target_key = normalize_string_exact(target_name)
         if source_key in excluded_entity_names or target_key in excluded_entity_names:
             logger.debug('Skipping edge with excluded entity endpoint')
             continue

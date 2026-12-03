@@ -60,6 +60,14 @@ def get_default_group_id(provider: GraphProvider) -> str:
         return ''
 
 
+def default_edge_type_map(
+    edge_types: dict[str, type[BaseModel]] | None,
+) -> dict[tuple[str, str], list[str]]:
+    if edge_types is not None:
+        return {('Entity', 'Entity'): list(edge_types.keys())}
+    return {('Entity', 'Entity'): []}
+
+
 def lucene_sanitize(query: str) -> str:
     # Escape special characters from a query before passing into Lucene
     # + - && || ! ( ) { } [ ] ^ " ~ * ? : \ /

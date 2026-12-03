@@ -79,7 +79,7 @@ async def test_bulk_analysis_does_not_create_a_node_that_is_in_the_graph(monkeyp
     async def collect_candidates(clients, nodes, *args, **kwargs):
         return [[stored] if node.name == 'Ana Lopez' else [] for node in nodes]
 
-    monkeypatch.setattr(node_ops, '_collect_candidate_nodes', collect_candidates)
+    monkeypatch.setattr(node_ops, 'collect_candidate_nodes', collect_candidates)
     monkeypatch.setattr(phases, 'dedupe_edges_bulk', AsyncMock(return_value={'ep1': [], 'ep2': []}))
     monkeypatch.setattr(
         graphiti_module, 'resolve_extracted_edges', AsyncMock(return_value=([], [], []))

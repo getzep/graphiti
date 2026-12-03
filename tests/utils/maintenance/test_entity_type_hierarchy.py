@@ -9,9 +9,9 @@ from graphiti_core.nodes import EntityNode, EpisodeType, EpisodicNode
 from graphiti_core.utils.maintenance import entity_type_hierarchy as hierarchy
 from graphiti_core.utils.maintenance import node_operations
 from graphiti_core.utils.maintenance.dedup_helpers import (
-    _identity_key_for_node,
-    _identity_type_for_node,
-    _promote_resolved_node,
+    identity_key_for_node,
+    identity_type_for_node,
+    promote_resolved_node,
 )
 from graphiti_core.utils.maintenance.node_operations import (
     _build_entity_types_context,
@@ -92,7 +92,7 @@ def test_attribute_identity_and_dedup_use_the_most_specific_type():
     assert issubclass(response_model, entity_types['Employee'])
     assert _get_entity_type_description(employee.labels, entity_types) == 'An employee.'
     assert (
-        _identity_type_for_node(
+        identity_type_for_node(
             employee,
             {'Person': ['name'], 'Employee': ['name']},
             entity_types,
@@ -100,7 +100,7 @@ def test_attribute_identity_and_dedup_use_the_most_specific_type():
         == 'Employee'
     )
 
-    resolved = _promote_resolved_node(employee, person, entity_types)
+    resolved = promote_resolved_node(employee, person, entity_types)
     assert resolved.labels == ['Entity', 'Person', 'Employee']
 
 
@@ -117,7 +117,7 @@ def test_promote_resolved_node_allows_equal_depth_label_supersets():
         labels=['Entity', 'Person', 'Employee', 'Contractor'],
     )
 
-    promoted = _promote_resolved_node(extracted, resolved, entity_types)
+    promoted = promote_resolved_node(extracted, resolved, entity_types)
 
     assert promoted.labels == ['Entity', 'Person', 'Employee', 'Contractor']
 
@@ -184,7 +184,7 @@ async def test_subtype_attribute_extraction_includes_parent_identity_fields(monk
     response_model = kwargs['response_model']
     assert set(response_model.model_fields) == {'email', 'level', 'role'}
     assert response_model.model_fields['level'].annotation == int | None
-    assert _identity_key_for_node(node, {'Person': ['email']}, {'Person': person_type}) == (
+    assert identity_key_for_node(node, {'Person': ['email']}, {'Person': person_type}) == (
         'Person',
         (('email', 'mira@example.com'),),
     )

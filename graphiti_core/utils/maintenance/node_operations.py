@@ -49,13 +49,13 @@ from graphiti_core.utils.maintenance.attribute_utils import apply_capped_attribu
 from graphiti_core.utils.maintenance.dedup_helpers import (
     DedupCandidateIndexes,
     DedupResolutionState,
-    _build_candidate_indexes,
-    _identity_key_for_node,
-    _identity_type_for_node,
-    _normalize_string_exact,
-    _promote_resolved_node,
     _resolve_with_identity_properties,
     _resolve_with_similarity,
+    build_candidate_indexes,
+    identity_key_for_node,
+    identity_type_for_node,
+    normalize_string_exact,
+    promote_resolved_node,
 )
 from graphiti_core.utils.maintenance.entity_type_hierarchy import (
     entity_type_depth,
@@ -421,7 +421,7 @@ def _collapse_exact_duplicate_extracted_nodes(
     ordered_names: list[str] = []
 
     for node in extracted_nodes:
-        normalized_name = _normalize_string_exact(node.name)
+        normalized_name = normalize_string_exact(node.name)
         existing = canonical_by_name.get(normalized_name)
         if existing is None:
             canonical_by_name[normalized_name] = node
@@ -472,7 +472,7 @@ def _merge_candidate_nodes(
     return ordered_candidates
 
 
-async def _collect_candidate_nodes(
+async def collect_candidate_nodes(
     clients: GraphitiClients,
     extracted_nodes: list[EntityNode],
     existing_nodes_override: list[EntityNode] | None = None,
@@ -524,8 +524,8 @@ async def _collect_identity_property_candidate_nodes(
         return [[] for _ in extracted_nodes]
 
     async def _lookup_node(node: EntityNode) -> list[EntityNode]:
-        identity_type = _identity_type_for_node(node, identity_properties, entity_types)
-        identity_key = _identity_key_for_node(node, identity_properties, entity_types)
+        identity_type = identity_type_for_node(node, identity_properties, entity_types)
+        identity_key = identity_key_for_node(node, identity_properties, entity_types)
         if identity_type is None or identity_key is None:
             return []
 
@@ -590,7 +590,7 @@ async def _collect_exact_name_candidate_nodes(
 
     candidates_by_group_and_name: dict[tuple[str, str], list[EntityNode]] = {}
     for candidate in candidate_nodes:
-        name_key = _normalize_string_exact(candidate.name)
+        name_key = normalize_string_exact(candidate.name)
         if not name_key:
             continue
         candidates_by_group_and_name.setdefault((candidate.group_id, name_key), []).append(
@@ -600,7 +600,7 @@ async def _collect_exact_name_candidate_nodes(
     return [
         list(
             candidates_by_group_and_name.get(
-                (node.group_id, _normalize_string_exact(node.name)), []
+                (node.group_id, normalize_string_exact(node.name)), []
             )
         )
         for node in extracted_nodes
@@ -735,19 +735,6 @@ async def _resolve_with_llm(
         len(llm_extracted_nodes) - 1,
         sent_ids if len(sent_ids) < 20 else f'{sent_ids[:10]}...{sent_ids[-10:]}',
     )
-    if llm_extracted_nodes:
-        sample_size = min(3, len(extracted_nodes_context))
-        logger.debug(
-            'First %d entity IDs: %s',
-            sample_size,
-            [ctx['id'] for ctx in extracted_nodes_context[:sample_size]],
-        )
-        if len(extracted_nodes_context) > 3:
-            logger.debug(
-                'Last %d entity IDs: %s',
-                sample_size,
-                [ctx['id'] for ctx in extracted_nodes_context[-sample_size:]],
-            )
 
     existing_nodes_context = [
         {
@@ -845,7 +832,7 @@ async def _resolve_with_llm(
         if duplicate_candidate_id < 0:
             resolved_node = extracted_node
         elif duplicate_candidate_id in candidates_by_id:
-            resolved_node = _promote_resolved_node(
+            resolved_node = promote_resolved_node(
                 extracted_node, candidates_by_id[duplicate_candidate_id], entity_types
             )
         else:
@@ -877,7 +864,7 @@ async def resolve_extracted_nodes(
     When `trace` is given, it records the candidates that each extracted node saw and
     one `PatchNode` operation for each extracted node that resolved to a candidate.
     """
-    candidate_nodes_by_extracted = await _collect_candidate_nodes(
+    candidate_nodes_by_extracted = await collect_candidate_nodes(
         clients,
         extracted_nodes,
         existing_nodes_override=existing_nodes_override,
@@ -930,7 +917,7 @@ async def resolve_nodes_with_candidates(
         if not candidates:
             continue
 
-        indexes = _build_candidate_indexes(candidates)
+        indexes = build_candidate_indexes(candidates)
         local_state = DedupResolutionState(
             resolved_nodes=[None], uuid_map={}, unresolved_indices=[]
         )
@@ -976,7 +963,7 @@ async def resolve_nodes_with_candidates(
         await _resolve_with_llm(
             llm_client,
             extracted_nodes,
-            _build_candidate_indexes(llm_candidate_nodes),
+            build_candidate_indexes(llm_candidate_nodes),
             state,
             episode,
             previous_episodes,
@@ -1074,6 +1061,7 @@ async def extract_attributes_only_from_nodes(
     entity_types: dict[str, type[BaseModel]] | None = None,
     validate_shape: bool = True,
 ) -> list[EntityNode]:
+    """Extract node attributes and optionally defer entity-type validation until resolution."""
     if not nodes or not entity_types:
         return nodes
 
@@ -1125,7 +1113,13 @@ async def extract_attributes_from_nodes(
     should_summarize_node: NodeSummaryFilter | None = None,
     edges: list[EntityEdge] | None = None,
     skip_fact_appending: bool = False,
+    include_type_descriptions: bool = False,
 ) -> list[EntityNode]:
+    """Extract attributes, summaries, and embeddings for resolved nodes.
+
+    This path validates attributes against each entity type. The pre-resolution identity pass
+    uses `extract_attributes_only_from_nodes` with `validate_shape=False`.
+    """
     llm_client = clients.llm_client
     embedder = clients.embedder
 

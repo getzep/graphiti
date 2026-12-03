@@ -117,7 +117,7 @@ async def test_resolve_nodes_uses_clients_prompt_library(monkeypatch):
     async def no_candidates(*args, **kwargs):
         return [[]]
 
-    monkeypatch.setattr(node_ops, '_collect_candidate_nodes', no_candidates)
+    monkeypatch.setattr(node_ops, 'collect_candidate_nodes', no_candidates)
 
     extracted = [EntityNode(name='Alice', group_id='group', labels=['Entity'])]
     await resolve_extracted_nodes(clients, extracted, episode=_make_episode())
@@ -127,7 +127,7 @@ async def test_resolve_nodes_uses_clients_prompt_library(monkeypatch):
     async def one_candidate(*args, **kwargs):
         return [[EntityNode(name='Alicia', group_id='group', labels=['Entity'])]]
 
-    monkeypatch.setattr(node_ops, '_collect_candidate_nodes', one_candidate)
+    monkeypatch.setattr(node_ops, 'collect_candidate_nodes', one_candidate)
     monkeypatch.setattr(
         node_ops, '_resolve_with_similarity', lambda *a, **k: None
     )  # leave unresolved

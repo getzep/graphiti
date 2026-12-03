@@ -60,6 +60,7 @@ from graphiti_core.graphiti_types import (
     resolve_prompt_messages,
 )
 from graphiti_core.helpers import (
+    default_edge_type_map,
     require_group_id,
     require_group_ids,
     semaphore_gather,
@@ -90,9 +91,6 @@ from graphiti_core.search.search_config import (
     SearchScope,
     build_search_config,
 )
-from graphiti_core.search.search_config_recipes import (
-    EDGE_HYBRID_SEARCH_RRF,
-)
 from graphiti_core.search.search_filters import SearchFilters
 from graphiti_core.search.search_utils import (
     DEFAULT_MIN_SCORE,
@@ -118,12 +116,11 @@ from graphiti_core.utils.maintenance.community_operations import (
     remove_communities,
     update_community,
 )
-from graphiti_core.utils.maintenance.dedup_helpers import _normalize_string_exact
+from graphiti_core.utils.maintenance.dedup_helpers import normalize_string_exact
 from graphiti_core.utils.maintenance.edge_operations import (
-    _pair_search_filter,
-    _same_pair_edges,
     build_episodic_edges,
     extract_edges,
+    gather_edge_candidates,
     resolve_extracted_edge,
     resolve_extracted_edges,
 )
@@ -134,10 +131,10 @@ from graphiti_core.utils.maintenance.graph_data_operations import (
 )
 from graphiti_core.utils.maintenance.node_operations import (
     _extract_entity_summaries_batch,
-    _identity_type_for_node,
     extract_attributes_from_nodes,
     extract_attributes_only_from_nodes,
     extract_nodes,
+    identity_type_for_node,
     resolve_extracted_nodes,
 )
 from graphiti_core.utils.ontology_utils.entity_types_utils import (
@@ -990,7 +987,7 @@ class Graphiti:
             identity_nodes = [
                 node
                 for node in extracted_nodes
-                if _identity_type_for_node(node, identity_properties, entity_types) is not None
+                if identity_type_for_node(node, identity_properties, entity_types) is not None
             ]
         else:
             identity_nodes = []
@@ -1023,7 +1020,6 @@ class Graphiti:
             )
 
         return nodes, uuid_map, duplicates, node_episode_index_map
-
     async def _merge_materialized_endpoint_nodes(
         self,
         materialized_nodes: list[EntityNode],
@@ -1045,16 +1041,14 @@ class Graphiti:
         ``resolve_extracted_nodes``. ``nodes`` and ``uuid_map`` are updated in place.
         """
         clients = clients or self.clients
-        # Pass `trace` only when it is set, so the serial path makes the calls of today.
-        trace_kwargs: dict[str, Any] = {'trace': trace} if trace is not None else {}
-        nodes_by_name = {_normalize_string_exact(node.name): node for node in nodes}
+        nodes_by_name = {normalize_string_exact(node.name): node for node in nodes}
         known_uuids = {node.uuid for node in nodes}
 
         unresolved: list[EntityNode] = []
         for materialized_node in materialized_nodes:
             if materialized_node.uuid in known_uuids:
                 continue
-            existing = nodes_by_name.get(_normalize_string_exact(materialized_node.name))
+            existing = nodes_by_name.get(normalize_string_exact(materialized_node.name))
             if existing is not None:
                 uuid_map[materialized_node.uuid] = existing.uuid
                 continue
@@ -1063,6 +1057,7 @@ class Graphiti:
         if not unresolved:
             return
 
+        trace_kwargs: dict[str, Any] = {'trace': trace} if trace is not None else {}
         if identity_properties:
             resolved_nodes, materialized_uuid_map, _ = await resolve_extracted_nodes(
                 clients,
@@ -1118,7 +1113,6 @@ class Graphiti:
             - new_edges: Only edges that are new to the graph (not duplicates)
         """
         clients = clients or self.clients
-        trace_kwargs: dict[str, Any] = {'trace': trace} if trace is not None else {}
         episodes = episode if isinstance(episode, list) else [episode]
         primary_episode = episodes[0]
 
@@ -1152,6 +1146,7 @@ class Graphiti:
 
         edges = resolve_edge_pointers(extracted_edges, uuid_map)
 
+        trace_kwargs: dict[str, Any] = {'trace': trace} if trace is not None else {}
         resolved_edges, invalidated_edges, new_edges = await resolve_extracted_edges(
             clients,
             edges,
@@ -1330,7 +1325,7 @@ class Graphiti:
                 identity_nodes = [
                     node
                     for node in extracted_nodes_bulk[index]
-                    if _identity_type_for_node(node, identity_properties, entity_types) is not None
+                    if identity_type_for_node(node, identity_properties, entity_types) is not None
                 ]
                 if identity_nodes:
                     extraction_calls.append(
@@ -1350,14 +1345,13 @@ class Graphiti:
                 )
 
         # Dedupe extracted nodes in memory
-        trace_kwargs: dict[str, Any] = {'trace': trace} if trace is not None else {}
         nodes_by_episode, uuid_map = await dedupe_nodes_bulk(
             clients,
             extracted_nodes_bulk,
             episode_context,
             entity_types,
             identity_properties=identity_properties,
-            **trace_kwargs,
+            trace=trace,
         )
 
         return nodes_by_episode, uuid_map, extracted_edges_bulk
@@ -1467,7 +1461,7 @@ class Graphiti:
                 node = nodes_by_uuid[node_uuid]
                 if (
                     len(mentioning_episodes) > 1
-                    and _identity_type_for_node(node, identity_properties, entity_types) is not None
+                    and identity_type_for_node(node, identity_properties, entity_types) is not None
                 ):
                     episode_uuids = tuple(episode.uuid for episode in mentioning_episodes)
                     identity_nodes_by_episode_uuids.setdefault(episode_uuids, []).append(node)
@@ -1641,18 +1635,8 @@ class Graphiti:
     def _resolve_request_scope(self, group_id: str) -> tuple[str, GraphDriver, GraphitiClients]:
         """Resolve the effective ``group_id`` and a request-scoped driver/clients bundle.
 
-        Historically ``add_episode`` / ``add_episode_bulk`` reassigned the shared
-        ``self.driver`` (and ``self.clients.driver``) when a ``group_id`` mapped to a
-        different database. Because those coroutines contain many ``await`` points
-        (LLM calls, embeddings, DB writes), a concurrent call for a *different*
-        ``group_id`` could reassign ``self.driver`` mid-execution, causing the first
-        call's remaining operations to target the wrong database and silently persist
-        episodes under the wrong graph (issue #1676).
-
-        Instead of mutating shared instance state, this returns a per-call driver and a
-        matching ``GraphitiClients`` copy that callers thread through the request. The
-        default-database case reuses the shared instances unchanged (no copy, no clone),
-        preserving existing behaviour for the common single-database deployment.
+        It does not reassign the shared `self.driver`, because a concurrent call for a
+        different `group_id` could then write to the wrong database (issue #1676).
         """
         group_id = require_group_id(group_id)
         if group_id == getattr(
@@ -1836,12 +1820,7 @@ class Graphiti:
                     )
                 )
 
-                # Create default edge type map
-                edge_type_map_default = (
-                    {('Entity', 'Entity'): list(edge_types.keys())}
-                    if edge_types is not None
-                    else {('Entity', 'Entity'): []}
-                )
+                edge_type_map_default = default_edge_type_map(edge_types)
 
                 # Extract and resolve nodes
                 extracted_nodes, node_episode_index_map = await extract_nodes(
@@ -1866,7 +1845,7 @@ class Graphiti:
                     identity_nodes = [
                         node
                         for node in extracted_nodes
-                        if _identity_type_for_node(node, identity_properties, entity_types)
+                        if identity_type_for_node(node, identity_properties, entity_types)
                         is not None
                     ]
                 else:
@@ -2114,12 +2093,7 @@ class Graphiti:
                 group_id, driver, clients = self._resolve_request_scope(group_id)
                 await _validate_saga_scope(saga, group_id, driver)
 
-                # Create default edge type map
-                edge_type_map_default = (
-                    {('Entity', 'Entity'): list(edge_types.keys())}
-                    if edge_types is not None
-                    else {('Entity', 'Entity'): []}
-                )
+                edge_type_map_default = default_edge_type_map(edge_types)
 
                 episodes = [
                     await get_episode_by_uuid(driver, episode.uuid, group_id=group_id)
@@ -2317,9 +2291,12 @@ class Graphiti:
         """
         Use a community clustering algorithm to find communities of nodes. Create community nodes summarising
         the content of these communities.
+        Parameters
         ----------
         group_ids : list[str] | None
             Optional. Create communities only for the listed group_ids. If blank the entire graph will be used.
+        driver : GraphDriver | None
+            The graph driver to use.
         """
         group_ids = require_group_ids(group_ids)
         if driver is None:
@@ -2331,7 +2308,7 @@ class Graphiti:
         # Prefer the resolved clients bundle (llm_runtime / prompt_library),
         # but honor an explicit driver override when provided.
         clients = self.clients
-        if driver is not None and driver is not self.driver:
+        if driver is not self.driver:
             clients = self.clients.model_copy(update={'driver': driver})
         community_nodes, community_edges = await build_communities(
             clients.driver,
@@ -2342,7 +2319,7 @@ class Graphiti:
         )
 
         await semaphore_gather(
-            *[node.generate_name_embedding(self.embedder) for node in community_nodes],
+            *[node.generate_name_embedding(clients.embedder) for node in community_nodes],
             max_coroutines=self.max_coroutines,
         )
 
@@ -2629,40 +2606,13 @@ class Graphiti:
                     f'Generated new UUID {edge.uuid} to avoid overwriting.'
                 )
 
-        # Duplicate candidates: a hybrid search pre-filtered to edges between
-        # the pair's endpoints (either orientation) -- the backend ranks over
-        # the pair's edges only, never a graph-wide scan. The post-filter
-        # drops self-loops the {a,b}x{a,b} filter admits. Mirrors
-        # resolve_extracted_edges.
-        related_search = await search(
+        edge_candidates = await gather_edge_candidates(
             self.clients,
-            edge.fact,
-            group_ids=[edge.group_id],
-            config=EDGE_HYBRID_SEARCH_RRF,
-            search_filter=_pair_search_filter(edge),
-            query_vector=edge.fact_embedding,
+            [edge],
+            group_id_filter=True,
+            use_semaphore_gather=False,
         )
-        related_edges = [
-            candidate
-            for candidate in _same_pair_edges(edge, related_search.edges)
-            if candidate.group_id == edge.group_id
-        ]
-        existing_search = await search(
-            self.clients,
-            edge.fact,
-            group_ids=[edge.group_id],
-            config=EDGE_HYBRID_SEARCH_RRF,
-            search_filter=SearchFilters(),
-            query_vector=edge.fact_embedding,
-        )
-        existing_edges = [
-            candidate for candidate in existing_search.edges if candidate.group_id == edge.group_id
-        ]
-        # Keep edges that are already duplicate candidates out of the
-        # invalidation list so the LLM is not shown the same fact under two
-        # indices. Mirrors resolve_extracted_edges' overlap dedup.
-        related_uuids = {related_edge.uuid for related_edge in related_edges}
-        existing_edges = [e for e in existing_edges if e.uuid not in related_uuids]
+        related_edges, existing_edges = edge_candidates[0]
 
         dedupe_episode = (
             episode

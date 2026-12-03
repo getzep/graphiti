@@ -156,7 +156,7 @@ def test_serial_date_rule_ends_a_fact_at_the_earliest_later_contradiction():
     late = make_edge('late', 'a', 'c', 'Ana works at Bolt', valid_at=T1 + timedelta(days=10))
     early = make_edge('early', 'a', 'd', 'Ana works at Core', valid_at=T1)
 
-    edge_ops._apply_temporal_invalidation(fact, [late, early])
+    edge_ops.apply_temporal_invalidation(fact, [late, early])
 
     assert fact.invalid_at == T1
     assert fact.expired_at is not None
@@ -191,7 +191,7 @@ async def run_node_resolution(monkeypatch, trace: ResolutionTrace | None):
         EntityNode(uuid='x2', name='Acme', group_id='g', labels=['Entity']),
     ]
     monkeypatch.setattr(
-        node_ops, '_collect_candidate_nodes', AsyncMock(return_value=[[stored, other], []])
+        node_ops, 'collect_candidate_nodes', AsyncMock(return_value=[[stored, other], []])
     )
     llm_client = MagicMock()
     llm_client.generate_response = AsyncMock()

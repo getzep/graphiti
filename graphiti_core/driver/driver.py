@@ -104,6 +104,10 @@ class GraphDriver(QueryExecutor, ABC):
     async def build_indices_and_constraints(self, delete_existing: bool = False):
         raise NotImplementedError()
 
+    @property
+    def database(self) -> str:
+        return self._database
+
     def clone(self, database: str) -> GraphDriver:
         """Clone the driver with a different database or graph name."""
         return self
