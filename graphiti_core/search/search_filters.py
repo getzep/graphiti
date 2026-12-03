@@ -167,17 +167,17 @@ def edge_search_filter_query_constructor(
             continue
 
         group_queries: list[str] = []
-        for or_list in non_empty_groups:
+        for i, or_list in enumerate(non_empty_groups):
             for j, date_filter in enumerate(or_list):
                 if date_filter.comparison_operator not in [
                     ComparisonOperator.is_null,
                     ComparisonOperator.is_not_null,
                 ]:
-                    filter_params[f'{field_name}_{j}'] = date_filter.date
+                    filter_params[f'{field_name}_{i}_{j}'] = date_filter.date
 
             and_filters = [
                 date_filter_query_constructor(
-                    f'e.{field_name}', f'${field_name}_{j}', date_filter.comparison_operator
+                    f'e.{field_name}', f'${field_name}_{i}_{j}', date_filter.comparison_operator
                 )
                 for j, date_filter in enumerate(or_list)
             ]
