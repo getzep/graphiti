@@ -32,9 +32,7 @@ from graphiti_core.driver.operations.episode_node_ops import (
     get_episode_by_uuid,
     get_episodes_by_uuids,
 )
-from graphiti_core.driver.relate.graph_operations_interface import (
-    RelateGraphOperationsInterface,
-)
+from graphiti_core.driver.relate.operations.search_ops import RelateSearchOperations
 from graphiti_core.edges import EntityEdge, HasEpisodeEdge
 from graphiti_core.errors import EdgeNotFoundError, GroupIdValidationError, NodeNotFoundError
 from graphiti_core.graphiti import Graphiti
@@ -505,7 +503,7 @@ async def test_relate_node_embedding_load_partitions_candidates_by_group():
         entity_node_ops=SimpleNamespace(load_embeddings_bulk=AsyncMock(side_effect=load_embeddings))
     )
 
-    result = await RelateGraphOperationsInterface().node_load_embeddings_bulk(driver, nodes)
+    result = await RelateSearchOperations().get_embeddings_for_nodes(driver, nodes)
 
     assert [group_id for group_id, _ in calls] == ['group-a', 'group-b']
     assert result == {'node-a': [1.0], 'node-b': [1.0]}
@@ -544,7 +542,7 @@ async def test_relate_edge_embedding_load_partitions_candidates_by_group():
         entity_edge_ops=SimpleNamespace(load_embeddings_bulk=AsyncMock(side_effect=load_embeddings))
     )
 
-    result = await RelateGraphOperationsInterface().edge_load_embeddings_bulk(driver, edges)
+    result = await RelateSearchOperations().get_embeddings_for_edges(driver, edges)
 
     assert [group_id for group_id, _ in calls] == ['group-a', 'group-b']
     assert result == {'edge-a': [1.0], 'edge-b': [1.0]}

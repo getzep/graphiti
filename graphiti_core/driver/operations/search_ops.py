@@ -905,5 +905,77 @@ class SearchOperations:
 
         return communities
 
+    async def get_embeddings_for_nodes(
+        self,
+        driver: GraphDriver,
+        nodes: list[EntityNode],
+    ) -> dict[str, list[float]]:
+        if driver.provider == GraphProvider.NEPTUNE:
+            query = """
+            MATCH (n:Entity)
+            WHERE n.uuid IN $node_uuids
+            RETURN DISTINCT
+                n.uuid AS uuid,
+                split(n.name_embedding, ",") AS name_embedding
+            """
+        else:
+            query = """
+            MATCH (n:Entity)
+            WHERE n.uuid IN $node_uuids
+            RETURN DISTINCT
+                n.uuid AS uuid,
+                n.name_embedding AS name_embedding
+            """
+        results, _, _ = await driver.execute_query(
+            query,
+            node_uuids=[node.uuid for node in nodes],
+            routing_='r',
+        )
+
+        embeddings_dict: dict[str, list[float]] = {}
+        for result in results:
+            uuid: str = result.get('uuid')
+            embedding: list[float] = result.get('name_embedding')
+            if uuid is not None and embedding is not None:
+                embeddings_dict[uuid] = embedding
+
+        return embeddings_dict
+
+    async def get_embeddings_for_edges(
+        self,
+        driver: GraphDriver,
+        edges: list[EntityEdge],
+    ) -> dict[str, list[float]]:
+        if driver.provider == GraphProvider.NEPTUNE:
+            query = """
+            MATCH (n:Entity)-[e:RELATES_TO]-(m:Entity)
+            WHERE e.uuid IN $edge_uuids
+            RETURN DISTINCT
+                e.uuid AS uuid,
+                split(e.fact_embedding, ",") AS fact_embedding
+            """
+        else:
+            query = """
+                MATCH (n:Entity)-[e:RELATES_TO]-(m:Entity)
+            WHERE e.uuid IN $edge_uuids
+            RETURN DISTINCT
+                e.uuid AS uuid,
+                e.fact_embedding AS fact_embedding
+            """
+        results, _, _ = await driver.execute_query(
+            query,
+            edge_uuids=[edge.uuid for edge in edges],
+            routing_='r',
+        )
+
+        embeddings_dict: dict[str, list[float]] = {}
+        for result in results:
+            uuid: str = result.get('uuid')
+            embedding: list[float] = result.get('fact_embedding')
+            if uuid is not None and embedding is not None:
+                embeddings_dict[uuid] = embedding
+
+        return embeddings_dict
+
 
 DEFAULT_SEARCH_OPERATIONS = SearchOperations()

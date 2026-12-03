@@ -18,13 +18,13 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
+from graphiti_core.driver.operations.graph_ops import DEFAULT_GRAPH_OPERATIONS
 from graphiti_core.utils.maintenance.community_operations import remove_communities
 
 
 def _mock_driver():
     driver = MagicMock()
-    driver.graph_operations_interface = None
-    driver.graph_ops = None
+    driver.graph_ops = DEFAULT_GRAPH_OPERATIONS
     driver.execute_query = AsyncMock()
     return driver
 
@@ -70,29 +70,14 @@ async def test_remove_communities_empty_group_ids_deletes_all():
 
 
 @pytest.mark.asyncio
-async def test_remove_communities_scoped_via_graph_operations_interface():
-    driver = MagicMock()
-    driver.graph_operations_interface = MagicMock()
-    driver.graph_operations_interface.remove_communities = AsyncMock()
-    driver.execute_query = AsyncMock()
-
-    await remove_communities(driver, group_ids=['group_a'])
-
-    driver.graph_operations_interface.remove_communities.assert_awaited_once_with(
-        driver, group_ids=['group_a']
-    )
-    driver.execute_query.assert_not_awaited()
-
-
 @pytest.mark.asyncio
 async def test_remove_communities_scoped_via_graph_ops():
     driver = MagicMock()
-    driver.graph_operations_interface = None
     driver.graph_ops = MagicMock()
     driver.graph_ops.remove_communities = AsyncMock()
     driver.execute_query = AsyncMock()
 
     await remove_communities(driver, group_ids=['group_a'])
 
-    driver.graph_ops.remove_communities.assert_awaited_once_with(driver, group_ids=['group_a'])
+    driver.graph_ops.remove_communities.assert_awaited_once_with(driver, ['group_a'])
     driver.execute_query.assert_not_awaited()
