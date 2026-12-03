@@ -2775,17 +2775,26 @@ class Graphiti:
                     # remaining facts instead: edges the removed episode solely
                     # supported are already deleted at this point, so this is the
                     # same raw fact-append shape ingestion uses for short
-                    # summaries, with no extra model call. All remaining facts are
-                    # listed verbatim with no temporal filtering: invalidated or
-                    # ended facts stay in summaries elsewhere in Graphiti (fact
-                    # invalidation rewrites edges, not summary text), so filtering
-                    # here would make the fallback diverge from what a normal
-                    # model-built summary contains. Only an entity with no
-                    # remaining facts keeps its old summary -- which may still
-                    # mention the removed episode, so say that in the log. See
-                    # #2260 and the discussion there.
+                    # summaries, with no extra model call. Facts Graphiti has
+                    # marked invalid (expired_at set, e.g. superseded by a
+                    # contradicting fact) are skipped: get_by_node_uuid returns
+                    # them next to their replacements, and a summary that
+                    # asserts both sides of a contradiction -- or only the dead
+                    # side -- misstates the entity. Facts that merely carry an
+                    # invalid_at (a past end date Graphiti has not acted on) are
+                    # still listed, matching how model-built summaries treat
+                    # historical facts. Survivors are ordered by valid_at, with
+                    # created_at and uuid as tiebreakers, so the character
+                    # truncation keeps the same facts on every backend. Only an
+                    # entity with no remaining facts keeps its old summary --
+                    # which may still mention the removed episode, so say that
+                    # in the log. See #2260 and the discussion there.
                     remaining_edges = await EntityEdge.get_by_node_uuid(driver, node.uuid)
-                    fact_summary = '\n'.join(edge.fact for edge in remaining_edges if edge.fact)
+                    current_edges = sorted(
+                        (edge for edge in remaining_edges if edge.fact and edge.expired_at is None),
+                        key=lambda edge: (edge.valid_at or edge.created_at, edge.uuid),
+                    )
+                    fact_summary = '\n'.join(edge.fact for edge in current_edges)
                     if fact_summary.strip():
                         node.summary = truncate_at_sentence(fact_summary, MAX_SUMMARY_CHARS)
                         logger.warning(
@@ -2793,7 +2802,7 @@ class Graphiti:
                             'no summary; reconstructed it from %d remaining facts',
                             node.uuid,
                             episode.uuid,
-                            len([edge for edge in remaining_edges if edge.fact]),
+                            len(current_edges),
                         )
                     else:
                         node.summary = old_summary
