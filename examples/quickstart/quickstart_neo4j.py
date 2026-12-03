@@ -24,6 +24,7 @@ from logging import INFO
 from dotenv import load_dotenv
 
 from graphiti_core import Graphiti
+from graphiti_core.driver.neo4j_driver import Neo4jDriver
 from graphiti_core.nodes import EpisodeType
 from graphiti_core.search.search_config import Reranker
 
@@ -65,7 +66,7 @@ async def main():
     #################################################
 
     # Initialize Graphiti with Neo4j connection
-    graphiti = Graphiti(neo4j_uri, neo4j_user, neo4j_password)
+    graphiti = Graphiti(graph_driver=Neo4jDriver(neo4j_uri, neo4j_user, neo4j_password))
 
     try:
         #################################################

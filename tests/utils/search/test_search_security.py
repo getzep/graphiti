@@ -5,7 +5,7 @@ import pytest
 from pydantic import ValidationError
 
 from graphiti_core.driver.driver import GraphProvider
-from graphiti_core.driver.falkordb.operations.search_ops import _build_falkor_fulltext_query
+from graphiti_core.driver.falkordb.fulltext import build_falkor_fulltext_query
 from graphiti_core.driver.neo4j.operations.search_ops import _build_neo4j_fulltext_query
 from graphiti_core.errors import GroupIdValidationError, NodeLabelValidationError
 from graphiti_core.helpers import get_default_group_id, validate_group_id
@@ -78,9 +78,7 @@ def test_falkordb_fulltext_query_rejects_invalid_group_ids():
 
 def test_falkordb_fulltext_query_strips_backticks():
     """Backtick characters should be sanitized to prevent RediSearch syntax errors."""
-    from graphiti_core.driver.falkordb.operations.search_ops import _build_falkor_fulltext_query
-
-    result = _build_falkor_fulltext_query('`add_episode`', ['group1'])
+    result = build_falkor_fulltext_query('`add_episode`', ['group1'])
     # Backticks should be removed; remaining tokens joined with OR
     assert '`' not in result
     assert result != ''
@@ -88,17 +86,13 @@ def test_falkordb_fulltext_query_strips_backticks():
 
 def test_falkordb_fulltext_query_returns_empty_on_stopwords_only():
     """When all tokens are stopwords, return empty string instead of malformed query."""
-    from graphiti_core.driver.falkordb.operations.search_ops import _build_falkor_fulltext_query
-
-    result = _build_falkor_fulltext_query('the and is', ['group1'])
+    result = build_falkor_fulltext_query('the and is', ['group1'])
     assert result == ''
 
 
 def test_falkordb_fulltext_query_returns_empty_on_punctuation_only():
     """When input is all special characters, return empty string."""
-    from graphiti_core.driver.falkordb.operations.search_ops import _build_falkor_fulltext_query
-
-    result = _build_falkor_fulltext_query('!!!...???', ['group1'])
+    result = build_falkor_fulltext_query('!!!...???', ['group1'])
     assert result == ''
 
 
@@ -155,7 +149,7 @@ def test_falkordb_fulltext_query_escapes_default_group_id():
     # The default group_id ('_') must be escaped for RediSearch (-> '\\_').
     # An unescaped '_' produces a RediSearch fulltext syntax error.
     default = get_default_group_id(GraphProvider.FALKORDB)
-    built = _build_falkor_fulltext_query('hello', [default])
+    built = build_falkor_fulltext_query('hello', [default])
     assert '@group_id:"\\_"' in built
     assert '@group_id:"_"' not in built
 

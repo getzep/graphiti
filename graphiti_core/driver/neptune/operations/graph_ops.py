@@ -37,7 +37,7 @@ logger = logging.getLogger(__name__)
 
 
 class NeptuneGraphMaintenanceOperations(GraphMaintenanceOperations):
-    def __init__(self, driver: NeptuneDriver | None = None):
+    def __init__(self, driver: NeptuneDriver):
         self._driver = driver
 
     async def clear_data(
@@ -63,9 +63,6 @@ class NeptuneGraphMaintenanceOperations(GraphMaintenanceOperations):
         executor: QueryExecutor,
         delete_existing: bool = False,
     ) -> None:
-        if self._driver is None:
-            return
-
         if delete_existing:
             await self._driver.delete_aoss_indices()
 
@@ -75,8 +72,6 @@ class NeptuneGraphMaintenanceOperations(GraphMaintenanceOperations):
         self,
         executor: QueryExecutor,
     ) -> None:
-        if self._driver is None:
-            return
         await self._driver.delete_aoss_indices()
 
     async def get_community_clusters(

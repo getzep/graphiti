@@ -52,15 +52,6 @@ from graphiti_core.search.search_filters import (
 logger = logging.getLogger(__name__)
 
 
-def _build_falkor_fulltext_query(
-    query: str,
-    group_ids: list[str] | None = None,
-    max_query_length: int = MAX_QUERY_LENGTH,
-) -> str:
-    """Backward-compatible wrapper for the shared FalkorDB query builder."""
-    return build_falkor_fulltext_query(query, group_ids, max_query_length)
-
-
 class FalkorSearchOperations(SearchOperations):
     # --- Node search ---
 
@@ -72,7 +63,7 @@ class FalkorSearchOperations(SearchOperations):
         group_ids: list[str] | None = None,
         limit: int = 10,
     ) -> list[EntityNode]:
-        fuzzy_query = _build_falkor_fulltext_query(query, group_ids)
+        fuzzy_query = build_falkor_fulltext_query(query, group_ids)
         if fuzzy_query == '':
             return []
 
@@ -222,7 +213,7 @@ class FalkorSearchOperations(SearchOperations):
         group_ids: list[str] | None = None,
         limit: int = 10,
     ) -> list[EntityEdge]:
-        fuzzy_query = _build_falkor_fulltext_query(query, group_ids)
+        fuzzy_query = build_falkor_fulltext_query(query, group_ids)
         if fuzzy_query == '':
             return []
 
@@ -388,7 +379,7 @@ class FalkorSearchOperations(SearchOperations):
         group_ids: list[str] | None = None,
         limit: int = 10,
     ) -> list[EpisodicNode]:
-        fuzzy_query = _build_falkor_fulltext_query(query, group_ids)
+        fuzzy_query = build_falkor_fulltext_query(query, group_ids)
         if fuzzy_query == '':
             return []
 
@@ -433,7 +424,7 @@ class FalkorSearchOperations(SearchOperations):
         group_ids: list[str] | None = None,
         limit: int = 10,
     ) -> list[CommunityNode]:
-        fuzzy_query = _build_falkor_fulltext_query(query, group_ids)
+        fuzzy_query = build_falkor_fulltext_query(query, group_ids)
         if fuzzy_query == '':
             return []
 
@@ -634,4 +625,4 @@ class FalkorSearchOperations(SearchOperations):
         group_ids: list[str] | None = None,
         max_query_length: int = MAX_QUERY_LENGTH,
     ) -> str:
-        return _build_falkor_fulltext_query(query, group_ids, max_query_length)
+        return build_falkor_fulltext_query(query, group_ids, max_query_length)

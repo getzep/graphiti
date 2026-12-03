@@ -1004,10 +1004,13 @@ Graphiti(..., concurrent_ingestion: ConcurrentIngestionConfig | None = None)
 
 ```python
 from graphiti_core import Graphiti
+from graphiti_core.driver.neo4j_driver import Neo4jDriver
 from graphiti_core.ingestion import ConcurrentIngestionConfig
 
-graphiti = Graphiti(uri, user, password,
-                    concurrent_ingestion=ConcurrentIngestionConfig(window=8))
+graphiti = Graphiti(
+    graph_driver=Neo4jDriver(uri, user, password),
+    concurrent_ingestion=ConcurrentIngestionConfig(window=8),
+)
 
 results = await asyncio.gather(
     *[graphiti.add_episode(name=m.id, episode_body=m.text,

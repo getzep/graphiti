@@ -121,7 +121,9 @@ async def test_rate_limit_error_is_translated():
     # would invoke the inherited tenacity retry wrapper (RateLimitError is retryable), which
     # adds real backoff sleeps and would make this unit test slow.
     with pytest.raises(RateLimitError):
-        await client._generate_response(_messages(), response_model=ResponseModel)
+        await client._generate_response(
+            _messages(), response_model=ResponseModel, model=client.model
+        )
 
 
 @pytest.mark.asyncio
@@ -133,7 +135,9 @@ async def test_empty_content_raises_empty_response_error():
     client, _ = _make_client(content='')
 
     with pytest.raises(EmptyResponseError):
-        await client._generate_response(_messages(), response_model=ResponseModel)
+        await client._generate_response(
+            _messages(), response_model=ResponseModel, model=client.model
+        )
 
 
 def test_empty_response_error_is_retryable():

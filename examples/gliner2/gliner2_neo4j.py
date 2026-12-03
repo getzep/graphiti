@@ -25,6 +25,7 @@ from dotenv import load_dotenv
 from pydantic import BaseModel, Field
 
 from graphiti_core import Graphiti
+from graphiti_core.driver.neo4j_driver import Neo4jDriver
 from graphiti_core.embedder.gemini import GeminiEmbedder, GeminiEmbedderConfig
 from graphiti_core.llm_client.config import LLMConfig
 from graphiti_core.llm_client.gemini_client import GeminiClient
@@ -146,9 +147,7 @@ async def main():
 
     # Initialize Graphiti with the GLiNER2 hybrid client and Gemini embedder
     graphiti = Graphiti(
-        neo4j_uri,
-        neo4j_user,
-        neo4j_password,
+        graph_driver=Neo4jDriver(neo4j_uri, neo4j_user, neo4j_password),
         llm_client=gliner2_client,
         embedder=gemini_embedder,
     )

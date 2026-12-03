@@ -89,7 +89,7 @@ class StubLLM(LLMClient):
         max_tokens: int | None = None,
         model_size: ModelSize = ModelSize.medium,
         *,
-        model: str | None = None,
+        model: str | None,
     ) -> dict[str, Any]:
         return {}
 
@@ -103,7 +103,7 @@ class StubLLM(LLMClient):
         prompt_name: str | None = None,
         *,
         attribute_extraction: bool = False,
-        model: str | None = None,
+        model: str | None,
     ) -> dict[str, Any]:
         self.calls.append({'prompt_name': prompt_name, 'messages': messages})
         name = prompt_name or ''

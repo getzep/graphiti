@@ -44,6 +44,7 @@ from logging import INFO
 from dotenv import load_dotenv
 
 from graphiti_core import Graphiti
+from graphiti_core.driver.neo4j_driver import Neo4jDriver
 from graphiti_core.nodes import EpisodeType
 
 #################################################
@@ -227,7 +228,7 @@ Assistant: For CI/CD with ECS Fargate, I recommend AWS CodePipeline integrated w
 
 
 async def main():
-    graphiti = Graphiti(neo4j_uri, neo4j_user, neo4j_password)
+    graphiti = Graphiti(graph_driver=Neo4jDriver(neo4j_uri, neo4j_user, neo4j_password))
     group_id = 'dense-vs-normal'
 
     try:

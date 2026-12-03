@@ -47,7 +47,6 @@ class AzureOpenAILLMClient(BaseOpenAIClient):
     ):
         super().__init__(
             config,
-            cache=False,
             max_tokens=max_tokens,
             reasoning=reasoning,
             verbosity=verbosity,

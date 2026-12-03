@@ -126,17 +126,20 @@ async def test_database_factory(config: GraphitiConfig):
 
             # Test actual connection would require initializing Graphiti
             from graphiti_core import Graphiti
+            from graphiti_core.driver.neo4j_driver import Neo4jDriver
 
             try:
                 # This will fail if Neo4j is not running, but tests the config
-                graphiti = Graphiti(
+                neo4j_driver = Neo4jDriver(
                     uri=db_config['uri'],
                     user=db_config['user'],
                     password=db_config['password'],
                 )
-                await graphiti.driver.client.verify_connectivity()
+                graphiti = Graphiti(graph_driver=neo4j_driver)
+                assert graphiti.driver is neo4j_driver
+                await neo4j_driver.client.verify_connectivity()
                 print('  ✓ Successfully connected to Neo4j')
-                await graphiti.driver.client.close()
+                await neo4j_driver.close()
             except Exception as e:
                 print(f'  ⚠ Could not connect to Neo4j (is it running?): {type(e).__name__}')
         except Exception as e:

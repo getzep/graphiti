@@ -195,7 +195,11 @@ async def test_group_operation_queries_filter_and_pass_group(
     operations_class: type[Any],
     method_name: str,
 ) -> None:
-    if operations_class.__name__ == 'NeptuneSearchOperations':
+    constructor_parameters = inspect.signature(operations_class).parameters
+    if (
+        'driver' in constructor_parameters
+        and constructor_parameters['driver'].default is inspect.Parameter.empty
+    ):
         operation = operations_class(driver=RecordingSearchDriver())
     else:
         operation = operations_class()

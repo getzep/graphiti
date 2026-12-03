@@ -32,6 +32,8 @@ class LegacyLLMClient(LLMClient):
         response_model: type[BaseModel] | None = None,
         max_tokens: int | None = None,
         model_size: ModelSize = ModelSize.medium,
+        *,
+        model: str | None,
     ) -> dict[str, Any]:
         raise NotImplementedError
 
