@@ -196,7 +196,6 @@ class LLMClientFactory:
                     raise ValueError('Azure OpenAI API URL is required')
 
                 # Currently using API key authentication
-                # TODO: Add Azure AD authentication support for v1 API compatibility
                 api_key = azure_config.api_key
                 _validate_api_key('Azure OpenAI', api_key, logger)
 
@@ -347,7 +346,6 @@ class EmbedderFactory:
                     raise ValueError('Azure OpenAI API URL is required')
 
                 # Currently using API key authentication
-                # TODO: Add Azure AD authentication support for v1 API compatibility
                 api_key = azure_config.api_key
                 _validate_api_key('Azure OpenAI Embedder', api_key, logger)
 

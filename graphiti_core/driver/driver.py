@@ -43,8 +43,6 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-DEFAULT_SIZE = 10
-
 
 class GraphProvider(Enum):
     NEO4J = 'neo4j'

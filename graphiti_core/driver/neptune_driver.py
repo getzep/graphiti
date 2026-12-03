@@ -340,8 +340,7 @@ class NeptuneDriver(GraphDriver):
         for index in aoss_indices:
             if name.lower() == index['index_name']:
                 index['query']['query']['multi_match']['query'] = query_text
-                query = {'size': limit, 'query': index['query']}
-                resp = self.aoss_client.search(body=query['query'], index=index['index_name'])
+                resp = self.aoss_client.search(body=index['query'], index=index['index_name'])
                 return resp
         return {}
 

@@ -28,6 +28,7 @@ import numpy as np
 
 from graphiti_core.edges import EntityEdge, EpisodicEdge
 from graphiti_core.errors import NodeNotFoundError
+from graphiti_core.graphiti_types import GraphitiClients
 from graphiti_core.ingestion import phases
 from graphiti_core.ingestion.change_set import ChangeSet
 from graphiti_core.ingestion.config import ConcurrentIngestionConfig
@@ -341,11 +342,12 @@ class Harness:
         embedder.create_batch = AsyncMock(side_effect=lambda names: [X for _ in names])
         driver = MagicMock()
         driver.graph_operations_interface = None
-        self.clients = SimpleNamespace(
+        self.clients = GraphitiClients.model_construct(
             driver=driver,
             llm_client=llm_client,
             embedder=embedder,
             cross_encoder=MagicMock(),
+            tracer=self.tracer,
             max_coroutines=None,
         )
         self.graphiti = SimpleNamespace(

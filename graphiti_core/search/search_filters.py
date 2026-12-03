@@ -20,7 +20,6 @@ from typing import Any
 
 from pydantic import BaseModel, Field, field_validator
 
-from graphiti_core.driver.driver import GraphProvider
 from graphiti_core.helpers import validate_node_labels
 
 
@@ -42,16 +41,6 @@ class DateFilter(BaseModel):
     )
 
 
-class PropertyFilter(BaseModel):
-    property_name: str = Field(description='Property name')
-    property_value: str | int | float | None = Field(
-        default=None, description='Value you want to match on for the property'
-    )
-    comparison_operator: ComparisonOperator = Field(
-        description='Comparison operator for the property'
-    )
-
-
 class SearchFilters(BaseModel):
     node_labels: list[str] | None = Field(
         default=None, description='List of node labels to filter on'
@@ -70,7 +59,6 @@ class SearchFilters(BaseModel):
     edge_target_node_uuids: list[str] | None = Field(
         default=None, description='Restrict edge results to these target node UUIDs'
     )
-    property_filters: list[PropertyFilter] | None = Field(default=None)
 
     @field_validator('node_labels')
     @classmethod
@@ -79,19 +67,8 @@ class SearchFilters(BaseModel):
         return value
 
 
-def cypher_to_opensearch_operator(op: ComparisonOperator) -> str:
-    mapping = {
-        ComparisonOperator.greater_than: 'gt',
-        ComparisonOperator.less_than: 'lt',
-        ComparisonOperator.greater_than_equal: 'gte',
-        ComparisonOperator.less_than_equal: 'lte',
-    }
-    return mapping.get(op, op.value)
-
-
 def node_search_filter_query_constructor(
     filters: SearchFilters,
-    provider: GraphProvider,
 ) -> tuple[list[str], dict[str, Any]]:
     filter_queries: list[str] = []
     filter_params: dict[str, Any] = {}
@@ -121,7 +98,6 @@ def date_filter_query_constructor(
 
 def edge_search_filter_query_constructor(
     filters: SearchFilters,
-    provider: GraphProvider,
 ) -> tuple[list[str], dict[str, Any]]:
     filter_queries: list[str] = []
     filter_params: dict[str, Any] = {}

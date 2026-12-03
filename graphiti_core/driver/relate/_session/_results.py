@@ -185,17 +185,13 @@ def _normalize_mapping(values: Mapping[str, Any], location: str) -> Mapping[str,
 
 
 def _normalize_native_graph(value: object, location: str) -> Value | None:
-    cls = type(value)
-    if isinstance(value, _NativeNode) or cls.__name__ in {'Node', 'FakeNode'}:
+    if isinstance(value, _NativeNode):
         return Node(
             _graph_id(value.id, location),
             tuple(value.labels),
             value.properties,
         )
-    if isinstance(value, _NativeRelationship) or cls.__name__ in {
-        'Relationship',
-        'FakeRelationship',
-    }:
+    if isinstance(value, _NativeRelationship):
         return Relationship(
             _graph_id(value.id, location),
             str(value.type),
@@ -211,7 +207,7 @@ def _normalize_native_graph(value: object, location: str) -> Value | None:
             ),
             value.properties,
         )
-    if isinstance(value, _NativePath) or cls.__name__ in {'Path', 'FakePath'}:
+    if isinstance(value, _NativePath):
         nodes = tuple(
             _normalize_native_graph(node, f'{location}, node {index}')
             for index, node in enumerate(value.nodes)
@@ -257,13 +253,9 @@ def _normalize_value(value: object, location: str) -> Value:
         return bytes(value)
     if isinstance(value, (datetime, date, time, timedelta)):
         return value
-    if isinstance(value, _NativeTemporal | _NativeDuration) or type(value).__name__ in {
-        'Temporal',
-        'Duration',
-        'FakeTemporal',
-    }:
+    if isinstance(value, _NativeTemporal | _NativeDuration):
         return _normalize_temporal(value, location)
-    if isinstance(value, _NativeVector) or type(value).__name__ in {'Vector', 'FakeVector'}:
+    if isinstance(value, _NativeVector):
         return Vector(tuple(value.values))
 
     graph = _normalize_native_graph(value, location)

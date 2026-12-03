@@ -39,7 +39,6 @@ from graphiti_core.driver.operations import (  # noqa: E402
     SagaNodeOperations,
     SearchOperations,
 )
-from graphiti_core.driver.relate import RELATE_SESSION_SOURCE_REVISION  # noqa: E402
 from graphiti_core.driver.relate import _session as vendored_session  # noqa: E402
 from graphiti_core.driver.relate.translation import (  # noqa: E402
     RELATE_MAX_BFS_DEPTH,
@@ -128,8 +127,7 @@ async def driver():
 
 def test_vendored_session_exports_and_revision():
     assert vendored_session._SOURCE_REVISION == '5117e8d'
-    assert RELATE_SESSION_SOURCE_REVISION == '5117e8d'
-    assert set(vendored_session.__all__) == EXPECTED_SESSION_EXPORTS | {'__version__'}
+    assert set(vendored_session.__all__) == EXPECTED_SESSION_EXPORTS
     assert {name for name in vars(vendored_session) if not name.startswith('_')} == (
         EXPECTED_SESSION_EXPORTS
     )
@@ -147,7 +145,6 @@ async def test_provider_identity_and_operations(driver: RelateDriver):
     assert driver.provider == GraphDriver.RELATE
     assert driver.default_group_id == ''
     assert driver.fulltext_syntax == ''
-    assert driver.aoss_client is None
 
     assert isinstance(driver.entity_node_ops, EntityNodeOperations)
     assert isinstance(driver.episode_node_ops, EpisodeNodeOperations)

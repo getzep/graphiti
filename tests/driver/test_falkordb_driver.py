@@ -455,19 +455,6 @@ class TestDatetimeConversion:
         assert convert_datetimes_to_strings(True) is True
 
     @unittest.skipIf(not HAS_FALKORDB, 'FalkorDB is not installed')
-    def test_static_method_handles_datetime_values(self):
-        """FalkorDriver.convert_datetimes_to_strings must not raise on datetime values.
-
-        Regression test: isinstance() was called with the datetime module instead
-        of the datetime.datetime class, raising TypeError for any datetime input.
-        """
-        test_datetime = datetime(2024, 1, 1, 12, 0, 0, tzinfo=timezone.utc)
-
-        result = FalkorDriver.convert_datetimes_to_strings({'ts': test_datetime, 'n': 5})
-
-        assert result == {'ts': test_datetime.isoformat(), 'n': 5}
-
-    @unittest.skipIf(not HAS_FALKORDB, 'FalkorDB is not installed')
     def test_convert_normalizes_non_utc_offsets(self):
         """Non-UTC offsets must be normalized to UTC before serialization.
 

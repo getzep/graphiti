@@ -165,7 +165,6 @@ def test_cli_override():
         embedder_model = 'voyage-3'
         database_provider = 'falkordb'
         group_id = 'test-group'
-        user_id = 'test-user'
 
     config = GraphitiConfig()
     config.apply_cli_overrides(Args())
@@ -183,7 +182,6 @@ def test_cli_override():
     print(f'  - Embedder provider: {config.embedder.provider}')
     print(f'  - Database provider: {config.database.provider}')
     print(f'  - Group ID: {config.graphiti.group_id}')
-    print(f'  - User ID: {config.graphiti.user_id}')
 
     # Test that defaults are preserved when CLI flags are omitted
     class MinimalArgs:
@@ -198,7 +196,6 @@ def test_cli_override():
         embedder_model = None
         database_provider = None
         group_id = None
-        user_id = None
 
     default_config = GraphitiConfig()
     default_config.apply_cli_overrides(MinimalArgs())
