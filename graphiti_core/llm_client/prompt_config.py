@@ -37,16 +37,12 @@ class LLMPromptOverrides:
         extract_message: ChatPromptFunction | None = None
         extract_json: ChatPromptFunction | None = None
         extract_text: ChatPromptFunction | None = None
-        classify_nodes: ChatPromptFunction | None = None
         extract_attributes: ChatPromptFunction | None = None
-        extract_summary: ChatPromptFunction | None = None
         extract_summaries_batch: ChatPromptFunction | None = None
         extract_entity_summaries_from_episodes: ChatPromptFunction | None = None
 
     @dataclass(frozen=True)
     class DedupeNodes:
-        node: ChatPromptFunction | None = None
-        node_list: ChatPromptFunction | None = None
         nodes: ChatPromptFunction | None = None
 
     @dataclass(frozen=True)
@@ -75,19 +71,11 @@ class LLMPromptOverrides:
     @dataclass(frozen=True)
     class SummarizeNodes:
         summarize_pair: ChatPromptFunction | None = None
-        summarize_context: ChatPromptFunction | None = None
         summary_description: ChatPromptFunction | None = None
 
     @dataclass(frozen=True)
     class SummarizeSagas:
         summarize_saga: ChatPromptFunction | None = None
-
-    @dataclass(frozen=True)
-    class Eval:
-        query_expansion: ChatPromptFunction | None = None
-        qa_prompt: ChatPromptFunction | None = None
-        eval_prompt: ChatPromptFunction | None = None
-        eval_add_episode_results: ChatPromptFunction | None = None
 
     extract_nodes: ExtractNodes | None = None
     dedupe_nodes: DedupeNodes | None = None
@@ -98,7 +86,6 @@ class LLMPromptOverrides:
     dedupe_edges: DedupeEdges | None = None
     summarize_nodes: SummarizeNodes | None = None
     summarize_sagas: SummarizeSagas | None = None
-    eval: Eval | None = None
 
 
 def _nested_group_class(parent: type, group_name: str) -> type:
@@ -229,17 +216,13 @@ class PromptRoutes:
         extract_message: LLMModel | None = None
         extract_json: LLMModel | None = None
         extract_text: LLMModel | None = None
-        classify_nodes: LLMModel | None = None
         extract_attributes: LLMModel | None = None
-        extract_summary: LLMModel | None = None
         extract_summaries_batch: LLMModel | None = None
         extract_entity_summaries_from_episodes: LLMModel | None = None
 
     @dataclass(frozen=True)
     class DedupeNodes:
         default: LLMModel | None = None
-        node: LLMModel | None = None
-        node_list: LLMModel | None = None
         nodes: LLMModel | None = None
 
     @dataclass(frozen=True)
@@ -274,21 +257,12 @@ class PromptRoutes:
     class SummarizeNodes:
         default: LLMModel | None = None
         summarize_pair: LLMModel | None = None
-        summarize_context: LLMModel | None = None
         summary_description: LLMModel | None = None
 
     @dataclass(frozen=True)
     class SummarizeSagas:
         default: LLMModel | None = None
         summarize_saga: LLMModel | None = None
-
-    @dataclass(frozen=True)
-    class Eval:
-        default: LLMModel | None = None
-        query_expansion: LLMModel | None = None
-        qa_prompt: LLMModel | None = None
-        eval_prompt: LLMModel | None = None
-        eval_add_episode_results: LLMModel | None = None
 
     extract_nodes: LLMModel | ExtractNodes | None = None
     dedupe_nodes: LLMModel | DedupeNodes | None = None
@@ -299,7 +273,6 @@ class PromptRoutes:
     dedupe_edges: LLMModel | DedupeEdges | None = None
     summarize_nodes: LLMModel | SummarizeNodes | None = None
     summarize_sagas: LLMModel | SummarizeSagas | None = None
-    eval: LLMModel | Eval | None = None
 
 
 def flatten_routes(routes: PromptRoutes | None) -> dict[str, LLMModel]:

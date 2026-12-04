@@ -33,13 +33,11 @@ from graphiti_core.edges import (
 from graphiti_core.graphiti_types import (
     GraphitiClients,
     generate_prompt_response,
-    uses_prompt_routing,
 )
 from graphiti_core.helpers import semaphore_gather
 from graphiti_core.llm_client import LLMClient
 from graphiti_core.llm_client.config import ModelSize
 from graphiti_core.nodes import CommunityNode, EntityNode, EpisodicNode
-from graphiti_core.prompts import prompt_library
 from graphiti_core.prompts.dedupe_edges import EdgeDuplicate
 from graphiti_core.prompts.extract_edges import Edge as ExtractedEdge
 from graphiti_core.prompts.extract_edges import (
@@ -228,7 +226,6 @@ async def extract_edges(
     llm_response = await generate_prompt_response(
         llm_client,
         'extract_edges.edge',
-        prompt_library.extract_edges.edge,
         context,
         clients=clients,
         response_model=ExtractedEdges,
@@ -476,9 +473,7 @@ async def gather_edge_candidates(
             edges, related_edges_lists, invalidation_search_results, strict=True
         ):
             related_uuids = {edge.uuid for edge in related_edges}
-            invalidation_edges = [
-                edge for edge in result.edges if edge.uuid not in related_uuids
-            ]
+            invalidation_edges = [edge for edge in result.edges if edge.uuid not in related_uuids]
             if group_id_filter:
                 invalidation_edges = [
                     edge for edge in invalidation_edges if edge.group_id == extracted_edge.group_id
@@ -628,7 +623,6 @@ async def resolve_extracted_edges(
             )
         trace.watch_stored_edges(watched_edges)
 
-    resolver_kwargs = {'clients': clients} if uses_prompt_routing(clients) else {}
     dedupe_results: list[tuple[EntityEdge, list[EntityEdge], list[EntityEdge] | None]] = list(
         await semaphore_gather(
             *[
@@ -639,7 +633,7 @@ async def resolve_extracted_edges(
                     existing_edges,
                     episode,
                     extracted_edge_types,
-                    **resolver_kwargs,
+                    clients=clients,
                 )
                 for extracted_edge, related_edges, existing_edges, extracted_edge_types in zip(
                     extracted_edges,
@@ -893,7 +887,6 @@ async def _extract_edge_timestamps(
         llm_response = await generate_prompt_response(
             llm_client,
             'extract_edges.extract_timestamps',
-            prompt_library.extract_edges.extract_timestamps,
             context,
             clients=clients,
             response_model=EdgeTimestamps,
@@ -1012,7 +1005,6 @@ async def decide_edge_against_candidates(
     llm_response = await generate_prompt_response(
         llm_client,
         'dedupe_edges.resolve_edge',
-        prompt_library.dedupe_edges.resolve_edge,
         context,
         clients=clients,
         response_model=EdgeDuplicate,
@@ -1078,7 +1070,6 @@ async def _extract_edge_attributes(
     edge_attributes_response = await generate_prompt_response(
         llm_client,
         'extract_edges.extract_attributes',
-        prompt_library.extract_edges.extract_attributes,
         edge_attributes_context,
         clients=clients,
         response_model=edge_model,  # type: ignore

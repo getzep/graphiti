@@ -18,6 +18,7 @@ from graphiti_core.utils.maintenance.node_operations import (
     _entity_type_for_node,
     _get_entity_type_description,
 )
+from tests.llm_runtime_helpers import make_llm_runtime
 
 
 def _entity_type(name: str, parent: str | None = None, description: str | None = None):
@@ -49,7 +50,7 @@ def _episode(content: str = 'Mira joined the team.') -> EpisodicNode:
 
 def _clients() -> GraphitiClients:
     return GraphitiClients.model_construct(
-        llm_client=object(),
+        llm_runtime=make_llm_runtime(object()),
         max_coroutines=2,
     )
 
@@ -146,7 +147,7 @@ async def test_attribute_extraction_uses_the_most_specific_type(monkeypatch):
     response_model = kwargs['response_model']
     assert issubclass(response_model, employee_type)
     assert set(response_model.model_fields) == {'title'}
-    assert args[3]['node']['entity_types'] == ['Employee']
+    assert args[2]['node']['entity_types'] == ['Employee']
     assert node.attributes == {'title': 'Engineer'}
 
 
@@ -280,8 +281,8 @@ async def test_summary_extraction_uses_the_most_specific_type(monkeypatch):
     )
 
     args, _ = generate_prompt.await_args
-    assert args[3]['entities'][0]['entity_types'] == ['Employee']
-    assert args[3]['entity_type_descriptions'] == {'Employee': 'An employee.'}
+    assert args[2]['entities'][0]['entity_types'] == ['Employee']
+    assert args[2]['entity_type_descriptions'] == {'Employee': 'An employee.'}
 
 
 @pytest.mark.asyncio
@@ -304,8 +305,8 @@ async def test_entity_classifier_selects_a_subtype_and_uses_episode_context(monk
     generate_prompt.assert_awaited_once()
     args, kwargs = generate_prompt.await_args
     assert args[1] == 'classify_entity_subtype.classify'
-    assert args[3]['episode_content'] == [episode.content]
-    assert args[3]['custom_extraction_instructions'] == 'Prefer a specific match.'
+    assert args[2]['episode_content'] == [episode.content]
+    assert args[2]['custom_extraction_instructions'] == 'Prefer a specific match.'
     assert kwargs['group_id'] == node.group_id
 
 
@@ -326,7 +327,7 @@ async def test_entity_classifier_does_not_offer_excluded_subtypes(monkeypatch):
 
     assert node.labels == ['Entity', 'Person', 'Employee']
     args, _ = generate_prompt.await_args
-    assert [candidate['name'] for candidate in args[3]['candidates']] == ['Employee']
+    assert [candidate['name'] for candidate in args[2]['candidates']] == ['Employee']
 
 
 @pytest.mark.asyncio

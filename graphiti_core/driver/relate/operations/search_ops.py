@@ -130,9 +130,7 @@ class RelateSearchOperations(SearchOperations):
             filter_query = ' WHERE ' + (' AND '.join(filter_queries))
 
         cypher = (
-            get_nodes_query(
-                'node_name_and_summary', '$query', provider=GraphProvider.RELATE
-            )
+            get_nodes_query('node_name_and_summary', '$query', provider=GraphProvider.RELATE)
             + 'YIELD node AS n, score'
             + filter_query
             + """
@@ -283,9 +281,7 @@ class RelateSearchOperations(SearchOperations):
             filter_query = ' WHERE ' + (' AND '.join(filter_queries))
 
         cypher = (
-            get_relationships_query(
-                'edge_name_and_fact', provider=GraphProvider.RELATE
-            )
+            get_relationships_query('edge_name_and_fact', provider=GraphProvider.RELATE)
             + """
             YIELD relationship AS rel, score
             MATCH (n:Entity)-[e:RELATES_TO {uuid: rel.uuid}]->(m:Entity)

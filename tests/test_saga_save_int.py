@@ -26,6 +26,7 @@ from graphiti_core.llm_client import LLMClient
 from graphiti_core.nodes import EpisodeType
 from graphiti_core.utils.datetime_utils import utc_now
 from tests.helpers_test import GraphProvider
+from tests.llm_runtime_helpers import make_llm_runtime
 
 pytestmark = pytest.mark.integration
 
@@ -47,7 +48,7 @@ async def test_saga_fields_round_trip_through_episode_ingestion(graph_driver, mo
     llm_client.generate_response = AsyncMock(side_effect=generate_response)
     graphiti = Graphiti(
         graph_driver=graph_driver,
-        llm_client=llm_client,
+        llm_runtime=make_llm_runtime(llm_client),
         embedder=mock_embedder,
         cross_encoder=Mock(spec=CrossEncoderClient),
     )

@@ -94,9 +94,7 @@ def _fuzzy_match(
     best_uuid: str | None = None
     best_score = 0.0
     for candidate_id in candidate_ids:
-        score = jaccard_similarity(
-            shingles, indexes.shingles_by_candidate.get(candidate_id, set())
-        )
+        score = jaccard_similarity(shingles, indexes.shingles_by_candidate.get(candidate_id, set()))
         if score > best_score:
             best_score = score
             best_uuid = candidate_id
@@ -262,9 +260,7 @@ class Delta:
         if not self.digests:
             return results
 
-        patched_identity_keys: dict[
-            int, tuple[str, tuple[tuple[str, object], ...]] | None
-        ] = {}
+        patched_identity_keys: dict[int, tuple[str, tuple[tuple[str, object], ...]] | None] = {}
 
         for index, node in enumerate(nodes):
             normalized_name = normalize_string_exact(node.name)

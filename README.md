@@ -454,6 +454,7 @@ Graphiti supports Azure OpenAI for both LLM inference and embeddings using Azure
 ```python
 from openai import AsyncOpenAI
 from graphiti_core import Graphiti
+from graphiti_core.llm_client import LLMRuntime, LLMTransport
 from graphiti_core.driver.neo4j_driver import Neo4jDriver
 from graphiti_core.llm_client.azure_openai_client import AzureOpenAILLMClient
 from graphiti_core.llm_client.config import LLMConfig
@@ -469,8 +470,9 @@ azure_client = AsyncOpenAI(
 # Create LLM and Embedder clients
 llm_client = AzureOpenAILLMClient(
     azure_client=azure_client,
-    config=LLMConfig(model="gpt-5-mini", small_model="gpt-5-mini")  # Your Azure deployment name
+    config=LLMConfig(model="gpt-5-mini")  # Your Azure deployment name
 )
+llm_runtime = LLMRuntime(model=LLMTransport(llm_client).model("gpt-5-mini"))
 embedder_client = AzureOpenAIEmbedderClient(
     azure_client=azure_client,
     model="text-embedding-3-small"  # Your Azure embedding deployment name
@@ -483,7 +485,7 @@ graphiti = Graphiti(
         user="neo4j",
         password="password",
     ),
-    llm_client=llm_client,
+    llm_runtime=llm_runtime,
     embedder=embedder_client,
 )
 
@@ -516,6 +518,7 @@ pip install "graphiti-core[google-genai]"
 
 ```python
 from graphiti_core import Graphiti
+from graphiti_core.llm_client import LLMRuntime, LLMTransport
 from graphiti_core.driver.neo4j_driver import Neo4jDriver
 from graphiti_core.llm_client.gemini_client import GeminiClient, LLMConfig
 from graphiti_core.embedder.gemini import GeminiEmbedder, GeminiEmbedderConfig
@@ -524,6 +527,8 @@ from graphiti_core.cross_encoder.gemini_reranker_client import GeminiRerankerCli
 # Google API key configuration
 api_key = "<your-google-api-key>"
 
+gemini = LLMTransport(GeminiClient(config=LLMConfig(api_key=api_key)))
+
 # Initialize Graphiti with Gemini clients
 graphiti = Graphiti(
     graph_driver=Neo4jDriver(
@@ -531,12 +536,7 @@ graphiti = Graphiti(
         user="neo4j",
         password="password",
     ),
-    llm_client=GeminiClient(
-        config=LLMConfig(
-            api_key=api_key,
-            model="gemini-3.6-flash"
-        )
-    ),
+    llm_runtime=LLMRuntime(model=gemini.model("gemini-3.6-flash")),
     embedder=GeminiEmbedder(
         config=GeminiEmbedderConfig(
             api_key=api_key,
@@ -577,6 +577,7 @@ ollama pull nomic-embed-text # embeddings
 
 ```python
 from graphiti_core import Graphiti
+from graphiti_core.llm_client import LLMRuntime, LLMTransport
 from graphiti_core.driver.neo4j_driver import Neo4jDriver
 from graphiti_core.llm_client.config import LLMConfig
 from graphiti_core.llm_client.openai_generic_client import OpenAIGenericClient
@@ -587,11 +588,11 @@ from graphiti_core.cross_encoder.openai_reranker_client import OpenAIRerankerCli
 llm_config = LLMConfig(
     api_key="ollama",  # Ollama doesn't require a real API key, but some placeholder is needed
     model="deepseek-r1:7b",
-    small_model="deepseek-r1:7b",
     base_url="http://localhost:11434/v1",  # Ollama's OpenAI-compatible endpoint
 )
 
 llm_client = OpenAIGenericClient(config=llm_config)
+llm_runtime = LLMRuntime(model=LLMTransport(llm_client).model("deepseek-r1:7b"))
 
 # Initialize Graphiti with Ollama clients
 graphiti = Graphiti(
@@ -600,7 +601,7 @@ graphiti = Graphiti(
         user="neo4j",
         password="password",
     ),
-    llm_client=llm_client,
+    llm_runtime=llm_runtime,
     embedder=OpenAIEmbedder(
         config=OpenAIEmbedderConfig(
             api_key="ollama",  # Placeholder API key
@@ -717,14 +718,31 @@ await graphiti.add_episode(
 )
 ```
 
-## Configurable Prompts
+## LLM Runtime and Configurable Prompts
 
-Graphiti lets you override LLM prompt builders per client instance. Override callables must return
-``ChatPrompt`` (system + user). Response schemas are fixed and not overridable:
+``llm_runtime`` is the only LLM parameter of ``Graphiti``. The runtime owns the provider
+clients, the default model, the per-prompt model routes, and the prompt text. When you do
+not pass a runtime, Graphiti uses an ``OpenAIClient`` with its default model.
+
+Create one ``LLMTransport`` for each provider client. Each ``LLMModel`` binds a provider
+model ID to one transport:
 
 ```python
 from graphiti_core import Graphiti
-from graphiti_core.prompts import ChatPrompt, SystemMessage, UserMessage, create_prompt_library
+from graphiti_core.llm_client import LLMRuntime, LLMTransport
+from graphiti_core.llm_client.anthropic_client import AnthropicClient
+
+anthropic = LLMTransport(AnthropicClient())
+graphiti = Graphiti(graph_driver=driver, llm_runtime=LLMRuntime(model=anthropic.model('claude-haiku-5-5')))
+```
+
+To change the prompt text, pass ``prompt_overrides`` (or a full ``library``) to the
+runtime. Override callables must return ``ChatPrompt`` (system + user). Response schemas
+are fixed and not overridable:
+
+```python
+from graphiti_core.llm_client import LLMPromptOverrides, LLMRuntime, LLMTransport, OpenAIClient
+from graphiti_core.prompts import ChatPrompt, SystemMessage, UserMessage
 
 def custom_extract_message(context: dict) -> ChatPrompt:
     return ChatPrompt(
@@ -732,28 +750,24 @@ def custom_extract_message(context: dict) -> ChatPrompt:
         user=UserMessage(content=str(context.get('episode_content', ''))),
     )
 
-prompt_library = create_prompt_library({
-    'extract_nodes': {
-        'extract_message': custom_extract_message,
-    },
-})
+openai = LLMTransport(OpenAIClient())
+runtime = LLMRuntime(
+    model=openai.model('gpt-6-luna'),
+    prompt_overrides=LLMPromptOverrides(
+        extract_nodes=LLMPromptOverrides.ExtractNodes(extract_message=custom_extract_message),
+    ),
+)
 
-graphiti = Graphiti(graph_driver=driver, prompt_library=prompt_library)
+graphiti = Graphiti(graph_driver=driver, llm_runtime=runtime)
 ```
 
 Unspecified prompts keep the built-in defaults. Returning ``list[Message]`` from an override raises
 ``TypeError`` — migrate with ``return ChatPrompt(system=..., user=...)``. Unicode handling is applied
-via ``ChatPrompt.as_messages()``.
+via ``ChatPrompt.as_messages()``. ``create_prompt_library(overrides)`` makes a
+``ChatPromptLibrary`` that you can pass as ``LLMRuntime(library=...)``.
 
-The package-level ``prompt_library`` keeps the existing ``list[Message]`` API.
-The opt-in prompt customization API uses ``ChatPromptLibrary`` and
-``DefaultChatPromptLibrary``.
-
-For per-prompt routing across providers, pass an opt-in ``llm_runtime``. Create
-one ``LLMTransport`` for each provider client. Each ``LLMModel`` binds a provider
-model ID to one transport. An unrouted prompt uses the default model.
-``llm_runtime`` cannot be combined with ``llm_client`` or ``prompt_library``.
-Response schemas stay fixed. You can configure prompt text and model routes:
+To route prompts across providers, add ``PromptRoutes``. An unrouted prompt uses the
+default model:
 
 ```python
 from typing import Literal
@@ -795,12 +809,10 @@ runtime = LLMRuntime(
 graphiti = Graphiti(graph_driver=driver, llm_runtime=runtime)
 ```
 
-``LLMModel`` does not have a ``small_id`` field. The runtime passes
-``model_size`` for legacy compatibility, but this value does not select a
-smaller model. The selected model ID controls provider calls. A routed prompt
-uses that model ID. An unrouted prompt uses the default model ID. Route prompts
-that need a smaller model to that model explicitly. Legacy calls without
-``llm_runtime`` retain ``LLMConfig.small_model`` behavior.
+``LLMModel`` does not have a ``small_id`` field, and ``LLMConfig.small_model`` does not
+select a model. The selected model ID controls provider calls. A routed prompt uses that
+model ID. An unrouted prompt uses the default model ID. Route prompts that need a smaller
+model to that model explicitly.
 
 GLiNER2 binds model objects at initialization. It does not support per-prompt
 model routing. See ``spec/llm-runtime.md`` for the runtime API.

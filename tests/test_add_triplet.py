@@ -27,6 +27,7 @@ from graphiti_core.graphiti import Graphiti
 from graphiti_core.llm_client import LLMClient
 from graphiti_core.nodes import EntityNode, EpisodeType, EpisodicNode
 from tests.helpers_test import GraphProvider, group_id
+from tests.llm_runtime_helpers import make_llm_runtime
 
 pytest_plugins = ('pytest_asyncio', 'tests.helpers_test')
 
@@ -70,7 +71,7 @@ async def test_add_triplet_merges_attributes(
     """Test that attributes are merged (not replaced) when adding a triplet."""
     graphiti = Graphiti(
         graph_driver=graph_driver,
-        llm_client=mock_llm_client,
+        llm_runtime=make_llm_runtime(mock_llm_client),
         embedder=mock_embedder,
         cross_encoder=mock_cross_encoder_client,
     )
@@ -151,7 +152,7 @@ async def test_add_triplet_updates_summary(
     """Test that summary is updated when provided by user."""
     graphiti = Graphiti(
         graph_driver=graph_driver,
-        llm_client=mock_llm_client,
+        llm_runtime=make_llm_runtime(mock_llm_client),
         embedder=mock_embedder,
         cross_encoder=mock_cross_encoder_client,
     )
@@ -238,7 +239,7 @@ async def test_add_triplet_updates_labels(
         )
     graphiti = Graphiti(
         graph_driver=graph_driver,
-        llm_client=mock_llm_client,
+        llm_runtime=make_llm_runtime(mock_llm_client),
         embedder=mock_embedder,
         cross_encoder=mock_cross_encoder_client,
     )
@@ -312,7 +313,7 @@ async def test_add_triplet_with_new_nodes_no_uuid(
     """Test add_triplet with nodes that don't have UUIDs (will be resolved)."""
     graphiti = Graphiti(
         graph_driver=graph_driver,
-        llm_client=mock_llm_client,
+        llm_runtime=make_llm_runtime(mock_llm_client),
         embedder=mock_embedder,
         cross_encoder=mock_cross_encoder_client,
     )
@@ -377,7 +378,7 @@ async def test_add_triplet_preserves_existing_attributes(
     """Test that existing attributes are preserved when merging new ones."""
     graphiti = Graphiti(
         graph_driver=graph_driver,
-        llm_client=mock_llm_client,
+        llm_runtime=make_llm_runtime(mock_llm_client),
         embedder=mock_embedder,
         cross_encoder=mock_cross_encoder_client,
     )
@@ -459,7 +460,7 @@ async def test_add_triplet_empty_attributes_preserved(
     """Test that nodes with empty attributes don't overwrite existing attributes."""
     graphiti = Graphiti(
         graph_driver=graph_driver,
-        llm_client=mock_llm_client,
+        llm_runtime=make_llm_runtime(mock_llm_client),
         embedder=mock_embedder,
         cross_encoder=mock_cross_encoder_client,
     )
@@ -552,7 +553,7 @@ async def test_add_triplet_invalid_source_uuid(
 
     graphiti = Graphiti(
         graph_driver=graph_driver,
-        llm_client=mock_llm_client,
+        llm_runtime=make_llm_runtime(mock_llm_client),
         embedder=mock_embedder,
         cross_encoder=mock_cross_encoder_client,
     )
@@ -619,7 +620,7 @@ async def test_add_triplet_invalid_target_uuid(
 
     graphiti = Graphiti(
         graph_driver=graph_driver,
-        llm_client=mock_llm_client,
+        llm_runtime=make_llm_runtime(mock_llm_client),
         embedder=mock_embedder,
         cross_encoder=mock_cross_encoder_client,
     )
@@ -699,7 +700,7 @@ async def test_add_triplet_invalid_both_uuids(
 
     graphiti = Graphiti(
         graph_driver=graph_driver,
-        llm_client=mock_llm_client,
+        llm_runtime=make_llm_runtime(mock_llm_client),
         embedder=mock_embedder,
         cross_encoder=mock_cross_encoder_client,
     )
@@ -753,7 +754,7 @@ async def test_add_triplet_edge_uuid_with_different_nodes_creates_new_edge(
     """Test that providing an edge UUID with different src/dst nodes creates a new edge."""
     graphiti = Graphiti(
         graph_driver=graph_driver,
-        llm_client=mock_llm_client,
+        llm_runtime=make_llm_runtime(mock_llm_client),
         embedder=mock_embedder,
         cross_encoder=mock_cross_encoder_client,
     )
@@ -852,7 +853,7 @@ async def test_add_triplet_edge_uuid_with_same_nodes_updates_edge(
     """Test that providing an edge UUID with same src/dst nodes allows updating the edge."""
     graphiti = Graphiti(
         graph_driver=graph_driver,
-        llm_client=mock_llm_client,
+        llm_runtime=make_llm_runtime(mock_llm_client),
         embedder=mock_embedder,
         cross_encoder=mock_cross_encoder_client,
     )
@@ -929,7 +930,7 @@ async def test_add_triplet_passes_caller_episode_to_edge_dedupe(
     graph_driver.__class__ = GraphDriver
     graphiti = Graphiti(
         graph_driver=graph_driver,
-        llm_client=mock_llm_client,
+        llm_runtime=make_llm_runtime(mock_llm_client),
         embedder=mock_embedder,
         cross_encoder=mock_cross_encoder_client,
     )
@@ -1017,7 +1018,7 @@ async def test_add_triplet_builds_dedupe_episode_when_caller_omits_it(
     graph_driver.__class__ = GraphDriver
     graphiti = Graphiti(
         graph_driver=graph_driver,
-        llm_client=mock_llm_client,
+        llm_runtime=make_llm_runtime(mock_llm_client),
         embedder=mock_embedder,
         cross_encoder=mock_cross_encoder_client,
     )

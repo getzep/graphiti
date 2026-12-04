@@ -41,6 +41,7 @@ from graphiti_core.utils.maintenance.dedup_helpers import (
     identity_key_for_node,
     normalize_string_exact,
 )
+from tests.llm_runtime_helpers import make_llm_runtime
 
 GROUP = 'g'
 T0 = datetime(2026, 1, 1, tzinfo=UTC)
@@ -186,9 +187,7 @@ class FakeGraph:
             for stored in self.nodes.values():
                 if stored.uuid in self.hidden or stored.uuid == node.uuid:
                     continue
-                same_name = normalize_string_exact(stored.name) == normalize_string_exact(
-                    node.name
-                )
+                same_name = normalize_string_exact(stored.name) == normalize_string_exact(node.name)
                 same_key = (
                     key is not None and identity_key_for_node(stored, identity_properties) == key
                 )
@@ -343,7 +342,7 @@ class Harness:
         driver = MagicMock()
         self.clients = GraphitiClients.model_construct(
             driver=driver,
-            llm_client=llm_client,
+            llm_runtime=make_llm_runtime(llm_client),
             embedder=embedder,
             cross_encoder=MagicMock(),
             tracer=self.tracer,

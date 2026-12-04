@@ -66,6 +66,7 @@ try:
 except ImportError:
     HAS_GEMINI = False
 
+
 def _validate_api_key(provider_name: str, api_key: str | None, logger) -> str:
     """Validate API key is present.
 

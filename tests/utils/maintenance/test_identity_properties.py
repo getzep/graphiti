@@ -35,6 +35,7 @@ from graphiti_core.utils.maintenance.node_operations import (
     extract_attributes_only_from_nodes,
 )
 from graphiti_core.utils.ontology_utils.entity_types_utils import validate_identity_properties
+from tests.llm_runtime_helpers import make_llm_runtime
 
 
 class Person(BaseModel):
@@ -170,7 +171,7 @@ async def test_identity_candidate_collection_ignores_unsupported_provider(provid
         driver=driver,
         embedder=MagicMock(),
         cross_encoder=MagicMock(),
-        llm_client=MagicMock(),
+        llm_runtime=make_llm_runtime(MagicMock()),
         max_coroutines=1,
     )
     node = EntityNode(
@@ -198,7 +199,7 @@ async def test_identity_candidate_collection_calls_entity_attribute_lookup(monke
         driver=driver,
         embedder=MagicMock(),
         cross_encoder=MagicMock(),
-        llm_client=MagicMock(),
+        llm_runtime=make_llm_runtime(MagicMock()),
         max_coroutines=1,
     )
     node = EntityNode(
@@ -233,7 +234,7 @@ def _make_graphiti_for_episode_test():
         driver=driver,
         embedder=MagicMock(),
         cross_encoder=MagicMock(),
-        llm_client=MagicMock(),
+        llm_runtime=make_llm_runtime(MagicMock()),
         max_coroutines=1,
     )
     graphiti = Graphiti.__new__(Graphiti)
@@ -740,7 +741,7 @@ async def test_bulk_resolution_hydrates_single_mention_identity_in_its_episode(m
 async def test_add_triplet_passes_identity_properties_to_both_node_resolutions(monkeypatch):
     graphiti, clients = _make_graphiti_for_episode_test()
     graphiti.embedder = clients.embedder
-    graphiti.llm_client = clients.llm_client
+    graphiti.llm_runtime = clients.llm_runtime
     source = EntityNode(
         name='Alex',
         group_id='group',

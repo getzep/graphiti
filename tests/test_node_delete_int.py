@@ -32,6 +32,7 @@ from graphiti_core.nodes import (
     SagaNode,
 )
 from tests.helpers_test import GraphProvider, get_node_count, group_id, group_id_2
+from tests.llm_runtime_helpers import make_llm_runtime
 
 
 def make_node(kind: str, node_group_id: str):
@@ -68,7 +69,7 @@ def make_node(kind: str, node_group_id: str):
 def make_graphiti(graph_driver):
     return Graphiti(
         graph_driver=graph_driver,
-        llm_client=Mock(spec=LLMClient),
+        llm_runtime=make_llm_runtime(Mock(spec=LLMClient)),
         embedder=Mock(spec=EmbedderClient),
         cross_encoder=Mock(spec=CrossEncoderClient),
     )

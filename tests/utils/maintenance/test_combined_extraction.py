@@ -14,6 +14,7 @@ from graphiti_core.utils.maintenance.combined_extraction import (
     TIMESTAMP_BATCH_SIZE,
     extract_nodes_and_edges,
 )
+from tests.llm_runtime_helpers import make_llm_runtime
 
 
 def _make_clients():
@@ -28,7 +29,7 @@ def _make_clients():
         driver=driver,
         embedder=embedder,
         cross_encoder=cross_encoder,
-        llm_client=llm_client,
+        llm_runtime=make_llm_runtime(llm_client),
     )
 
     return clients, llm_generate

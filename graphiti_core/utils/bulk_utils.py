@@ -30,7 +30,7 @@ from graphiti_core.driver.driver import (
 )
 from graphiti_core.edges import Edge, EntityEdge, EpisodicEdge, create_entity_edge_embeddings
 from graphiti_core.embedder import EmbedderClient
-from graphiti_core.graphiti_types import GraphitiClients, uses_prompt_routing
+from graphiti_core.graphiti_types import GraphitiClients
 from graphiti_core.helpers import normalize_l2, semaphore_gather
 from graphiti_core.nodes import EntityNode, EpisodeType, EpisodicNode
 from graphiti_core.utils.maintenance.dedup_helpers import (
@@ -56,7 +56,6 @@ if typing.TYPE_CHECKING:
     from graphiti_core.ingestion.change_set import ResolutionTrace
 
 logger = logging.getLogger(__name__)
-
 
 
 def _build_directed_uuid_map(pairs: list[tuple[str, str]]) -> dict[str, str]:
@@ -188,9 +187,7 @@ async def execute_write_with_timeout(
         await session.close()
 
 
-async def _entity_node_record(
-    node: EntityNode, embedder: EmbedderClient
-) -> dict[str, Any]:
+async def _entity_node_record(node: EntityNode, embedder: EmbedderClient) -> dict[str, Any]:
     """Return the query parameters of one entity node for a bulk save or a bulk update."""
     if node.name_embedding is None:
         await node.generate_name_embedding(embedder)
@@ -212,9 +209,7 @@ async def _entity_node_record(
     return entity_data
 
 
-async def _entity_edge_record(
-    edge: EntityEdge, embedder: EmbedderClient
-) -> dict[str, Any]:
+async def _entity_edge_record(edge: EntityEdge, embedder: EmbedderClient) -> dict[str, Any]:
     """Return the query parameters of one entity edge for a bulk save or a bulk update."""
     if edge.fact_embedding is None:
         await edge.generate_embedding(embedder)
@@ -528,9 +523,7 @@ async def dedupe_nodes_bulk(
             if identity_properties:
                 # Attribute and summary hydration uses all episodes that mention an identity-typed
                 # node; name and similarity matches use the first episode (#2156).
-                identity_type = identity_type_for_node(
-                    node, identity_properties, entity_types
-                )
+                identity_type = identity_type_for_node(node, identity_properties, entity_types)
                 identity_key = identity_key_for_node(
                     node,
                     identity_properties,
@@ -666,7 +659,6 @@ async def dedupe_edges_bulk(
 
             dedupe_tuples.append((episode_tuples[i][0], edge, candidates))
 
-    resolver_kwargs = {'clients': clients} if uses_prompt_routing(clients) else {}
     bulk_edge_resolutions: list[
         tuple[EntityEdge, EntityEdge, list[EntityEdge]]
     ] = await semaphore_gather(
@@ -678,7 +670,7 @@ async def dedupe_edges_bulk(
                 candidates,
                 episode,
                 edge_types,
-                **resolver_kwargs,
+                clients=clients,
             )
             for episode, edge, candidates in dedupe_tuples
         ],

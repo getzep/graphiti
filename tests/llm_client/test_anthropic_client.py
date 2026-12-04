@@ -108,6 +108,7 @@ class TestAnthropicClientInitialization:
 
         assert client.client == mock_client
 
+
 class TestAnthropicClientGenerateResponse:
     """Tests for AnthropicClient generate_response method."""
 

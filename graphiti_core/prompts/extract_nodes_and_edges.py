@@ -15,11 +15,11 @@ limitations under the License.
 """
 
 from abc import ABC, abstractmethod
-from typing import Any, Protocol, TypedDict
+from typing import Any
 
 from pydantic import BaseModel, Field
 
-from .models import ChatPrompt, Message, PromptFunction, PromptVersion
+from .models import ChatPrompt, Message
 from .prompt_helpers import to_prompt_json
 
 
@@ -72,14 +72,6 @@ class CombinedExtraction(BaseModel):
 
     extracted_entities: list[CombinedEntity] = Field(..., description='List of extracted entities')
     edges: list[CombinedFact] = Field(..., description='List of extracted relationship facts')
-
-
-class Prompt(Protocol):
-    extract_message: PromptVersion
-
-
-class Versions(TypedDict):
-    extract_message: PromptFunction
 
 
 def _build_edge_types_section(
@@ -175,11 +167,6 @@ def extract_message(context: dict[str, Any]) -> list[Message]:
         Message(role='system', content=_SYSTEM_PROMPT),
         Message(role='user', content=_build_extract_user_prompt(context)),
     ]
-
-
-versions: Versions = {
-    'extract_message': extract_message,
-}
 
 
 class ExtractNodesAndEdgesPrompts(ABC):

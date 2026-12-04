@@ -94,8 +94,9 @@ azure_client = AsyncOpenAI(
 # Create LLM and Embedder clients
 llm_client = AzureOpenAILLMClient(
     azure_client=azure_client,
-    config=LLMConfig(model=azure_deployment, small_model=azure_deployment)
+    config=LLMConfig(model=azure_deployment)
 )
+llm_runtime = LLMRuntime(model=LLMTransport(llm_client).model(azure_deployment))
 embedder_client = AzureOpenAIEmbedderClient(
     azure_client=azure_client,
     model=azure_embedding_deployment
@@ -104,7 +105,7 @@ embedder_client = AzureOpenAIEmbedderClient(
 # Initialize Graphiti with custom clients
 graphiti = Graphiti(
     graph_driver=Neo4jDriver(neo4j_uri, neo4j_user, neo4j_password),
-    llm_client=llm_client,
+    llm_runtime=llm_runtime,
     embedder=embedder_client,
 )
 ```

@@ -8,6 +8,7 @@ from graphiti_core.edges import EntityEdge
 from graphiti_core.graphiti_types import GraphitiClients
 from graphiti_core.nodes import EntityNode, EpisodeType, EpisodicNode
 from graphiti_core.utils.maintenance import edge_type_hierarchy as hierarchy
+from tests.llm_runtime_helpers import make_llm_runtime
 
 
 def _edge_type(name: str, parent: str | None = None, description: str | None = None):
@@ -53,7 +54,7 @@ def _episode() -> EpisodicNode:
 
 def _clients() -> GraphitiClients:
     return GraphitiClients.model_construct(
-        llm_client=object(),
+        llm_runtime=make_llm_runtime(object()),
         max_coroutines=2,
     )
 
@@ -93,7 +94,7 @@ async def test_edge_classifier_selects_a_subtype_and_checks_endpoint_types(monke
     generate_prompt.assert_awaited_once()
     args, kwargs = generate_prompt.await_args
     assert args[1] == 'classify_edge_subtype.classify'
-    assert args[3]['source_entity_name'] == 'Mira'
+    assert args[2]['source_entity_name'] == 'Mira'
     assert kwargs['group_id'] == edge.group_id
 
 

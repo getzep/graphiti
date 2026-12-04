@@ -26,6 +26,7 @@ from graphiti_core.nodes import (
 )
 from graphiti_core.utils.bulk_utils import add_nodes_and_edges_bulk
 from tests.helpers_test import group_id, group_id_2
+from tests.llm_runtime_helpers import make_llm_runtime
 
 NOW = datetime(2026, 1, 1, tzinfo=UTC)
 SUPPORTED_PROVIDERS = {GraphProvider.NEO4J, GraphProvider.FALKORDB}
@@ -36,7 +37,7 @@ def make_graphiti(graph_driver):
     embedder.create = AsyncMock(return_value=[0.1] * 384)
     return Graphiti(
         graph_driver=graph_driver,
-        llm_client=Mock(spec=LLMClient),
+        llm_runtime=make_llm_runtime(Mock(spec=LLMClient)),
         embedder=embedder,
         cross_encoder=Mock(spec=CrossEncoderClient),
     )

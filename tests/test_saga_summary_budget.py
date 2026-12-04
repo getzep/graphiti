@@ -15,6 +15,7 @@ from graphiti_core.nodes import SagaNode
 from graphiti_core.prompts import create_prompt_library
 from graphiti_core.prompts.models import ChatPrompt, SystemMessage, UserMessage
 from graphiti_core.utils.text_utils import SAGA_SUMMARY_MAX_CHARS
+from tests.llm_runtime_helpers import make_llm_runtime
 
 
 def _dt(minute: int) -> datetime:
@@ -122,10 +123,10 @@ def _make_graphiti(operations, llm):
         save=AsyncMock(side_effect=save_saga),
     )
     graphiti.driver = driver
-    graphiti.llm_client = llm
+    graphiti.llm_runtime = make_llm_runtime(llm)
     graphiti.clients = GraphitiClients.model_construct(
         driver=graphiti.driver,
-        llm_client=llm,
+        llm_runtime=graphiti.llm_runtime,
         embedder=SimpleNamespace(),
         cross_encoder=SimpleNamespace(),
         tracer=SimpleNamespace(),
@@ -288,8 +289,7 @@ async def test_saga_summary_budget_uses_routed_prompt(monkeypatch):
     routed_graphiti = _make_graphiti(_FakeGraphOperations(episodes=episodes), routed_llm)
     routed_graphiti.clients = GraphitiClients.model_construct(
         driver=routed_graphiti.driver,
-        llm_client=routed_llm,
-        prompt_library=library,
+        llm_runtime=make_llm_runtime(routed_llm, library=library),
     )
     routed_saga = await routed_graphiti.summarize_saga('saga-1', group_id='graph-1')
 

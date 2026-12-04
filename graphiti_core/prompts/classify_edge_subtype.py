@@ -15,11 +15,11 @@ limitations under the License.
 """
 
 from abc import ABC, abstractmethod
-from typing import Any, Protocol, TypedDict
+from typing import Any
 
 from pydantic import BaseModel, Field
 
-from .models import ChatPrompt, Message, PromptFunction, PromptVersion
+from .models import ChatPrompt, Message
 
 
 class EdgeSubtypeClassification(BaseModel):
@@ -27,14 +27,6 @@ class EdgeSubtypeClassification(BaseModel):
         ...,
         description='1-based index of the best subtype, or 0 when no subtype fits',
     )
-
-
-class Prompt(Protocol):
-    classify: PromptVersion
-
-
-class Versions(TypedDict):
-    classify: PromptFunction
 
 
 def classify(context: dict[str, Any]) -> list[Message]:
@@ -81,9 +73,6 @@ def classify(context: dict[str, Any]) -> list[Message]:
 """,
         ),
     ]
-
-
-versions: Versions = {'classify': classify}
 
 
 class EdgeSubtypePrompts(ABC):

@@ -251,9 +251,7 @@ class TestGeminiEmbedderCreateBatch:
     ) -> None:
         """Test that create_batch method correctly processes multiple inputs."""
         # Setup
-        config = GeminiEmbedderConfig(
-            api_key='test_api_key', embedding_model='custom-batch-model'
-        )
+        config = GeminiEmbedderConfig(api_key='test_api_key', embedding_model='custom-batch-model')
         gemini_embedder = GeminiEmbedder(config=config)
         gemini_embedder.client = mock_gemini_client
         mock_gemini_client.aio.models.embed_content.return_value = mock_gemini_batch_response
@@ -326,13 +324,9 @@ class TestGeminiEmbedderCreateBatch:
         assert 'No embeddings returned from Gemini API' in str(exc_info.value)
 
     @pytest.mark.asyncio
-    async def test_create_batch_empty_values_error(
-        self, mock_gemini_client: Any
-    ) -> None:
+    async def test_create_batch_empty_values_error(self, mock_gemini_client: Any) -> None:
         """Test create_batch method handling of embeddings with empty values."""
-        config = GeminiEmbedderConfig(
-            api_key='test_api_key', embedding_model='custom-batch-model'
-        )
+        config = GeminiEmbedderConfig(api_key='test_api_key', embedding_model='custom-batch-model')
         gemini_embedder = GeminiEmbedder(config=config)
         gemini_embedder.client = mock_gemini_client
 

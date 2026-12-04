@@ -27,6 +27,7 @@ from pydantic import BaseModel, Field
 from graphiti_core import Graphiti
 from graphiti_core.driver.neo4j_driver import Neo4jDriver
 from graphiti_core.embedder.gemini import GeminiEmbedder, GeminiEmbedderConfig
+from graphiti_core.llm_client import LLMRuntime, LLMTransport
 from graphiti_core.llm_client.config import LLMConfig
 from graphiti_core.llm_client.gemini_client import GeminiClient
 from graphiti_core.llm_client.gliner2_client import GLiNER2Client
@@ -126,7 +127,6 @@ async def main():
         config=LLMConfig(
             api_key=os.environ.get('GOOGLE_API_KEY'),
             model='gemini-2.5-flash-lite',
-            small_model='gemini-2.5-flash-lite',
         ),
     )
 
@@ -136,6 +136,11 @@ async def main():
         llm_client=gemini_client,
         threshold=0.7,
     )
+
+    # GLiNER2 runs entity extraction locally and delegates the other prompts to
+    # Gemini. The model ID is the Gemini model ID, because the runtime sends it
+    # with each delegated call.
+    llm_runtime = LLMRuntime(model=LLMTransport(gliner2_client).model('gemini-2.5-flash-lite'))
 
     # Create the Gemini embedder
     gemini_embedder = GeminiEmbedder(
@@ -148,7 +153,7 @@ async def main():
     # Initialize Graphiti with the GLiNER2 hybrid client and Gemini embedder
     graphiti = Graphiti(
         graph_driver=Neo4jDriver(neo4j_uri, neo4j_user, neo4j_password),
-        llm_client=gliner2_client,
+        llm_runtime=llm_runtime,
         embedder=gemini_embedder,
     )
     group_id = 'gliner2-example'

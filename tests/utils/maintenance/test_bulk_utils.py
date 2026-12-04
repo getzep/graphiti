@@ -10,6 +10,7 @@ from graphiti_core.utils import bulk_utils
 from graphiti_core.utils.bulk_utils import extract_nodes_and_edges_bulk
 from graphiti_core.utils.datetime_utils import utc_now
 from graphiti_core.utils.maintenance import combined_extraction, entity_type_hierarchy
+from tests.llm_runtime_helpers import make_llm_runtime
 
 
 def _make_episode(uuid_suffix: str, group_id: str = 'group') -> EpisodicNode:
@@ -35,7 +36,7 @@ def _make_clients() -> GraphitiClients:
         driver=driver,
         embedder=embedder,
         cross_encoder=cross_encoder,
-        llm_client=llm_client,
+        llm_runtime=make_llm_runtime(llm_client),
     )
 
 
@@ -519,6 +520,7 @@ async def test_dedupe_edges_bulk_deduplicates_within_episode(monkeypatch):
         episode,
         edge_type_candidates=None,
         custom_edge_type_names=None,
+        clients=None,
     ):
         # Track that this edge was compared against the related_edges
         comparisons_made.append((extracted_edge.uuid, [r.uuid for r in related_edges]))
@@ -604,6 +606,7 @@ async def test_dedupe_edges_bulk_merges_episode_provenance_for_duplicates(monkey
         episode,
         edge_type_candidates=None,
         custom_edge_type_names=None,
+        clients=None,
     ):
         duplicates = [
             related

@@ -48,6 +48,7 @@ logger = logging.getLogger(__name__)
 
 DEFAULT_MODEL: str = 'claude-haiku-5-5'
 
+
 class AnthropicClient(LLMClient):
     """
     A client for the Anthropic LLM.

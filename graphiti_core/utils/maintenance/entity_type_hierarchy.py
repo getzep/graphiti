@@ -26,9 +26,6 @@ from graphiti_core.nodes import EntityNode, EpisodicNode
 from graphiti_core.prompts.classify_entity_subtype import (
     EntitySubtypeClassification,
 )
-from graphiti_core.prompts.classify_entity_subtype import (
-    classify as classify_entity_subtype_prompt,
-)
 
 logger = logging.getLogger(__name__)
 
@@ -164,8 +161,8 @@ async def classify_entity_subtypes(
                 result = await generate_prompt_response(
                     clients.llm_client,
                     'classify_entity_subtype.classify',
-                    classify_entity_subtype_prompt,
                     context,
+                    clients=clients,
                     response_model=EntitySubtypeClassification,
                     model_size=ModelSize.small,
                     group_id=node.group_id,

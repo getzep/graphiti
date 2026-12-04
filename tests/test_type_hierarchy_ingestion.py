@@ -15,6 +15,7 @@ from graphiti_core.utils.maintenance import (
     edge_type_hierarchy,
     entity_type_hierarchy,
 )
+from tests.llm_runtime_helpers import make_llm_runtime
 
 
 def _type(name: str, parent_attr: str, parent: str | None = None):
@@ -64,7 +65,7 @@ async def test_mocked_ingestion_classifies_entity_and_edge_subtypes(monkeypatch)
     )
     clients = GraphitiClients.model_construct(
         driver=object(),
-        llm_client=object(),
+        llm_runtime=make_llm_runtime(object()),
         embedder=object(),
         cross_encoder=object(),
         tracer=object(),

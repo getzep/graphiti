@@ -11,6 +11,7 @@ from graphiti_core.search.search_filters import SearchFilters
 from graphiti_core.search.search_utils import node_fulltext_search
 from graphiti_core.utils.maintenance import entity_type_hierarchy as hierarchy
 from tests.helpers_test import GraphProvider, group_id
+from tests.llm_runtime_helpers import make_llm_runtime
 
 pytestmark = pytest.mark.integration
 
@@ -46,7 +47,7 @@ async def test_person_filter_returns_employee_node(graph_driver, monkeypatch):
         valid_at=datetime.now(UTC),
     )
     clients = GraphitiClients.model_construct(
-        llm_client=object(),
+        llm_runtime=make_llm_runtime(object()),
         max_coroutines=1,
     )
     monkeypatch.setattr(

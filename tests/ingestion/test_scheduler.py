@@ -34,6 +34,7 @@ from graphiti_core.llm_client import LLMClient
 from graphiti_core.nodes import EpisodeType
 from graphiti_core.tracer import NoOpTracer
 from tests.ingestion.ingestion_fixtures import GROUP, T0, Harness, make_node
+from tests.llm_runtime_helpers import make_llm_runtime
 
 
 def one_hot(index: int) -> list[float]:
@@ -188,7 +189,7 @@ def make_graphiti(config: ConcurrentIngestionConfig | None) -> Graphiti:
     graphiti.tracer = NoOpTracer()
     graphiti.clients = GraphitiClients.model_construct(  # no validation, for test doubles
         driver=driver,
-        llm_client=Mock(spec=LLMClient),
+        llm_runtime=make_llm_runtime(Mock(spec=LLMClient)),
         embedder=Mock(spec=EmbedderClient),
         cross_encoder=Mock(spec=CrossEncoderClient),
         tracer=graphiti.tracer,

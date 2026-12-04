@@ -44,9 +44,7 @@ class DecisionsClientBase(LLMClient):
     contradiction_threshold: float
 
     @abstractmethod
-    def _parse_payload(
-        self, payload: Any
-    ) -> tuple[str, str, dict[str, dict[str, Any]]]: ...
+    def _parse_payload(self, payload: Any) -> tuple[str, str, dict[str, dict[str, Any]]]: ...
 
     @abstractmethod
     def _unsupported_prompt_error(self, prompt_name: str | None) -> ValueError: ...

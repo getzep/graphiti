@@ -142,10 +142,13 @@ class SimpleEdgeOperations(Generic[EdgeT]):
         await self._run(executor, tx, query, group_id=group_id)
 
     async def get_by_uuid(self, executor: QueryExecutor, uuid: str, group_id: str) -> EdgeT:
-        query = f"""
+        query = (
+            f"""
             MATCH (n:{self.source_label})-[e:{self.relationship_type} {{uuid: $uuid, group_id: $group_id}}]->(m:{self.target_label})
             RETURN
-            """ + self.return_query
+            """
+            + self.return_query
+        )
         records, _, _ = await executor.execute_query(
             query,
             uuid=uuid,
@@ -165,11 +168,14 @@ class SimpleEdgeOperations(Generic[EdgeT]):
     ) -> list[EdgeT]:
         if not uuids and self.skip_empty_uuids:
             return []
-        query = f"""
+        query = (
+            f"""
             MATCH (n:{self.source_label})-[e:{self.relationship_type}]->(m:{self.target_label})
             WHERE e.uuid IN $uuids AND e.group_id = $group_id
             RETURN
-            """ + self.return_query
+            """
+            + self.return_query
+        )
         records, _, _ = await executor.execute_query(
             query,
             uuids=uuids,

@@ -24,6 +24,7 @@ from graphiti_core.graphiti_types import GraphitiClients
 from graphiti_core.nodes import EntityNode, EpisodeType, EpisodicNode
 from graphiti_core.utils.datetime_utils import utc_now
 from graphiti_core.utils.maintenance.node_operations import resolve_extracted_nodes
+from tests.llm_runtime_helpers import make_llm_runtime
 
 
 async def _driver_for_group(graph_driver, group_id: str):
@@ -107,7 +108,7 @@ async def test_resolve_nodes_matches_identity_property_without_llm(
         driver=driver,
         embedder=mock_embedder,
         cross_encoder=MagicMock(),
-        llm_client=llm_client,
+        llm_runtime=make_llm_runtime(llm_client),
         max_coroutines=1,
     )
     episode = EpisodicNode(

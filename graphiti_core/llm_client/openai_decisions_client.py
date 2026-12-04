@@ -325,6 +325,7 @@ class OpenAIDecisionsClient(DecisionsClientBase):
             and 0.0 <= float(value) <= 1.0
         )
 
+
 def openai_decisions_prompt_overrides(
     library: ChatPromptLibrary | None = None,
 ) -> LLMPromptOverrides:

@@ -266,9 +266,7 @@ def identity_key_for_node(
     entity_types: dict[str, type[BaseModel]] | None = None,
     identity_type: str | None = None,
 ) -> tuple[str, tuple[tuple[str, object], ...]] | None:
-    identity_type = identity_type or identity_type_for_node(
-        node, identity_properties, entity_types
-    )
+    identity_type = identity_type or identity_type_for_node(node, identity_properties, entity_types)
     if identity_type is None or identity_properties is None:
         return None
     if identity_type not in node.labels:

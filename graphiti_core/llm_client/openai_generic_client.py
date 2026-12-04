@@ -79,9 +79,7 @@ class OpenAIGenericClient(LLMClient):
         self.structured_output_mode: StructuredOutputMode = structured_output_mode
 
         if client is None:
-            self.client = AsyncOpenAI(
-                api_key=self.config.api_key, base_url=self.config.base_url
-            )
+            self.client = AsyncOpenAI(api_key=self.config.api_key, base_url=self.config.base_url)
         else:
             self.client = client
 

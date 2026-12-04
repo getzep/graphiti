@@ -29,9 +29,7 @@ def build_edge_types_context(
         return []
 
     edge_type_signatures_map: dict[str, list[tuple[str, str]]] = {}
-    for signature, edge_type_names in cast(
-        dict[tuple[str, str], list[str]], edge_type_map
-    ).items():
+    for signature, edge_type_names in cast(dict[tuple[str, str], list[str]], edge_type_map).items():
         for edge_type in edge_type_names:
             if edge_type not in edge_type_signatures_map:
                 edge_type_signatures_map[edge_type] = []
@@ -43,9 +41,7 @@ def build_edge_types_context(
     return [
         {
             'fact_type_name': type_name,
-            'fact_type_signatures': edge_type_signatures_map.get(
-                type_name, [('Entity', 'Entity')]
-            ),
+            'fact_type_signatures': edge_type_signatures_map.get(type_name, [('Entity', 'Entity')]),
             'fact_type_description': type_model.__doc__,
         }
         for type_name, type_model in edge_types.items()
