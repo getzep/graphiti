@@ -29,8 +29,6 @@ from transcript_parser import parse_podcast_messages
 from graphiti_core import Graphiti
 from graphiti_core.driver.falkordb_driver import FalkorDriver
 from graphiti_core.llm_client import LLMConfig, LLMRuntime, LLMTransport, OpenAIClient
-from graphiti_core.nodes import EpisodeType
-from graphiti_core.utils.bulk_utils import RawEpisode
 from graphiti_core.utils.maintenance.graph_data_operations import clear_data
 
 load_dotenv()
@@ -83,7 +81,7 @@ class LocatedIn(BaseModel):
     """A relationship indicating something is located in or associated with a place"""
 
 
-async def main(use_bulk: bool = False):
+async def main():
     setup_logging()
 
     # Configure LLM client
@@ -102,17 +100,6 @@ async def main(use_bulk: bool = False):
     messages = parse_podcast_messages()
     group_id = uuid4().hex
 
-    raw_episodes: list[RawEpisode] = []
-    for i, message in enumerate(messages[3:14]):
-        raw_episodes.append(
-            RawEpisode(
-                name=f'Message {i}',
-                content=f'{message.speaker_name} ({message.role}): {message.content}',
-                reference_time=message.actual_timestamp,
-                source=EpisodeType.message,
-                source_description='Podcast Transcript',
-            )
-        )
     # Define edge types - note that some edge types are reused across multiple node type pairs
     # This tests the fix for preserving all signatures when edge types are shared
     edge_types = {
@@ -131,34 +118,22 @@ async def main(use_bulk: bool = False):
         ('Entity', 'City'): ['LOCATED_IN'],  # Same type, different signature
     }
 
-    if use_bulk:
-        await client.add_episode_bulk(
-            raw_episodes,
+    for i, message in enumerate(messages[3:14]):
+        episodes = await client.retrieve_episodes(message.actual_timestamp, 3, group_ids=[group_id])
+        episode_uuids = [episode.uuid for episode in episodes]
+
+        await client.add_episode(
+            name=f'Message {i}',
+            episode_body=f'{message.speaker_name} ({message.role}): {message.content}',
+            reference_time=message.actual_timestamp,
+            source_description='Podcast Transcript',
             group_id=group_id,
             entity_types={'Person': Person, 'City': City},
             edge_types=edge_types,
             edge_type_map=edge_type_map,
+            previous_episode_uuids=episode_uuids,
             saga='Freakonomics Podcast',
         )
-    else:
-        for i, message in enumerate(messages[3:14]):
-            episodes = await client.retrieve_episodes(
-                message.actual_timestamp, 3, group_ids=[group_id]
-            )
-            episode_uuids = [episode.uuid for episode in episodes]
-
-            await client.add_episode(
-                name=f'Message {i}',
-                episode_body=f'{message.speaker_name} ({message.role}): {message.content}',
-                reference_time=message.actual_timestamp,
-                source_description='Podcast Transcript',
-                group_id=group_id,
-                entity_types={'Person': Person, 'City': City},
-                edge_types=edge_types,
-                edge_type_map=edge_type_map,
-                previous_episode_uuids=episode_uuids,
-                saga='Freakonomics Podcast',
-            )
 
     # Print token usage summary sorted by prompt type
     print('\n\nIngestion complete. Token usage by prompt type:')
@@ -191,4 +166,4 @@ async def main(use_bulk: bool = False):
             print(f'  * {node.name} ({", ".join(node.labels)})')
 
 
-asyncio.run(main(False))
+asyncio.run(main())

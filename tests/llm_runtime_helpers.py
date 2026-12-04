@@ -16,6 +16,7 @@ limitations under the License.
 
 from typing import Any
 
+from graphiti_core.graphiti_types import GraphitiClients
 from graphiti_core.llm_client import LLMModel, LLMRuntime, LLMTransport
 from graphiti_core.prompts.lib import ChatPromptLibrary
 
@@ -33,3 +34,15 @@ def make_llm_runtime(
     transport.client = llm_client
     transport.models = None
     return LLMRuntime(model=LLMModel(id=model_id, transport=transport), library=library)
+
+
+def make_clients_for(
+    llm_client: Any,
+    *,
+    library: ChatPromptLibrary | None = None,
+    **client_values: Any,
+) -> GraphitiClients:
+    return GraphitiClients.model_construct(
+        llm_runtime=make_llm_runtime(llm_client, library=library),
+        **client_values,
+    )

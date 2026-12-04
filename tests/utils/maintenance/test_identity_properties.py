@@ -26,7 +26,6 @@ from graphiti_core.driver.falkordb.operations.entity_node_ops import FalkorEntit
 from graphiti_core.driver.neo4j.operations.entity_node_ops import Neo4jEntityNodeOperations
 from graphiti_core.edges import EntityEdge
 from graphiti_core.errors import IdentityPropertyValidationError
-from graphiti_core.graphiti import Graphiti
 from graphiti_core.graphiti_types import GraphitiClients
 from graphiti_core.nodes import EntityNode, EpisodeType, EpisodicNode
 from graphiti_core.utils.datetime_utils import utc_now
@@ -35,6 +34,7 @@ from graphiti_core.utils.maintenance.node_operations import (
     extract_attributes_only_from_nodes,
 )
 from graphiti_core.utils.ontology_utils.entity_types_utils import validate_identity_properties
+from tests.graphiti_test_helpers import make_bare_graphiti
 from tests.llm_runtime_helpers import make_llm_runtime
 
 
@@ -238,9 +238,7 @@ def _make_graphiti_for_episode_test():
         llm_runtime=make_llm_runtime(MagicMock()),
         max_coroutines=1,
     )
-    graphiti = Graphiti.__new__(Graphiti)
-    graphiti.concurrent_ingestion = None
-    graphiti._concurrent_ingestor = None
+    graphiti = make_bare_graphiti()
     graphiti.driver = driver
     graphiti.clients = clients
     graphiti.tracer = MagicMock()

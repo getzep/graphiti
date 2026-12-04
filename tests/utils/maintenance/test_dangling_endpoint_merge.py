@@ -7,12 +7,11 @@ from graphiti_core.edges import EntityEdge
 from graphiti_core.graphiti import Graphiti
 from graphiti_core.nodes import EntityNode, EpisodicNode
 from graphiti_core.utils.datetime_utils import utc_now
+from tests.graphiti_test_helpers import make_bare_graphiti
 
 
 def _make_graphiti() -> Graphiti:
-    graphiti = Graphiti.__new__(Graphiti)
-    graphiti.concurrent_ingestion = None
-    graphiti._concurrent_ingestor = None
+    graphiti = make_bare_graphiti()
     graphiti.clients = SimpleNamespace(
         driver=MagicMock(),
         llm_client=MagicMock(),

@@ -47,6 +47,7 @@ from tests.ingestion.ingestion_fixtures import (
     Z,
     make_edge,
     make_node,
+    slow_reader,
 )
 
 
@@ -984,16 +985,8 @@ async def test_c9_check_of_the_turn_renews_the_deadline_before_a_write(monkeypat
     change_set = await h.analyze(unit, create_nodes=[make_node('a1', 'Acme')])
     lease = UnitLease(h.store, h.config, GROUP, unit.seq, clock=clock)
 
-    class SlowReader:
-        def __getattr__(self, name):
-            return getattr(h.graph, name)
-
-        async def node_candidates(self, nodes, identity_properties=None):
-            clock.advance(27.0)
-            return await h.graph.node_candidates(nodes, identity_properties)
-
     # The unit has the turn. The heartbeat with its fence gives the write a new deadline.
-    await h.commit(unit, change_set, lease=lease, reader=SlowReader())
+    await h.commit(unit, change_set, lease=lease, reader=slow_reader(h, clock, 27.0))
 
     assert set(h.graph.nodes) == {'a1'}
     assert lease.fence == 1
@@ -1006,21 +999,11 @@ async def test_c9_no_write_starts_after_the_local_deadline(monkeypatch):
     change_set = await h.analyze(unit, create_nodes=[make_node('a1', 'Acme')])
     lease = UnitLease(h.store, h.config, GROUP, unit.seq, clock=clock)
 
-    class SlowReader:
-        """The repair takes more time than the lease."""
-
-        def __getattr__(self, name):
-            return getattr(h.graph, name)
-
-        async def node_candidates(self, nodes, identity_properties=None):
-            clock.advance(27.0)
-            return await h.graph.node_candidates(nodes, identity_properties)
-
     # The store gives no answer to the check of the turn before the write. The local
     # deadline then stops the write.
     monkeypatch.setattr(h.store, 'heartbeat', AsyncMock(side_effect=RuntimeError('no answer')))
     with pytest.raises(UnitExpiredError):
-        await h.commit(unit, change_set, lease=lease, reader=SlowReader())
+        await h.commit(unit, change_set, lease=lease, reader=slow_reader(h, clock, 27.0))
 
     assert 'write:bulk' not in h.graph.log
     assert h.graph.nodes == {}

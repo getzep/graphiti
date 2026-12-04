@@ -1,6 +1,6 @@
 # Driver Operations Redesign Spec
 
-**Status:** Draft (in progress)
+**Status:** Implemented
 
 ## Goals
 
@@ -9,7 +9,6 @@
 3. DB-related functionality is closely linked to the Graphiti client via namespaces (`graphiti.nodes.entity.save(node)`), not scattered across data model classes.
 4. No awkward override threading — no passing interfaces through multiple levels.
 5. Data model classes (`EntityNode`, `EntityEdge`, etc.) become pure data (Pydantic models with no DB logic).
-6. Phase 1 is non-breaking: existing methods on `EntityNode`/`EntityEdge` continue to work.
 
 ## Architecture Overview
 
@@ -61,7 +60,6 @@ results = await graphiti.search(query, group_ids=[group_id])
 | `driver` param on ops methods | `QueryExecutor` passed explicitly each call | Ops depend on slim `QueryExecutor` ABC, not full `GraphDriver` — zero import cycles |
 | `build_fulltext_query` | Lives on `SearchOperations` | Only consumed by search code |
 | `load_embeddings` methods | Live on respective ops classes | They're per-object-type DB reads |
-| Backwards compatibility | Keep existing data model methods in Phase 1 | Non-breaking first, cleanup later |
 | Transaction API | Context manager (`async with driver.transaction() as tx`) | Pythonic, clean, uniform across drivers |
 | Transaction typing | Typed `Transaction` ABC | Type safety without coupling to specific drivers |
 
@@ -600,9 +598,8 @@ class NextEpisodeEdgeOperations(ABC):
 
 `SearchOperations` is concrete. Its nine search methods take a `GraphDriver` and contain the
 provider-specific query paths that were previously in the search utilities. The public search
-utilities delegate to `driver.search_ops`. The base driver returns a module-level default
-`SearchOperations` instance, and Relate overrides the nine methods. Rerankers and filter builders
-remain in the shared search utilities.
+utilities delegate to `driver.search_ops`. Each driver implements `search_ops`. Rerankers and
+filter builders remain in the shared search utilities.
 
 ### GraphMaintenanceOperations
 
@@ -854,35 +851,16 @@ graphiti_core/
     nodes.py                         # NodeNamespace + EntityNodeNamespace, etc.
     edges.py                         # EdgeNamespace + EntityEdgeNamespace, etc.
   graphiti.py                        # Graphiti client with .nodes, .edges properties
-  nodes.py                           # Data models (existing DB methods kept, deprecated)
-  edges.py                           # Data models (existing DB methods kept, deprecated)
+  nodes.py                           # Node data models
+  edges.py                           # Edge data models
   search/
     search.py                        # High-level search orchestration (unchanged)
-    search_utils.py                  # Will gradually migrate to use driver.search_ops
+    search_utils.py                  # Delegates to driver.search_ops
 ```
-
-## Migration Strategy
-
-### Phase 1: Non-Breaking (this round)
-
-1. Define all operations ABCs in `driver/operations/`
-2. Create Neo4j ops implementations (extract query logic from `nodes.py`, `edges.py`, `search_utils.py`)
-3. Create namespace wrappers in `namespaces/`
-4. Wire `Graphiti` with `self.nodes`, `self.edges`
-5. **Keep all existing methods on data model classes working as-is**
-6. Internal code can start using namespaces incrementally
-
-### Phase 2: Breaking Cleanup (later)
-
-1. Remove DB methods from `EntityNode`, `EntityEdge`, etc.
-2. Remove old `GraphOperationsInterface`
-3. Update all internal callers to use namespace API
-4. Remove provider-branching from utility files
-5. Remove `graph_operations_interface` from driver
 
 ## Resolved Questions
 
-- **Import cycles:** Search operations use a type-only `GraphDriver` import. The driver loads the module-level default operations instance when the property is first used.
+- **Import cycles:** Search operations use a type-only `GraphDriver` import. Each driver implements `search_ops`.
 - **Embedding loading methods:** Confirmed — live on the respective ops classes (per-object-type DB reads).
 - **`build_fulltext_query`:** The base method is on `GraphDriver`. `FalkorDriver` provides the RediSearch implementation.
 

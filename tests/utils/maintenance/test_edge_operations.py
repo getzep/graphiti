@@ -5,7 +5,6 @@ import pytest
 from pydantic import BaseModel, create_model
 
 from graphiti_core.edges import EntityEdge
-from graphiti_core.graphiti_types import GraphitiClients
 from graphiti_core.nodes import EntityNode, EpisodicNode
 from graphiti_core.prompts import (
     ChatPrompt,
@@ -27,15 +26,16 @@ from graphiti_core.utils.maintenance.edge_operations import (
     resolve_extracted_edges,
     same_pair_edges,
 )
-from tests.llm_runtime_helpers import make_llm_runtime
+from tests.llm_runtime_helpers import make_clients_for
 
 
 def _clients_for(llm_client=None, **kwargs):
     if llm_client is None:
         llm_client = kwargs.pop('llm_client', MagicMock())
-    return GraphitiClients.model_construct(
+    return make_clients_for(
+        llm_client,
+        library=default_chat_prompt_library,
         driver=kwargs.pop('driver', MagicMock()),
-        llm_runtime=make_llm_runtime(llm_client, library=default_chat_prompt_library),
         embedder=kwargs.pop('embedder', MagicMock()),
         cross_encoder=kwargs.pop('cross_encoder', MagicMock()),
         tracer=kwargs.pop('tracer', MagicMock()),

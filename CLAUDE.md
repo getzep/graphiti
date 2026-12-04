@@ -59,7 +59,7 @@ cd mcp_server/
 uv sync
 
 # Run with Docker Compose
-docker-compose up
+cd mcp_server/docker && docker compose up
 ```
 
 ## Code Architecture
@@ -84,7 +84,7 @@ docker-compose up
 ### MCP Server (`mcp_server/`)
 
 - **MCP Implementation**: `graphiti_mcp_server.py` - Model Context Protocol server for AI assistants
-- **Docker Support**: Containerized deployment with Neo4j
+- **Docker Support**: Docker deployment with FalkorDB (default) or Neo4j
 
 ## Testing
 
