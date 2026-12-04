@@ -75,7 +75,7 @@ Graphiti continues to read its environment variables, for example `OPENAI_API_KE
 
 ## Prompt libraries and maintenance clients
 
-`ensure_prompt_library_wrapped` and `CHAT_PROMPT_MIGRATION_NOTE` have been removed. Pass a complete prompt library to `LLMRuntime`. Include every required group. The `specs` property is no longer part of a prompt library. The required groups include `classify_entity_subtype` and `classify_edge_subtype`. Prompt functions must return `ChatPrompt(system=..., user=...)`. Do not return `list[Message]`.
+`ensure_prompt_library_wrapped` and `CHAT_PROMPT_MIGRATION_NOTE` have been removed. Pass a complete prompt library to `LLMRuntime`. Include `specs` and every required group. The required groups include `classify_entity_subtype` and `classify_edge_subtype`. Prompt functions must return `ChatPrompt(system=..., user=...)`. Do not return `list[Message]`.
 
 These maintenance functions require `GraphitiClients` as the first argument:
 

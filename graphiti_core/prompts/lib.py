@@ -245,6 +245,10 @@ class ChatPromptLibrary(ABC):
     @abstractmethod
     def summarize_sagas(self) -> SummarizeSagasPrompts: ...
 
+    @property
+    @abstractmethod
+    def specs(self) -> Mapping[str, PromptSpec]: ...
+
 
 class DefaultChatPromptLibrary(ChatPromptLibrary):
     """Built-in Graphiti prompt library."""
@@ -259,6 +263,7 @@ class DefaultChatPromptLibrary(ChatPromptLibrary):
         self._dedupe_edges = DefaultDedupeEdgesPrompts()
         self._summarize_nodes = DefaultSummarizeNodesPrompts()
         self._summarize_sagas = DefaultSummarizeSagasPrompts()
+        self._specs = BUILTIN_PROMPT_SPECS
 
     @property
     def classify_entity_subtype(self) -> EntitySubtypePrompts:
@@ -295,6 +300,10 @@ class DefaultChatPromptLibrary(ChatPromptLibrary):
     @property
     def summarize_sagas(self) -> SummarizeSagasPrompts:
         return self._summarize_sagas
+
+    @property
+    def specs(self) -> Mapping[str, PromptSpec]:
+        return self._specs
 
 
 default_chat_prompt_library = DefaultChatPromptLibrary()
@@ -337,6 +346,8 @@ class _ComposedPromptLibrary:
                 self._groups[group_name] = base_group
 
     def __getattr__(self, name: str) -> Any:
+        if name == 'specs':
+            return self._base.specs
         if name in self._groups:
             return self._groups[name]
         raise AttributeError(name)
@@ -406,3 +417,24 @@ def validate_prompt_library(library: Any) -> None:
                 raise ValueError(
                     f'Prompt library function must be callable: {group_name}.{function_name}'
                 )
+
+    if not hasattr(library, 'specs'):
+        raise ValueError('Prompt library missing specs')
+
+    specs = library.specs
+    if not isinstance(specs, Mapping):
+        raise ValueError('Prompt library specs must be a mapping')
+    for name, spec in BUILTIN_PROMPT_SPECS.items():
+        if name not in specs:
+            raise ValueError(f'Prompt library specs missing entry: {name}')
+        lib_spec = specs[name]
+        if not isinstance(lib_spec, PromptSpec):
+            raise ValueError(f'Prompt library specs[{name!r}] must be PromptSpec')
+        if lib_spec.dynamic_schema != spec.dynamic_schema:
+            raise ValueError(
+                f'Prompt schema overrides are not allowed: {name} dynamic_schema mismatch'
+            )
+        if lib_spec.response_model is not spec.response_model:
+            raise ValueError(
+                f'Prompt schema overrides are not allowed: {name} response_model mismatch'
+            )

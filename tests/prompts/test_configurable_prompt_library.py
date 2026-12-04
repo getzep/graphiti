@@ -31,6 +31,7 @@ def _custom_extract_message(context: dict) -> ChatPrompt:
 def test_default_prompt_library_remains_importable():
     assert default_chat_prompt_library is not None
     assert hasattr(default_chat_prompt_library, 'extract_nodes')
+    assert hasattr(default_chat_prompt_library, 'specs')
 
 
 def test_create_prompt_library_returns_default_equivalent_when_no_overrides():
@@ -91,3 +92,14 @@ def test_default_library_exposes_required_groups_and_functions():
         for function_name in functions:
             assert hasattr(group, function_name)
             assert callable(getattr(group, function_name))
+
+
+def test_prompt_specs_are_fixed():
+    from graphiti_core.prompts.extract_nodes import ExtractedEntities
+
+    spec = default_chat_prompt_library.specs['extract_nodes.extract_message']
+    assert spec.response_model is ExtractedEntities
+    assert spec.dynamic_schema is False
+    assert (
+        default_chat_prompt_library.specs['extract_nodes.extract_attributes'].dynamic_schema is True
+    )
