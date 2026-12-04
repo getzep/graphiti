@@ -191,7 +191,7 @@ class ConcurrentIngestor:
         custom_extraction_instructions: str | None,
         saga: str | SagaNode | None,
         saga_previous_episode_uuid: str | None,
-        identity_properties: dict[str, list[str]] | None = None,
+        identity_properties: dict[str, list[str]] | None,
     ) -> 'AddEpisodeResults':
         from graphiti_core.graphiti import AddEpisodeResults
 
@@ -221,7 +221,6 @@ class ConcurrentIngestor:
                         return await analyze_episode(
                             graphiti,
                             store,
-                            config,
                             unit,
                             entity_types=entity_types,
                             excluded_entity_types=excluded_entity_types,
@@ -278,7 +277,7 @@ class ConcurrentIngestor:
         custom_extraction_instructions: str | None,
         saga: str | SagaNode | None,
         use_combined_extraction: bool,
-        identity_properties: dict[str, list[str]] | None = None,
+        identity_properties: dict[str, list[str]] | None,
     ) -> 'AddBulkEpisodeResults':
         from graphiti_core.graphiti import AddBulkEpisodeResults
 
@@ -303,7 +302,6 @@ class ConcurrentIngestor:
                         return await analyze_bulk(
                             graphiti,
                             store,
-                            config,
                             unit,
                             entity_types=entity_types,
                             excluded_entity_types=excluded_entity_types,

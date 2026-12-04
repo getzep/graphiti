@@ -26,9 +26,9 @@ from graphiti_core.driver.query_executor import QueryExecutor
 from graphiti_core.edges import EpisodicEdge
 from graphiti_core.helpers import semaphore_gather
 from graphiti_core.models.edges.edge_db_queries import (
+    EPISODIC_EDGE_SAVE_BULK,
     get_entity_edge_save_bulk_query,
     get_entity_edge_update_bulk_query,
-    get_episodic_edge_save_bulk_query,
 )
 from graphiti_core.models.nodes.node_db_queries import (
     COMMUNITY_NODE_RETURN,
@@ -59,28 +59,26 @@ class GraphMaintenanceOperations:
         driver: GraphDriver,
         group_ids: list[str] | None = None,
     ) -> None:
-        async with driver.session() as session:
+        async def delete_all(tx):
+            await tx.run('MATCH (n) DETACH DELETE n')
 
-            async def delete_all(tx):
-                await tx.run('MATCH (n) DETACH DELETE n')
+        async def delete_group_ids(tx):
+            labels = ['Entity', 'Episodic', 'Community', 'Saga']
 
-            async def delete_group_ids(tx):
-                labels = ['Entity', 'Episodic', 'Community', 'Saga']
+            for label in labels:
+                await tx.run(
+                    f"""
+                    MATCH (n:{label})
+                    WHERE n.group_id IN $group_ids
+                    DETACH DELETE n
+                    """,
+                    group_ids=group_ids,
+                )
 
-                for label in labels:
-                    await tx.run(
-                        f"""
-                        MATCH (n:{label})
-                        WHERE n.group_id IN $group_ids
-                        DETACH DELETE n
-                        """,
-                        group_ids=group_ids,
-                    )
-
-            if group_ids is None:
-                await session.execute_write(delete_all)
-            else:
-                await session.execute_write(delete_group_ids)
+        if group_ids is None:
+            await driver.execute_write(delete_all)
+        else:
+            await driver.execute_write(delete_group_ids)
 
     async def build_indices_and_constraints(
         self,
@@ -333,7 +331,7 @@ class GraphMaintenanceOperations:
             nodes=nodes,
         )
         await tx.run(
-            get_episodic_edge_save_bulk_query(driver.provider),
+            EPISODIC_EDGE_SAVE_BULK,
             episodic_edges=[edge.model_dump() for edge in episodic_edges],
         )
         await tx.run(

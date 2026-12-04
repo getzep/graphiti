@@ -152,17 +152,6 @@ def test_runtime_rejects_library_missing_classify_entity_subtype():
         _runtime(incomplete)  # type: ignore[arg-type]
 
 
-def test_runtime_rejects_library_missing_specs():
-    incomplete = SimpleNamespace(
-        **{
-            group_name: getattr(default_chat_prompt_library, group_name)
-            for group_name in PROMPT_GROUPS
-        }
-    )
-    with pytest.raises(ValueError, match='Prompt library missing specs'):
-        _runtime(incomplete)  # type: ignore[arg-type]
-
-
 def test_runtime_rejects_complete_library_missing_group():
     incomplete = SimpleNamespace(
         **{
@@ -183,6 +172,17 @@ def test_runtime_rejects_complete_library_missing_function():
         ValueError,
         match='Prompt library missing function: classify_entity_subtype.classify',
     ):
+        _runtime(incomplete)  # type: ignore[arg-type]
+
+
+def test_runtime_rejects_library_missing_specs():
+    incomplete = SimpleNamespace(
+        **{
+            group_name: getattr(default_chat_prompt_library, group_name)
+            for group_name in PROMPT_GROUPS
+        }
+    )
+    with pytest.raises(ValueError, match='Prompt library missing specs'):
         _runtime(incomplete)  # type: ignore[arg-type]
 
 

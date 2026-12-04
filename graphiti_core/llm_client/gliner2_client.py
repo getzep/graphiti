@@ -68,15 +68,9 @@ class GLiNER2Client(LLMClient):
         config: LLMConfig | None = None,
         threshold: float = DEFAULT_THRESHOLD,
         include_confidence: bool = False,
-        llm_client: LLMClient | None = None,
+        *,
+        llm_client: LLMClient,
     ) -> None:
-        if llm_client is None:
-            raise ValueError(
-                'llm_client is required. GLiNER2 cannot handle all operations '
-                '(deduplication, summarization, etc.) and must delegate to a '
-                'general-purpose LLM client.'
-            )
-
         super().__init__(config)
 
         self.threshold = threshold

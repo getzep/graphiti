@@ -22,7 +22,7 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 
 from graphiti_core.driver.driver import GraphDriver, GraphProvider
-from graphiti_core.driver.falkordb_driver import FalkorDriverSession
+from graphiti_core.driver.falkordb_driver import FalkorDriver, FalkorDriverSession
 from graphiti_core.driver.neo4j_driver import Neo4jDriver
 from graphiti_core.edges import EntityEdge
 from graphiti_core.models.edges.edge_db_queries import (
@@ -123,7 +123,7 @@ async def test_falkordb_write_gets_the_limit_as_query_timeout():
     async def work(tx):
         await tx.run('RETURN 1', value=1)
 
-    await GraphDriver.execute_write(driver, work, timeout=2.5)
+    await FalkorDriver.execute_write(driver, work, timeout=2.5)
     assert graph.query.await_args.kwargs == {'timeout': 2500}
 
     # A session with no limit sends no timeout argument.

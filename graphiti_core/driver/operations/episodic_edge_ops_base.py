@@ -19,14 +19,15 @@ from typing import Any
 
 from graphiti_core.driver.driver import GraphDriver, GraphProvider
 from graphiti_core.driver.operations.episodic_edge_ops import EpisodicEdgeOperations
+from graphiti_core.driver.operations.query_runner import _run
 from graphiti_core.driver.query_executor import QueryExecutor, Transaction
 from graphiti_core.edges import EpisodicEdge
 from graphiti_core.errors import EdgeNotFoundError
 from graphiti_core.helpers import parse_db_date
 from graphiti_core.models.edges.edge_db_queries import (
-    EPISODIC_EDGE_RETURN,
     EPISODIC_EDGE_SAVE,
-    get_episodic_edge_save_bulk_query,
+    EPISODIC_EDGE_SAVE_BULK,
+    SIMPLE_EDGE_RETURN,
 )
 
 logger = logging.getLogger(__name__)
@@ -36,7 +37,7 @@ class EpisodicEdgeOperationsBase(EpisodicEdgeOperations):
     def __init__(
         self,
         provider: GraphProvider,
-        return_query: str = EPISODIC_EDGE_RETURN,
+        return_query: str = SIMPLE_EDGE_RETURN,
         *,
         route_reads: bool = False,
         route_falkordb_groups: bool = False,
@@ -51,16 +52,6 @@ class EpisodicEdgeOperationsBase(EpisodicEdgeOperations):
         self._skip_empty_uuids = skip_empty_uuids
 
     @staticmethod
-    async def _run(
-        executor: QueryExecutor,
-        tx: Transaction | None,
-        query: str,
-        **params: Any,
-    ) -> Any:
-        if tx is not None:
-            return await tx.run(query, **params)
-        return await executor.execute_query(query, **params)
-
     @staticmethod
     def _edge_from_record(record: Any) -> EpisodicEdge:
         return EpisodicEdge(
@@ -80,7 +71,7 @@ class EpisodicEdgeOperationsBase(EpisodicEdgeOperations):
         edge: EpisodicEdge,
         tx: Transaction | None = None,
     ) -> None:
-        await self._run(
+        await _run(
             executor,
             tx,
             EPISODIC_EDGE_SAVE,
@@ -112,8 +103,7 @@ class EpisodicEdgeOperationsBase(EpisodicEdgeOperations):
     ) -> None:
         if not records and self._skip_empty_bulk_save:
             return
-        query = get_episodic_edge_save_bulk_query(self._provider)
-        await self._run(executor, tx, query, episodic_edges=records)
+        await _run(executor, tx, EPISODIC_EDGE_SAVE_BULK, episodic_edges=records)
 
     async def delete(
         self,
@@ -125,7 +115,7 @@ class EpisodicEdgeOperationsBase(EpisodicEdgeOperations):
             MATCH (n)-[e:MENTIONS|RELATES_TO|HAS_MEMBER {uuid: $uuid, group_id: $group_id}]->(m)
             DELETE e
         """
-        await self._run(executor, tx, query, uuid=edge.uuid, group_id=edge.group_id)
+        await _run(executor, tx, query, uuid=edge.uuid, group_id=edge.group_id)
         logger.debug(f'Deleted Edge: {edge.uuid}')
 
     async def delete_by_uuids(
@@ -142,7 +132,7 @@ class EpisodicEdgeOperationsBase(EpisodicEdgeOperations):
             WHERE e.uuid IN $uuids AND e.group_id = $group_id
             DELETE e
         """
-        await self._run(executor, tx, query, uuids=uuids, group_id=group_id)
+        await _run(executor, tx, query, uuids=uuids, group_id=group_id)
 
     async def delete_by_group_id(
         self,
@@ -156,7 +146,7 @@ class EpisodicEdgeOperationsBase(EpisodicEdgeOperations):
             WHERE r.group_id = $group_id
             DELETE r
         """
-        await self._run(executor, tx, query, group_id=group_id)
+        await _run(executor, tx, query, group_id=group_id)
 
     async def get_by_uuid(
         self,

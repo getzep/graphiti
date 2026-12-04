@@ -20,12 +20,12 @@ from graphiti_core.driver.operations.episodic_edge_ops_base import (
     EpisodicEdgeOperationsBase,
 )
 from graphiti_core.driver.query_executor import QueryExecutor, Transaction
-from graphiti_core.models.edges.edge_db_queries import EPISODIC_EDGE_RETURN
+from graphiti_core.models.edges.edge_db_queries import SIMPLE_EDGE_RETURN
 
 
 class Neo4jEpisodicEdgeOperations(EpisodicEdgeOperationsBase):
     def __init__(self):
-        super().__init__(GraphProvider.NEO4J, EPISODIC_EDGE_RETURN, route_reads=True)
+        super().__init__(GraphProvider.NEO4J, SIMPLE_EDGE_RETURN, route_reads=True)
 
     async def delete_by_group_id(
         self,

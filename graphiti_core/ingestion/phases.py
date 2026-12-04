@@ -20,7 +20,7 @@ import logging
 import time
 from collections.abc import Awaitable, Callable
 from datetime import datetime
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, TypeVar
 from uuid import NAMESPACE_URL, uuid4, uuid5
 
 from pydantic import BaseModel, Field
@@ -65,6 +65,7 @@ from graphiti_core.nodes import (
     SagaNode,
     create_entity_node_embeddings,
 )
+from graphiti_core.saga_utils import _validate_saga_group
 from graphiti_core.search.search_utils import RELEVANT_SCHEMA_LIMIT
 from graphiti_core.utils.bulk_utils import (
     RawEpisode,
@@ -566,12 +567,10 @@ def _change_set_from_trace(
     unit: AdmittedUnit,
     analysis: AnalysisStart,
     trace: ResolutionTrace,
-    *,
-    group_id: str,
     **specific: Any,
 ) -> ChangeSet:
     return ChangeSet(
-        group_id=group_id,
+        group_id=unit.group_id,
         unit_id=unit.unit_id,
         seq=unit.seq,
         snapshot_seq=analysis.snapshot_seq,
@@ -587,7 +586,6 @@ def _change_set_from_trace(
 
 
 async def _save_analysis(
-    graphiti: 'Graphiti',
     store: IngestionStateStore,
     unit: AdmittedUnit,
     change_set: ChangeSet,
@@ -615,7 +613,6 @@ async def _save_analysis(
 async def analyze_episode(
     graphiti: 'Graphiti',
     store: IngestionStateStore,
-    config: ConcurrentIngestionConfig,
     unit: AdmittedUnit,
     *,
     entity_types: dict[str, type[BaseModel]] | None = None,
@@ -709,7 +706,6 @@ async def analyze_episode(
                 unit,
                 analysis,
                 trace,
-                group_id=group_id,
                 episodes=[
                     _written_episode(
                         graphiti,
@@ -725,7 +721,7 @@ async def analyze_episode(
                 node_uuids=[node.uuid for node in nodes],
                 node_first_episode={node.uuid: episode.uuid for node in nodes},
             )
-            await _save_analysis(graphiti, store, unit, change_set, clients, span, start)
+            await _save_analysis(store, unit, change_set, clients, span, start)
         except BaseException as error:
             await _fail_unit_on_error(store, group_id, unit.seq, error)
             raise
@@ -735,7 +731,6 @@ async def analyze_episode(
 async def analyze_bulk(
     graphiti: 'Graphiti',
     store: IngestionStateStore,
-    config: ConcurrentIngestionConfig,
     unit: AdmittedUnit,
     *,
     entity_types: dict[str, type[BaseModel]] | None = None,
@@ -842,7 +837,6 @@ async def analyze_bulk(
                 unit,
                 analysis,
                 trace,
-                group_id=group_id,
                 episodes=[
                     _written_episode(
                         graphiti,
@@ -861,7 +855,7 @@ async def analyze_bulk(
                 node_uuids=[node.uuid for node in nodes],
                 node_first_episode=node_first_episode,
             )
-            await _save_analysis(graphiti, store, unit, change_set, clients, span, start)
+            await _save_analysis(store, unit, change_set, clients, span, start)
         except BaseException as error:
             await _fail_unit_on_error(store, group_id, unit.seq, error)
             raise
@@ -873,6 +867,26 @@ def _unique_episodic_edges(edges: list[EpisodicEdge]) -> list[EpisodicEdge]:
     for edge in edges:
         unique.setdefault((edge.source_node_uuid, edge.target_node_uuid), edge)
     return list(unique.values())
+
+
+ItemT = TypeVar('ItemT')
+
+
+def _group_by_first_episode(
+    unit: AdmittedUnit,
+    final: ChangeSet,
+    items: list[ItemT],
+    key: Callable[[ItemT], str],
+) -> tuple[dict[str, tuple[EpisodicNode, list[EpisodicNode]]], dict[str, list[ItemT]]]:
+    context = _episode_context(unit)
+    default_episode_uuid = unit.episodes[0].uuid
+    groups: dict[str, list[ItemT]] = {}
+    for item in items:
+        episode_uuid = final.node_first_episode.get(key(item), default_episode_uuid)
+        if episode_uuid not in context:
+            episode_uuid = default_episode_uuid
+        groups.setdefault(episode_uuid, []).append(item)
+    return context, groups
 
 
 def _replace_entity_edges(
@@ -982,15 +996,12 @@ async def _repair_nodes(
     if not collided:
         return
 
-    # A bulk unit resolves the nodes of each episode with the context of that episode.
-    context = _episode_context(unit)
-    default_episode_uuid = unit.episodes[0].uuid
-    groups: dict[str, list[tuple[EntityNode, list[EntityNode]]]] = {}
-    for node, candidates in collided:
-        episode_uuid = final.node_first_episode.get(node.uuid, default_episode_uuid)
-        if episode_uuid not in context:
-            episode_uuid = default_episode_uuid
-        groups.setdefault(episode_uuid, []).append((node, candidates))
+    context, groups = _group_by_first_episode(
+        unit,
+        final,
+        collided,
+        lambda item: item[0].uuid,
+    )
 
     merged: dict[str, str] = {}
     patches: list[PatchNode] = []
@@ -1286,10 +1297,10 @@ async def _write_saga_links(
     if not links or change_set.saga_node is None:
         return
     driver = clients.driver
+    saga_ops = driver.saga_node_ops
     try:
         # The saga is in the graph. The apply changes only the episode fields of the
         # stored node, so the summary and its dates stay.
-        saga_ops = driver.saga_node_ops
         saga_node = await saga_ops.get_by_uuid(
             driver, change_set.saga_node.uuid, change_set.group_id
         )
@@ -1328,7 +1339,7 @@ async def _write_saga_links(
     if saga_node.first_episode_uuid is None:
         saga_node.first_episode_uuid = links[0].episode_uuid
     saga_node.last_episode_uuid = links[-1].episode_uuid
-    await asyncio.wait_for(driver.saga_node_ops.save(driver, saga_node), await write_budget())
+    await asyncio.wait_for(saga_ops.save(driver, saga_node), await write_budget())
 
 
 async def apply_change_set(
@@ -1546,8 +1557,7 @@ async def _build_saga_links(
         saga_node = found or SagaNode(name=saga, group_id=unit.group_id, created_at=saga_created_at)
     else:
         # Serial ingestion uses the object of the caller and saves it after the edges.
-        if saga.group_id != unit.group_id:
-            raise ValueError(f'saga {saga.uuid} does not belong to group {unit.group_id}')
+        _validate_saga_group(saga, unit.group_id)
         saga_node = saga.model_copy()
     if previous_episode_uuid is None and not create_saga:
         previous_episode_uuid = await graphiti._saga_get_previous_episode_uuid(
@@ -1713,14 +1723,7 @@ async def _hydrate_nodes(
     entity_types: dict[str, type[BaseModel]] | None,
 ) -> int:
     """Extract the attributes and the summaries of nodes. Return the number of failed nodes."""
-    context = _episode_context(unit)
-    default_episode_uuid = unit.episodes[0].uuid
-    groups: dict[str, list[EntityNode]] = {}
-    for node in nodes:
-        episode_uuid = final.node_first_episode.get(node.uuid, default_episode_uuid)
-        if episode_uuid not in context:
-            episode_uuid = default_episode_uuid
-        groups.setdefault(episode_uuid, []).append(node)
+    context, groups = _group_by_first_episode(unit, final, nodes, lambda node: node.uuid)
 
     async def hydrate(episode_uuid: str, group_nodes: list[EntityNode]) -> int:
         episode, previous_episodes = context[episode_uuid]

@@ -19,6 +19,7 @@ from typing import Any
 
 from graphiti_core.driver.driver import GraphProvider
 from graphiti_core.driver.operations.entity_edge_ops import EntityEdgeOperations
+from graphiti_core.driver.operations.query_runner import _run
 from graphiti_core.driver.query_executor import QueryExecutor, Transaction
 from graphiti_core.driver.record_parsers import entity_edge_from_record
 from graphiti_core.edges import EntityEdge
@@ -60,10 +61,7 @@ class RelateEntityEdgeOperations(EntityEdgeOperations):
                 edge_data[key] = value
 
         query = get_entity_edge_save_query(GraphProvider.RELATE)
-        if tx is not None:
-            await tx.run(query, edge_data=edge_data)
-        else:
-            await executor.execute_query(query, edge_data=edge_data)
+        await _run(executor, tx, query, edge_data=edge_data)
 
         logger.debug(f'Saved Edge to Graph: {edge.uuid}')
 
@@ -110,10 +108,7 @@ class RelateEntityEdgeOperations(EntityEdgeOperations):
         if not records:
             return
         query = get_entity_edge_save_bulk_query(GraphProvider.RELATE)
-        if tx is not None:
-            await tx.run(query, entity_edges=records)
-        else:
-            await executor.execute_query(query, entity_edges=records)
+        await _run(executor, tx, query, entity_edges=records)
 
     async def update_bulk_records(
         self,
@@ -125,10 +120,7 @@ class RelateEntityEdgeOperations(EntityEdgeOperations):
         if not records:
             return
         query = get_entity_edge_update_bulk_query(GraphProvider.RELATE)
-        if tx is not None:
-            await tx.run(query, entity_edges=records)
-        else:
-            await executor.execute_query(query, entity_edges=records)
+        await _run(executor, tx, query, entity_edges=records)
 
     async def delete(
         self,
@@ -140,10 +132,7 @@ class RelateEntityEdgeOperations(EntityEdgeOperations):
             MATCH (n)-[e:MENTIONS|RELATES_TO|HAS_MEMBER {uuid: $uuid, group_id: $group_id}]->(m)
             DELETE e
         """
-        if tx is not None:
-            await tx.run(query, uuid=edge.uuid, group_id=edge.group_id)
-        else:
-            await executor.execute_query(query, uuid=edge.uuid, group_id=edge.group_id)
+        await _run(executor, tx, query, uuid=edge.uuid, group_id=edge.group_id)
 
         logger.debug(f'Deleted Edge: {edge.uuid}')
 
@@ -161,10 +150,7 @@ class RelateEntityEdgeOperations(EntityEdgeOperations):
             WHERE e.uuid IN $uuids AND e.group_id = $group_id
             DELETE e
         """
-        if tx is not None:
-            await tx.run(query, uuids=uuids, group_id=group_id)
-        else:
-            await executor.execute_query(query, uuids=uuids, group_id=group_id)
+        await _run(executor, tx, query, uuids=uuids, group_id=group_id)
 
     async def delete_by_group_id(
         self,
@@ -178,10 +164,7 @@ class RelateEntityEdgeOperations(EntityEdgeOperations):
             WHERE r.group_id = $group_id
             DELETE r
         """
-        if tx is not None:
-            await tx.run(query, group_id=group_id)
-        else:
-            await executor.execute_query(query, group_id=group_id)
+        await _run(executor, tx, query, group_id=group_id)
 
     async def get_by_uuid(
         self,

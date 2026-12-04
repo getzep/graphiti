@@ -87,7 +87,7 @@ async def test_bulk_analysis_does_not_create_a_node_that_is_in_the_graph(monkeyp
     h.clients.embedder.create = AsyncMock(return_value=X)
     unit = await admit_bulk_unit(h, ['ep1', 'ep2'])
 
-    change_set = await analyze_bulk(h.graphiti, h.store, h.config, unit)
+    change_set = await analyze_bulk(h.graphiti, h.store, unit)
 
     assert [node.uuid for node in change_set.create_nodes] == ['x2']
     assert change_set.node_uuids == ['stored', 'x2']

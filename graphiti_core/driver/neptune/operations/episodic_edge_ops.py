@@ -18,9 +18,9 @@ from graphiti_core.driver.driver import GraphProvider
 from graphiti_core.driver.operations.episodic_edge_ops_base import (
     EpisodicEdgeOperationsBase,
 )
-from graphiti_core.models.edges.edge_db_queries import EPISODIC_EDGE_RETURN
+from graphiti_core.models.edges.edge_db_queries import SIMPLE_EDGE_RETURN
 
 
 class NeptuneEpisodicEdgeOperations(EpisodicEdgeOperationsBase):
     def __init__(self):
-        super().__init__(GraphProvider.NEPTUNE, EPISODIC_EDGE_RETURN)
+        super().__init__(GraphProvider.NEPTUNE, SIMPLE_EDGE_RETURN)
