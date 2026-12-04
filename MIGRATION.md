@@ -92,7 +92,7 @@ Use `clients.llm_client` in place of each separate `llm_client` argument. Use `c
 
 ## MCP transport
 
-The MCP `sse` transport has been removed. Use `http` or `stdio`.
+The MCP `sse` transport has been removed. Use `http` or `stdio`. The server validates the transport value when it loads the configuration. If the YAML file or an environment variable sets `transport` to `sse`, the server stops at startup, also when you give a `--transport` option. Change the value in the configuration to `http` or `stdio`.
 
 ## Removed helpers and parameters
 
