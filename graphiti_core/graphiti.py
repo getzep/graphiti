@@ -1988,9 +1988,7 @@ class Graphiti:
                                 group_id=group_id,
                                 created_at=now,
                             )
-                            await driver.next_episode_edge_ops.save(
-                                driver, next_episode_edge
-                            )
+                            await driver.next_episode_edge_ops.save(driver, next_episode_edge)
 
                         # Create HAS_EPISODE edge from saga to episode
                         has_episode_edge = HasEpisodeEdge(
@@ -2207,9 +2205,7 @@ class Graphiti:
 
         edges_list = await semaphore_gather(
             *[
-                driver.entity_edge_ops.get_by_uuids(
-                    driver, episode.entity_edges, group_id=group_id
-                )
+                driver.entity_edge_ops.get_by_uuids(driver, episode.entity_edges, group_id=group_id)
                 for episode in episodes
             ],
             max_coroutines=self.max_coroutines,
