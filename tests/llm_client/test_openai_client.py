@@ -110,8 +110,8 @@ def test_default_model_for_size_is_gpt_6_luna():
     assert client._get_model_for_size(ModelSize.small) == 'gpt-6-luna'
 
 
-def test_default_reranker_model_is_gpt_4_1_mini():
-    assert DEFAULT_RERANKER_MODEL == 'gpt-4.1-mini'
+def test_default_reranker_model_is_gpt_6_luna():
+    assert DEFAULT_RERANKER_MODEL == 'gpt-6-luna'
 
 
 @pytest.mark.asyncio

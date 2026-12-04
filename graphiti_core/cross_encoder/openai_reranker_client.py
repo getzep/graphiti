@@ -23,13 +23,14 @@ from openai import AsyncAzureOpenAI, AsyncOpenAI
 
 from ..helpers import semaphore_gather
 from ..llm_client import LLMConfig, OpenAIClient, RateLimitError
+from ..llm_client.openai_base_client import BaseOpenAIClient
 from ..prompts import Message
 from .client import CrossEncoderClient
 
 logger = logging.getLogger(__name__)
 
-# gpt-6-luna rejects max_tokens and logit_bias, so the logprob reranker uses a non-reasoning model.
-DEFAULT_MODEL = 'gpt-4.1-mini'
+# gpt-6-luna requires max_completion_tokens and does not accept logit_bias.
+DEFAULT_MODEL = 'gpt-6-luna'
 
 
 class OpenAIRerankerClient(CrossEncoderClient):
@@ -83,17 +84,34 @@ class OpenAIRerankerClient(CrossEncoderClient):
             ]
             for passage in passages
         ]
+        model = self.config.model or DEFAULT_MODEL
         try:
+            request_kwargs: dict[str, Any] = {
+                'model': model,
+                'logprobs': True,
+                'top_logprobs': 2,
+            }
+            if BaseOpenAIClient._is_reasoning_model(model):
+                request_kwargs['max_completion_tokens'] = 16
+                reasoning_effort = BaseOpenAIClient._resolve_reasoning_effort(model, 'auto')
+                if reasoning_effort:
+                    request_kwargs['reasoning_effort'] = reasoning_effort
+                cache_options = BaseOpenAIClient._prompt_cache_options(model)
+                if cache_options is not None:
+                    request_kwargs['extra_body'] = {'prompt_cache_options': cache_options}
+            else:
+                request_kwargs.update(
+                    {
+                        'temperature': 0,
+                        'max_tokens': 1,
+                        'logit_bias': {'6432': 1, '7983': 1},
+                    }
+                )
             responses = await semaphore_gather(
                 *[
                     self.client.chat.completions.create(
-                        model=self.config.model or DEFAULT_MODEL,
                         messages=openai_messages,
-                        temperature=0,
-                        max_tokens=1,
-                        logit_bias={'6432': 1, '7983': 1},
-                        logprobs=True,
-                        top_logprobs=2,
+                        **request_kwargs,
                     )
                     for openai_messages in openai_messages_list
                 ],
