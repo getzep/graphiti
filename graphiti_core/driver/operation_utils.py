@@ -71,7 +71,9 @@ def require_episode_node_ops(driver: GraphDriver) -> EpisodeNodeOperations:
 def require_has_episode_edge_ops(driver: GraphDriver) -> HasEpisodeEdgeOperations:
     operations = driver.has_episode_edge_ops
     if operations is None:
-        raise NotImplementedError(f'{type(driver).__name__} does not implement has_episode_edge_ops')
+        raise NotImplementedError(
+            f'{type(driver).__name__} does not implement has_episode_edge_ops'
+        )
     return operations
 
 
