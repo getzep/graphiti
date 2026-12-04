@@ -76,6 +76,8 @@ class YamlSettingsSource(PydanticBaseSettingsSource):
 class ServerConfig(BaseModel):
     """Server configuration."""
 
+    # The removed 'sse' value fails validation when the configuration loads, before CLI
+    # overrides apply. This is intended: a configuration that sets 'sse' must be changed.
     transport: Literal['http', 'stdio'] = Field(
         default='http',
         description='Transport type: http (default, recommended) or stdio',
