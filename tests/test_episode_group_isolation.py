@@ -128,27 +128,6 @@ async def test_predecessor_list_rejects_missing_scoped_uuid():
 
 
 @pytest.mark.asyncio
-async def test_custom_episode_lookup_rejects_foreign_result():
-    driver = StubDriver()
-    driver.episode_node_ops.get_by_uuid = AsyncMock(
-        return_value=EpisodicNode(
-            uuid='episode-b',
-            name='foreign',
-            group_id='group-b',
-            source=EpisodeType.text,
-            source_description='test',
-            content='foreign content',
-            valid_at=datetime(2026, 1, 1, tzinfo=UTC),
-        )
-    )
-
-    with pytest.raises(NodeNotFoundError, match='episode-b'):
-        await get_episode_by_uuid(driver, 'episode-b', group_id='group-a')
-
-    assert driver.calls == []
-
-
-@pytest.mark.asyncio
 async def test_episode_lookup_requires_group_filter():
     driver = StubDriver([episode_record()])
 

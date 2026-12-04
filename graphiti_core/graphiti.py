@@ -68,6 +68,7 @@ from graphiti_core.nodes import (
     create_entity_node_embeddings,
 )
 from graphiti_core.prompts.summarize_sagas import SagaSummary
+from graphiti_core.saga_utils import _validate_saga_group
 from graphiti_core.search.search import search
 from graphiti_core.search.search_config import (
     DEFAULT_SEARCH_LIMIT,
@@ -149,11 +150,6 @@ MAX_SAGA_EPISODES_FOR_SUMMARY = 20
 SUMMARY_REBUILD_BATCH_SIZE = 10
 SAGA_SUMMARY_MAX_TOKENS = 8192
 _SAGA_SUMMARY_SCHEMA_WRAPPER = '\n\nRespond with a JSON object in the following format:\n\n'
-
-
-def _validate_saga_group(saga: str | SagaNode | None, group_id: str) -> None:
-    if isinstance(saga, SagaNode) and saga.group_id != group_id:
-        raise ValueError(f'saga {saga.uuid} does not belong to group {group_id}')
 
 
 async def _reject_uuid_in_another_group(
@@ -2108,10 +2104,6 @@ class Graphiti:
         SearchResults
             Search results for the selected scopes.
 
-        Notes
-        -----
-        Use ``SearchConfig`` and
-        ``graphiti_core.search.search.search()`` for per-scope settings.
         """
         group_ids = require_group_ids(group_ids)
         config = build_search_config(

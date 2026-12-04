@@ -59,7 +59,7 @@ class SchedulerHarness(Harness):
             self.seq_by_name[name] = unit.seq
             return unit
 
-        async def analyze(graphiti, store, config, unit, **kwargs):
+        async def analyze(graphiti, store, unit, **kwargs):
             self.running += 1
             self.max_running = max(self.max_running, self.running)
             try:
@@ -105,6 +105,7 @@ class SchedulerHarness(Harness):
             custom_extraction_instructions=None,
             saga=None,
             saga_previous_episode_uuid=None,
+            identity_properties=None,
         )
 
 
