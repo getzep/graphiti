@@ -2,7 +2,7 @@ import asyncio
 from contextlib import asynccontextmanager
 from functools import partial
 
-from fastapi import APIRouter, FastAPI, Query, status
+from fastapi import APIRouter, FastAPI, status
 from graphiti_core.nodes import EpisodeType  # type: ignore
 from graphiti_core.utils.maintenance.graph_data_operations import clear_data  # type: ignore
 
@@ -103,11 +103,7 @@ async def delete_episode(uuid: str, group_id: str, graphiti: ZepGraphitiDep):
 
 
 @router.post('/clear', status_code=status.HTTP_200_OK)
-async def clear(
-    graphiti: ZepGraphitiDep,
-    group_id: str = Query(..., min_length=1),
-):
-    driver = graphiti.driver.clone(database=group_id)
-    await clear_data(driver, group_ids=[group_id])
-    await driver.build_indices_and_constraints()
+async def clear(graphiti: ZepGraphitiDep):
+    await clear_data(graphiti.driver)
+    await graphiti.build_indices_and_constraints()
     return Result(message='Graph cleared', success=True)

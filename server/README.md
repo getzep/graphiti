@@ -84,7 +84,8 @@ Only stable releases are built automatically (pre-release versions are skipped).
 
 ## Routes
 
-Pass a group ID on every route that reads, changes, or clears group data.
+Pass a group ID on each route that reads or changes group data. `POST /clear` clears the whole
+database.
 
 | Method and route | Group parameter |
 | --- | --- |
@@ -96,7 +97,7 @@ Pass a group ID on every route that reads, changes, or clears group data.
 | `GET /episodes/{group_id}` | `group_id` in the path |
 | `POST /search` | Required, non-empty `group_ids` list in the request body |
 | `POST /get-memory` | `group_id` in the request body |
-| `POST /clear` | Required `group_id` query parameter |
+| `POST /clear` | No group parameter; clears the whole database |
 | `DELETE /group/{group_id}` | `group_id` in the path |
 
 The search routes return facts from the `edges` field of Graphiti search results.

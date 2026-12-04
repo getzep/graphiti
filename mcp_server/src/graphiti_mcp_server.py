@@ -751,9 +751,12 @@ async def get_episodes(
         if not normalized_group_ids or any(not group_id for group_id in normalized_group_ids):
             return ErrorResponse(error='At least one group ID is required')
 
-        episodes = await client.nodes.episode.get_by_group_ids(
-            normalized_group_ids, limit=max_episodes
-        )
+        episodes = []
+        for group_id in normalized_group_ids:
+            group_episodes = await client.nodes.episode.get_by_group_ids(
+                [group_id], limit=max_episodes
+            )
+            episodes.extend(group_episodes)
         episodes.sort(
             key=lambda episode: episode.created_at or datetime.min.replace(tzinfo=UTC),
             reverse=True,

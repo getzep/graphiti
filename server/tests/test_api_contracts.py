@@ -21,12 +21,10 @@ async def test_entity_edge_routes_require_group_id(client):
         get_response = await test_client.get('/entity-edge/edge-uuid')
         delete_response = await test_client.delete('/entity-edge/edge-uuid')
         episode_response = await test_client.delete('/episode/episode-uuid')
-        clear_response = await test_client.post('/clear')
 
     assert get_response.status_code == 422
     assert delete_response.status_code == 422
     assert episode_response.status_code == 422
-    assert clear_response.status_code == 422
 
 
 @pytest.mark.asyncio
