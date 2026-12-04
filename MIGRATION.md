@@ -107,6 +107,7 @@ Graphiti 1.0 removes these helpers and constants:
 - `HAS_EPISODE_EDGE_SAVE_BULK`, `NEXT_EPISODE_EDGE_SAVE_BULK`, and `graphiti_core.driver.fulltext.build_fulltext_query`.
 - The `calculate_cosine_similarity` re-export from `graphiti_core.search.search_utils`. Import it from `graphiti_core.search.search_utils_helpers`.
 - The `batch_size` argument of `RelateSearchOperations.get_embeddings_for_nodes` and `RelateSearchOperations.get_embeddings_for_edges`.
+- The `executor` parameter of `SearchOperations.get_node_distance_records`, `get_episode_mention_counts`, and `get_embeddings_for_communities` is now named `driver`. Update keyword calls to use `driver`.
 
 `LLMClient.generate_response` and its overrides no longer take `group_id`. Remove the argument from custom clients and calls.
 
