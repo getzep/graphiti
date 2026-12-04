@@ -101,15 +101,10 @@ class GeminiClient(LLMClient):
                 Only use with models that support thinking (gemini-2.5+). Defaults to None.
             client (genai.Client | None): An optional async client instance to use. If not provided, a new genai.Client is created.
         """
-        if config is None:
-            config = LLMConfig()
-
         super().__init__(config)
 
-        self.model = config.model
-
         if client is None:
-            self.client = genai.Client(api_key=config.api_key)
+            self.client = genai.Client(api_key=self.config.api_key)
         else:
             self.client = client
 
