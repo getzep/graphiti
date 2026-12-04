@@ -1,15 +1,7 @@
 import logging
-from collections import defaultdict
-
-from pydantic import BaseModel
 
 from graphiti_core.driver.driver import GraphDriver
-from graphiti_core.driver.operation_utils import (
-    require_community_edge_ops,
-    require_community_node_ops,
-)
 from graphiti_core.edges import CommunityEdge
-from graphiti_core.embedder import EmbedderClient
 from graphiti_core.graphiti_types import GraphitiClients, generate_prompt_response
 from graphiti_core.helpers import semaphore_gather
 from graphiti_core.llm_client import LLMClient
@@ -25,61 +17,12 @@ MAX_COMMUNITY_BUILD_CONCURRENCY = 10
 logger = logging.getLogger(__name__)
 
 
-class Neighbor(BaseModel):
-    node_uuid: str
-    edge_count: int
-
-
 async def get_community_clusters(
     driver: GraphDriver,
     group_ids: list[str] | None,
     max_coroutines: int | None = None,
 ) -> list[list[EntityNode]]:
     return await driver.graph_ops.get_community_clusters(driver, group_ids, max_coroutines)
-
-
-def label_propagation(projection: dict[str, list[Neighbor]]) -> list[list[str]]:
-    community_map = {uuid: i for i, uuid in enumerate(projection.keys())}
-
-    while True:
-        no_change = True
-        new_community_map: dict[str, int] = {}
-
-        for uuid, neighbors in projection.items():
-            curr_community = community_map[uuid]
-
-            community_candidates: dict[int, int] = defaultdict(int)
-            for neighbor in neighbors:
-                community_candidates[community_map[neighbor.node_uuid]] += neighbor.edge_count
-            community_lst = [
-                (count, community) for community, count in community_candidates.items()
-            ]
-
-            community_lst.sort(reverse=True)
-            candidate_rank, community_candidate = community_lst[0] if community_lst else (0, -1)
-            if community_candidate != -1 and candidate_rank > 1:
-                new_community = community_candidate
-            else:
-                new_community = max(community_candidate, curr_community)
-
-            new_community_map[uuid] = new_community
-
-            if new_community != curr_community:
-                no_change = False
-
-        if no_change:
-            break
-
-        community_map = new_community_map
-
-    community_cluster_map = defaultdict(list)
-    for uuid, community in community_map.items():
-        community_cluster_map[community].append(uuid)
-
-    clusters = [cluster for cluster in community_cluster_map.values()]
-    return clusters
-
-
 async def summarize_pair(
     llm_client: LLMClient,
     summary_pair: tuple[str, str],
@@ -235,49 +178,3 @@ async def build_communities(
 
 async def remove_communities(driver: GraphDriver, group_ids: list[str] | None = None):
     return await driver.graph_ops.remove_communities(driver, group_ids)
-
-
-async def determine_entity_community(
-    driver: GraphDriver, entity: EntityNode
-) -> tuple[CommunityNode | None, bool]:
-    return await driver.graph_ops.determine_entity_community(driver, entity)
-
-
-async def update_community(
-    driver: GraphDriver,
-    llm_client: LLMClient,
-    embedder: EmbedderClient,
-    entity: EntityNode,
-    *,
-    clients: GraphitiClients | None = None,
-) -> tuple[list[CommunityNode], list[CommunityEdge]]:
-    """Update the community that contains an entity.
-
-    clients: optional bundle that selects prompt overrides and model routes.
-    """
-    community, is_new = await determine_entity_community(driver, entity)
-
-    if community is None:
-        return [], []
-
-    new_summary = await summarize_pair(
-        llm_client,
-        (entity.summary, community.summary),
-        clients=clients,
-    )
-    new_name = await generate_summary_description(llm_client, new_summary, clients=clients)
-
-    community.summary = new_summary
-    community.name = new_name
-
-    community_edges = []
-    if is_new:
-        community_edge = (build_community_edges([entity], community, utc_now()))[0]
-        await require_community_edge_ops(driver).save(driver, community_edge)
-        community_edges.append(community_edge)
-
-    await community.generate_name_embedding(embedder)
-
-    await require_community_node_ops(driver).save(driver, community)
-
-    return [community], community_edges
