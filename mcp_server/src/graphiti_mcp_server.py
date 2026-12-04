@@ -17,10 +17,9 @@ from uuid import uuid4
 
 from dotenv import load_dotenv
 from graphiti_core import Graphiti
-from graphiti_core.driver.driver import GraphDriver
 from graphiti_core.edges import EntityEdge
 from graphiti_core.llm_client import LLMRuntime, LLMTransport
-from graphiti_core.nodes import EntityNode, EpisodeType, EpisodicNode, SagaNode
+from graphiti_core.nodes import EntityNode, EpisodeType
 from graphiti_core.search.search_filters import SearchFilters
 from graphiti_core.utils.maintenance.graph_data_operations import clear_data
 from mcp.server.mcpserver import MCPServer
@@ -153,7 +152,7 @@ Core tools:
 - add_memory: add an episode (text, message, or JSON). Supports reference_time (bi-temporal),
   excluded_entity_types and custom_extraction_instructions to steer extraction,
   previous_episode_uuids to supply explicit context and saga / saga_previous_episode_uuid to
-  associate the episode with an ordered saga.
+  associate the episode with an ordered saga. This tool requires group_id.
 - add_triplet: write a single fact (source entity -> fact -> target entity) directly, bypassing
   extraction. graphiti-core resolves/deduplicates the endpoint entities and generates embeddings.
 - search_nodes: semantic + keyword + graph search over entities, optionally filtered by entity type
@@ -167,13 +166,16 @@ Core tools:
 - delete_episode: remove an episode and cascade-delete the entities/facts it solely created.
 - delete_entity_edge / clear_graph: remove a fact, or clear a group's data.
 
+Every tool that reads or changes graph data requires an explicit group_id or group_ids argument.
+The server does not use a default group.
+
 Custom types: the server can register rich entity-type and edge-type models (with attributes and
 extraction instructions) from configuration, and constrain which edge types are allowed between which
 entity types via an edge_type_map. With no such configuration, default extraction behavior applies.
 
 When adding information, provide descriptive names and detailed content to improve search quality.
-When searching, use specific queries and consider filtering by group_id, type, or date range. The
-server requires a configured database and valid API keys for language-model operations.
+When searching, pass the required group_ids with a specific query. You can also filter by type or
+date range. The server requires a configured database and valid API keys for language-model operations.
 """
 
 # MCP server instance
@@ -187,32 +189,9 @@ graphiti_service: Optional['GraphitiService'] = None
 queue_service: QueueService | None = None
 
 
-_group_drivers: dict[tuple[int, str], GraphDriver] = {}
-
-
-def _driver_for_group(client: Graphiti, group_id: str) -> GraphDriver:
-    """Return a driver bound to the graph that stores the given group.
-
-    FalkorDB stores each non-default group_id in its own graph; on backends
-    where clone() is a no-op this returns the base driver unchanged. Clones are
-    cached per base driver and group so the backend builds indices once per group.
-    """
-    key = (id(client.driver), group_id)
-    driver = _group_drivers.get(key)
-    if driver is None:
-        driver = client.driver.clone(database=group_id)
-        _group_drivers[key] = driver
-    return driver
-
-
 def _client_for_group(client: Graphiti, group_id: str) -> Graphiti:
-    """Return a Graphiti client whose driver is bound to the group's graph.
-
-    Mirrors core's own request-scope resolution: methods that use self.driver
-    (remove_episode, summarize_saga, add_triplet, get_nodes_and_edges_by_episode)
-    must see the group-scoped driver or they touch the default graph instead.
-    """
-    driver = _driver_for_group(client, group_id)
+    """Return a scoped client for add_triplet, which does not route by group."""
+    driver = client.driver.clone(database=group_id)
     if driver is client.driver:
         return client
     scoped = copy.copy(client)
@@ -379,7 +358,6 @@ class GraphitiService:
                 logger.info('Using default edge types')
 
             logger.info(f'Using database: {self.config.database.provider}')
-            logger.info(f'Using group_id: {self.config.graphiti.group_id}')
 
         except Exception as e:
             logger.error(f'Failed to initialize Graphiti client: {e}')
@@ -398,7 +376,7 @@ class GraphitiService:
 async def add_memory(
     name: str,
     episode_body: str,
-    group_id: str | None = None,
+    group_id: str,
     source: str = 'text',
     source_description: str = '',
     uuid: str | None = None,
@@ -423,8 +401,7 @@ async def add_memory(
         episode_body (str): The content of the episode to persist to memory. When source='json', this must be a
                            properly escaped JSON string, not a raw Python dictionary. The JSON data will be
                            automatically processed to extract entities and relationships.
-        group_id (str, optional): A unique ID for this graph. If not provided, uses the default group_id from CLI
-                                 or a generated one.
+        group_id (str): The required ID for this graph group.
         source (str, optional): Source type, must be one of:
                                - 'text': For plain text content (default)
                                - 'json': For structured data
@@ -462,13 +439,15 @@ async def add_memory(
             name="Customer Profile",
             episode_body='{"company": {"name": "Acme Technologies"}, "products": [{"id": "P001", "name": "CloudSync"}, {"id": "P002", "name": "DataMiner"}]}',
             source="json",
-            source_description="CRM data"
+            source_description="CRM data",
+            group_id="customer-records"
         )
 
         # Recording an event that occurred in the past (bi-temporal)
         add_memory(
             name="Historical Note",
             episode_body="The merger closed in early 2020.",
+            group_id="historical-notes",
             reference_time="2020-03-01T00:00:00Z"
         )
     """
@@ -476,6 +455,8 @@ async def add_memory(
 
     if graphiti_service is None or queue_service is None:
         return ErrorResponse(error='Services not initialized')
+    if not group_id:
+        return ErrorResponse(error='group_id is required')
 
     # Parse the optional reference_time before queuing so callers get an immediate
     # error on a malformed timestamp rather than a silent background failure.
@@ -485,9 +466,6 @@ async def add_memory(
         return ErrorResponse(error=f'Invalid reference_time: {e}')
 
     try:
-        # Use the provided group_id or fall back to the default from config
-        effective_group_id = group_id or config.graphiti.group_id
-
         # Try to parse the source as an EpisodeType enum, with fallback to text
         episode_type = EpisodeType.text  # Default
         if source:
@@ -500,7 +478,7 @@ async def add_memory(
 
         # Submit to queue service for async processing
         await queue_service.add_episode(
-            group_id=effective_group_id,
+            group_id=group_id,
             name=name,
             content=episode_body,
             source_description=source_description,
@@ -518,7 +496,7 @@ async def add_memory(
         )
 
         return SuccessResponse(
-            message=f"Episode '{name}' queued for processing in group '{effective_group_id}'"
+            message=f"Episode '{name}' queued for processing in group '{group_id}'"
         )
     except Exception as e:
         error_msg = str(e)
@@ -529,7 +507,7 @@ async def add_memory(
 @mcp.tool()
 async def search_nodes(
     query: str,
-    group_ids: str | list[str] | None = None,
+    group_ids: str | list[str],
     max_nodes: int = 10,
     entity_types: list[str] | None = None,
     center_node_uuid: str | None = None,
@@ -538,8 +516,7 @@ async def search_nodes(
 
     Args:
         query: The search query
-        group_ids: Optional group ID, or list of group IDs, to filter results (a single
-            string is accepted and treated as a one-element list)
+        group_ids: Required group ID or list of group IDs. A single string is treated as a list.
         max_nodes: Maximum number of nodes to return (default: 10)
         entity_types: Optional list of entity type names (node labels) to filter by
         center_node_uuid: Optional UUID of a node to center the search around. Results
@@ -553,16 +530,8 @@ async def search_nodes(
     try:
         client = await graphiti_service.get_client()
 
-        # Accept a scalar group_id or a list; fall back to the default when omitted.
-        group_ids = coerce_group_ids(group_ids)
-        effective_group_ids = (
-            group_ids
-            if group_ids is not None
-            else [config.graphiti.group_id]
-            if config.graphiti.group_id
-            else []
-        )
-        if not effective_group_ids:
+        normalized_group_ids = coerce_group_ids(group_ids)
+        if not normalized_group_ids or any(not group_id for group_id in normalized_group_ids):
             return ErrorResponse(error='At least one group ID is required')
 
         # Create search filters
@@ -570,23 +539,15 @@ async def search_nodes(
             node_labels=entity_types,
         )
 
-        # center_node_uuid is only honored by the node_distance reranker, so select
-        # that recipe when a center node is given (mirroring core's Graphiti.search);
-        # otherwise use RRF.
-        from graphiti_core.search.search_config_recipes import (
-            NODE_HYBRID_SEARCH_NODE_DISTANCE,
-            NODE_HYBRID_SEARCH_RRF,
-        )
-
-        node_config = (
-            NODE_HYBRID_SEARCH_NODE_DISTANCE if center_node_uuid else NODE_HYBRID_SEARCH_RRF
-        )
-        results = await client.search_(
+        # The node_distance reranker uses center_node_uuid to rank nearby nodes.
+        results = await client.search(
             query=query,
-            config=node_config,
-            group_ids=effective_group_ids,
+            group_ids=normalized_group_ids,
+            scope='nodes',
+            limit=max_nodes,
+            reranker='node_distance' if center_node_uuid else 'rrf',
             center_node_uuid=center_node_uuid,
-            search_filter=search_filters,
+            search_filters=search_filters,
         )
 
         # Extract nodes from results
@@ -608,7 +569,7 @@ async def search_nodes(
 @mcp.tool()
 async def search_memory_facts(
     query: str,
-    group_ids: str | list[str] | None = None,
+    group_ids: str | list[str],
     max_facts: int = 10,
     center_node_uuid: str | None = None,
     edge_types: list[str] | None = None,
@@ -621,8 +582,7 @@ async def search_memory_facts(
 
     Args:
         query: The search query
-        group_ids: Optional group ID, or list of group IDs, to filter results (a single
-            string is accepted and treated as a one-element list)
+        group_ids: Required group ID or list of group IDs. A single string is treated as a list.
         max_facts: Maximum number of facts to return (default: 10)
         center_node_uuid: Optional UUID of a node to center the search around
         edge_types: Optional list of edge (fact) type names to filter by
@@ -656,28 +616,23 @@ async def search_memory_facts(
 
         client = await graphiti_service.get_client()
 
-        # Accept a scalar group_id or a list; fall back to the default when omitted.
-        group_ids = coerce_group_ids(group_ids)
-        effective_group_ids = (
-            group_ids
-            if group_ids is not None
-            else [config.graphiti.group_id]
-            if config.graphiti.group_id
-            else []
-        )
+        normalized_group_ids = coerce_group_ids(group_ids)
+        if not normalized_group_ids or any(not group_id for group_id in normalized_group_ids):
+            return ErrorResponse(error='At least one group ID is required')
 
-        relevant_edges = await client.search(
-            group_ids=effective_group_ids,
+        results = await client.search(
+            group_ids=normalized_group_ids,
             query=query,
-            num_results=max_facts,
+            limit=max_facts,
+            scope='edges',
             center_node_uuid=center_node_uuid,
-            search_filter=search_filter,
+            search_filters=search_filter,
         )
 
-        if not relevant_edges:
+        if not results.edges:
             return FactSearchResponse(message='No relevant facts found', facts=[])
 
-        facts = [format_fact_result(edge) for edge in relevant_edges]
+        facts = [format_fact_result(edge) for edge in results.edges]
         return FactSearchResponse(message='Facts retrieved successfully', facts=facts)
     except Exception as e:
         error_msg = str(e)
@@ -686,14 +641,12 @@ async def search_memory_facts(
 
 
 @mcp.tool()
-async def delete_entity_edge(
-    uuid: str, group_id: str | None = None
-) -> SuccessResponse | ErrorResponse:
+async def delete_entity_edge(uuid: str, group_id: str) -> SuccessResponse | ErrorResponse:
     """Delete an entity edge from the graph memory.
 
     Args:
         uuid: UUID of the entity edge to delete
-        group_id: Optional group ID. Falls back to the configured group when omitted or empty.
+        group_id: Required group ID of the entity edge.
     """
     global graphiti_service
 
@@ -703,16 +656,10 @@ async def delete_entity_edge(
     try:
         client = await graphiti_service.get_client()
 
-        effective_group_id = group_id or config.graphiti.group_id
-        driver = (
-            _driver_for_group(client, effective_group_id) if effective_group_id else client.driver
-        )
-        # Get the entity edge by UUID
-        entity_edge = await EntityEdge.get_by_uuid(
-            driver, uuid, group_id=effective_group_id or None
-        )
-        # Delete the edge using its delete method
-        await entity_edge.delete(driver)
+        if not group_id:
+            return ErrorResponse(error='group_id is required')
+        entity_edge = await client.edges.entity.get_by_uuid(uuid, group_id)
+        await client.edges.entity.delete(entity_edge)
         return SuccessResponse(message=f'Entity edge with UUID {uuid} deleted successfully')
     except Exception as e:
         error_msg = str(e)
@@ -721,7 +668,7 @@ async def delete_entity_edge(
 
 
 @mcp.tool()
-async def delete_episode(uuid: str, group_id: str | None = None) -> SuccessResponse | ErrorResponse:
+async def delete_episode(uuid: str, group_id: str) -> SuccessResponse | ErrorResponse:
     """Delete an episode from the graph memory.
 
     Uses Graphiti.remove_episode, which cascades the deletion: entities and facts
@@ -730,7 +677,7 @@ async def delete_episode(uuid: str, group_id: str | None = None) -> SuccessRespo
 
     Args:
         uuid: UUID of the episode to delete
-        group_id: Optional group ID. Falls back to the configured group when omitted or empty.
+        group_id: Required group ID of the episode.
     """
     global graphiti_service
 
@@ -740,13 +687,11 @@ async def delete_episode(uuid: str, group_id: str | None = None) -> SuccessRespo
     try:
         client = await graphiti_service.get_client()
 
-        effective_group_id = group_id or config.graphiti.group_id
-        scoped_client = (
-            _client_for_group(client, effective_group_id) if effective_group_id else client
-        )
+        if not group_id:
+            return ErrorResponse(error='group_id is required')
         # remove_episode cascades cleanup of episode-created entities/edges,
         # unlike EpisodicNode.delete which would orphan them.
-        await scoped_client.remove_episode(uuid, group_id=effective_group_id or None)
+        await client.remove_episode(uuid, group_id=group_id)
         return SuccessResponse(message=f'Episode with UUID {uuid} deleted successfully')
     except Exception as e:
         error_msg = str(e)
@@ -755,12 +700,12 @@ async def delete_episode(uuid: str, group_id: str | None = None) -> SuccessRespo
 
 
 @mcp.tool()
-async def get_entity_edge(uuid: str, group_id: str | None = None) -> dict[str, Any] | ErrorResponse:
+async def get_entity_edge(uuid: str, group_id: str) -> dict[str, Any] | ErrorResponse:
     """Get an entity edge from the graph memory by its UUID.
 
     Args:
         uuid: UUID of the entity edge to retrieve
-        group_id: Optional group ID. Falls back to the configured group when omitted or empty.
+        group_id: Required group ID of the entity edge.
     """
     global graphiti_service
 
@@ -770,14 +715,9 @@ async def get_entity_edge(uuid: str, group_id: str | None = None) -> dict[str, A
     try:
         client = await graphiti_service.get_client()
 
-        effective_group_id = group_id or config.graphiti.group_id
-        driver = (
-            _driver_for_group(client, effective_group_id) if effective_group_id else client.driver
-        )
-        # Get the entity edge directly using the EntityEdge class method
-        entity_edge = await EntityEdge.get_by_uuid(
-            driver, uuid, group_id=effective_group_id or None
-        )
+        if not group_id:
+            return ErrorResponse(error='group_id is required')
+        entity_edge = await client.edges.entity.get_by_uuid(uuid, group_id)
 
         # Use the format_fact_result function to serialize the edge
         # Return the Python dict directly - MCP will handle serialization
@@ -790,14 +730,13 @@ async def get_entity_edge(uuid: str, group_id: str | None = None) -> dict[str, A
 
 @mcp.tool()
 async def get_episodes(
-    group_ids: str | list[str] | None = None,
+    group_ids: str | list[str],
     max_episodes: int = 10,
 ) -> EpisodeSearchResponse | ErrorResponse:
     """Get episodes from the graph memory.
 
     Args:
-        group_ids: Optional group ID, or list of group IDs, to filter results (a single
-            string is accepted and treated as a one-element list)
+        group_ids: Required group ID or list of group IDs. A single string is treated as a list.
         max_episodes: Maximum number of episodes to return (default: 10)
     """
     global graphiti_service
@@ -808,35 +747,18 @@ async def get_episodes(
     try:
         client = await graphiti_service.get_client()
 
-        # Accept a scalar group_id or a list; fall back to the default when omitted.
-        group_ids = coerce_group_ids(group_ids)
-        effective_group_ids = (
-            group_ids
-            if group_ids is not None
-            else [config.graphiti.group_id]
-            if config.graphiti.group_id
-            else []
-        )
-        if not effective_group_ids:
+        normalized_group_ids = coerce_group_ids(group_ids)
+        if not normalized_group_ids or any(not group_id for group_id in normalized_group_ids):
             return ErrorResponse(error='At least one group ID is required')
 
-        # Each non-default group lives in its own graph, so query each group
-        # with a driver bound to that graph and merge the results. FalkorDB
-        # clones share one connection, which drops concurrent queries, so the
-        # loop stays sequential.
-        if effective_group_ids:
-            episodes = []
-            for group_id in effective_group_ids:
-                episodes.extend(
-                    await EpisodicNode.get_by_group_ids(
-                        _driver_for_group(client, group_id), [group_id], limit=max_episodes
-                    )
-                )
-            episodes.sort(
-                key=lambda episode: episode.created_at or datetime.min.replace(tzinfo=UTC),
-                reverse=True,
-            )
-            episodes = episodes[:max_episodes]
+        episodes = await client.nodes.episode.get_by_group_ids(
+            normalized_group_ids, limit=max_episodes
+        )
+        episodes.sort(
+            key=lambda episode: episode.created_at or datetime.min.replace(tzinfo=UTC),
+            reverse=True,
+        )
+        episodes = episodes[:max_episodes]
         if not episodes:
             return EpisodeSearchResponse(message='No episodes found', episodes=[])
 
@@ -866,9 +788,7 @@ async def get_episodes(
 
 
 @mcp.tool()
-async def summarize_saga(
-    saga_name: str, group_id: str | None = None
-) -> SagaSummaryResponse | ErrorResponse:
+async def summarize_saga(saga_name: str, group_id: str) -> SagaSummaryResponse | ErrorResponse:
     """Summarize a saga: an ordered group of related episodes.
 
     Generates (or refreshes) a running summary of the saga's narrative across its
@@ -880,7 +800,7 @@ async def summarize_saga(
 
     Args:
         saga_name: The saga name — the same value passed as ``saga`` to add_memory.
-        group_id: Optional group ID the saga belongs to. Falls back to the default group.
+        group_id: Required group ID that contains the saga.
     """
     global graphiti_service
 
@@ -890,25 +810,18 @@ async def summarize_saga(
     try:
         client = await graphiti_service.get_client()
 
-        effective_group_id = group_id or config.graphiti.group_id
-        if not effective_group_id:
-            return ErrorResponse(error='No group_id provided and no default group_id is configured')
+        if not group_id:
+            return ErrorResponse(error='group_id is required')
 
         # add_memory takes a saga *name*; core keys sagas by (name, group_id) and
         # assigns its own UUID, while summarize_saga requires that UUID. Resolve the
         # name to its UUID within the group before delegating to core.
-        sagas = await SagaNode.get_by_group_ids(
-            _driver_for_group(client, effective_group_id), [effective_group_id]
-        )
+        sagas = await client.nodes.saga.get_by_group_ids([group_id])
         match = next((saga for saga in sagas if saga.name == saga_name), None)
         if match is None:
-            return ErrorResponse(
-                error=f"No saga named '{saga_name}' found in group '{effective_group_id}'"
-            )
+            return ErrorResponse(error=f"No saga named '{saga_name}' found in group '{group_id}'")
 
-        saga_node = await _client_for_group(client, effective_group_id).summarize_saga(
-            match.uuid, group_id=effective_group_id
-        )
+        saga_node = await client.summarize_saga(match.uuid, group_id=group_id)
 
         return SagaSummaryResponse(
             message=f"Saga '{saga_name}' summarized successfully",
@@ -924,7 +837,7 @@ async def summarize_saga(
 
 @mcp.tool()
 async def build_communities(
-    group_ids: str | list[str] | None = None,
+    group_ids: str | list[str],
 ) -> BuildCommunitiesResponse | ErrorResponse:
     """Detect and build community summaries over the graph's entities.
 
@@ -933,9 +846,7 @@ async def build_communities(
     processes the full set of entities for the given group(s).
 
     Args:
-        group_ids: Optional group ID, or list of group IDs, to build communities for.
-            Falls back to the default group when omitted. Pass an explicit list to scope
-            community detection across multiple graphs.
+        group_ids: Required group ID or list of group IDs to build communities for.
     """
     global graphiti_service
 
@@ -945,10 +856,9 @@ async def build_communities(
     try:
         client = await graphiti_service.get_client()
 
-        # Accept a scalar group_id or a list; fall back to the default when omitted.
         normalized_group_ids = coerce_group_ids(group_ids)
-        if normalized_group_ids is None and config.graphiti.group_id:
-            normalized_group_ids = [config.graphiti.group_id]
+        if not normalized_group_ids or any(not group_id for group_id in normalized_group_ids):
+            return ErrorResponse(error='At least one group ID is required')
 
         communities, community_edges = await client.build_communities(
             group_ids=normalized_group_ids
@@ -982,7 +892,7 @@ async def add_triplet(
     edge_name: str,
     fact: str,
     target_node_name: str,
-    group_id: str | None = None,
+    group_id: str,
     source_node_uuid: str | None = None,
     target_node_uuid: str | None = None,
 ) -> TripletResponse | ErrorResponse:
@@ -997,7 +907,7 @@ async def add_triplet(
         edge_name: Relationship/edge type name (e.g. "WORKS_FOR")
         fact: Natural-language statement describing the relationship
         target_node_name: Name of the target entity
-        group_id: Optional group ID. Falls back to the configured group when omitted or empty.
+        group_id: Required group ID for the source, edge, and target.
         source_node_uuid: Optional UUID to reuse an existing source entity. A new UUID is
             generated when omitted.
         target_node_uuid: Optional UUID to reuse an existing target entity. A new UUID is
@@ -1011,33 +921,32 @@ async def add_triplet(
     try:
         client = await graphiti_service.get_client()
 
-        effective_group_id = group_id or config.graphiti.group_id
-        if not effective_group_id:
-            return ErrorResponse(error='No group_id provided and no default group_id is configured')
+        if not group_id:
+            return ErrorResponse(error='group_id is required')
         now = datetime.now(UTC)
 
         source_node = EntityNode(
             uuid=source_node_uuid or str(uuid4()),
             name=source_node_name,
-            group_id=effective_group_id,
+            group_id=group_id,
             created_at=now,
         )
         target_node = EntityNode(
             uuid=target_node_uuid or str(uuid4()),
             name=target_node_name,
-            group_id=effective_group_id,
+            group_id=group_id,
             created_at=now,
         )
         edge = EntityEdge(
             name=edge_name,
             fact=fact,
-            group_id=effective_group_id,
+            group_id=group_id,
             source_node_uuid=source_node.uuid,
             target_node_uuid=target_node.uuid,
             created_at=now,
         )
 
-        result = await _client_for_group(client, effective_group_id).add_triplet(
+        result = await _client_for_group(client, group_id).add_triplet(
             source_node, edge, target_node
         )
 
@@ -1055,7 +964,7 @@ async def add_triplet(
 @mcp.tool()
 async def get_episode_entities(
     episode_uuids: list[str],
-    group_id: str | None = None,
+    group_id: str,
 ) -> EpisodeEntitiesResponse | ErrorResponse:
     """Get the entities (nodes) and facts (edges) created by specific episodes.
 
@@ -1064,7 +973,7 @@ async def get_episode_entities(
 
     Args:
         episode_uuids: List of episode UUIDs to look up provenance for
-        group_id: Optional group ID. Falls back to the configured group when omitted or empty.
+        group_id: Required group ID for the episodes.
     """
     global graphiti_service
 
@@ -1077,13 +986,9 @@ async def get_episode_entities(
     try:
         client = await graphiti_service.get_client()
 
-        effective_group_id = group_id or config.graphiti.group_id
-        scoped_client = (
-            _client_for_group(client, effective_group_id) if effective_group_id else client
-        )
-        results = await scoped_client.get_nodes_and_edges_by_episode(
-            episode_uuids, group_id=effective_group_id or None
-        )
+        if not group_id:
+            return ErrorResponse(error='group_id is required')
+        results = await client.get_nodes_and_edges_by_episode(episode_uuids, group_id=group_id)
 
         return EpisodeEntitiesResponse(
             message=f'Retrieved provenance for {len(episode_uuids)} episode(s)',
@@ -1098,13 +1003,12 @@ async def get_episode_entities(
 
 @mcp.tool()
 async def clear_graph(
-    group_ids: str | list[str] | None = None,
+    group_ids: str | list[str],
 ) -> SuccessResponse | ErrorResponse:
     """Clear all data from the graph for specified group IDs.
 
     Args:
-        group_ids: Optional group ID, or list of group IDs, to clear (a single string is
-            accepted). If not provided, clears the default group.
+        group_ids: Required group ID or list of group IDs to clear. A single string is accepted.
     """
     global graphiti_service
 
@@ -1114,22 +1018,13 @@ async def clear_graph(
     try:
         client = await graphiti_service.get_client()
 
-        # Accept a scalar group_id or a list; fall back to the default when omitted.
-        # (Parenthesized so an explicit group_ids isn't dropped when the configured
-        # default group_id is unset — `or` binds tighter than the ternary.)
-        group_ids = coerce_group_ids(group_ids)
-        effective_group_ids = (
-            group_ids
-            if group_ids is not None
-            else ([config.graphiti.group_id] if config.graphiti.group_id else [])
-        )
-
-        if not effective_group_ids:
+        effective_group_ids = coerce_group_ids(group_ids)
+        if not effective_group_ids or any(not group_id for group_id in effective_group_ids):
             return ErrorResponse(error='No group IDs specified for clearing')
 
-        # Clear data per group: each non-default group lives in its own graph.
+        # clear_data does not route FalkorDB graphs, so clone the driver per group.
         for group_id in effective_group_ids:
-            await clear_data(_driver_for_group(client, group_id), group_ids=[group_id])
+            await clear_data(client.driver.clone(database=group_id), group_ids=[group_id])
 
         return SuccessResponse(
             message=f'Graph data cleared successfully for group IDs: {", ".join(effective_group_ids)}'
@@ -1243,10 +1138,6 @@ async def initialize_server() -> ServerConfig:
 
     # Graphiti-specific arguments
     parser.add_argument(
-        '--group-id',
-        help='Namespace for the graph. If not provided, uses config file or generates random UUID.',
-    )
-    parser.add_argument(
         '--destroy-graph',
         action='store_true',
         help='Destroy all Graphiti graphs on startup',
@@ -1269,7 +1160,6 @@ async def initialize_server() -> ServerConfig:
     logger.info(f'  - LLM: {config.llm.provider} / {config.llm.model}')
     logger.info(f'  - Embedder: {config.embedder.provider} / {config.embedder.model}')
     logger.info(f'  - Database: {config.database.provider}')
-    logger.info(f'  - Group ID: {config.graphiti.group_id}')
     logger.info(f'  - Transport: {config.server.transport}')
 
     # Log graphiti-core version

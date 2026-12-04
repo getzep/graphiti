@@ -81,3 +81,22 @@ Only stable releases are built automatically (pre-release versions are skipped).
 6. You may access the swagger docs at `http://localhost:8000/docs`. You may also access redocs at `http://localhost:8000/redoc`.
 
 7. You may also access the neo4j browser at `http://localhost:7474` (the port depends on the neo4j instance you are using).
+
+## Routes
+
+Pass a group ID on every route that reads, changes, or clears group data.
+
+| Method and route | Group parameter |
+| --- | --- |
+| `POST /messages` | `group_id` in the request body |
+| `POST /entity-node` | `group_id` in the request body |
+| `GET /entity-edge/{uuid}` | Required `group_id` query parameter |
+| `DELETE /entity-edge/{uuid}` | Required `group_id` query parameter |
+| `DELETE /episode/{uuid}` | Required `group_id` query parameter |
+| `GET /episodes/{group_id}` | `group_id` in the path |
+| `POST /search` | Required, non-empty `group_ids` list in the request body |
+| `POST /get-memory` | `group_id` in the request body |
+| `POST /clear` | Required `group_id` query parameter |
+| `DELETE /group/{group_id}` | `group_id` in the path |
+
+The search routes return facts from the `edges` field of Graphiti search results.

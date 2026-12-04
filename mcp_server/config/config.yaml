@@ -73,7 +73,6 @@ database:
       database: ${NEO4J_DATABASE:neo4j}
 
 graphiti:
-  group_id: ${GRAPHITI_GROUP_ID:main}
   entity_types:
     - name: "Preference"
       description: "User preferences, choices, opinions, or selections (PRIORITIZE over most other types except User/Assistant)"

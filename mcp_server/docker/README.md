@@ -21,7 +21,6 @@ Create a `.env` file in this directory with your API keys:
 OPENAI_API_KEY=your-api-key-here
 
 # Optional
-GRAPHITI_GROUP_ID=main
 SEMAPHORE_LIMIT=10
 
 # Database-specific variables (see database sections below)

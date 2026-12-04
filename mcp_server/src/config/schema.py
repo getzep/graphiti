@@ -249,7 +249,6 @@ class EdgeTypeMapEntry(BaseModel):
 class GraphitiAppConfig(BaseModel):
     """Graphiti-specific configuration."""
 
-    group_id: str = Field(default='main', description='Group ID')
     entity_types: list[EntityTypeConfig] = Field(default_factory=list)
     edge_types: list[EdgeTypeConfig] = Field(default_factory=list)
     edge_type_map: list[EdgeTypeMapEntry] = Field(default_factory=list)
@@ -317,8 +316,5 @@ class GraphitiConfig(BaseSettings):
         if getattr(args, 'database_provider', None):
             self.database.provider = args.database_provider
 
-        # Override Graphiti settings
-        if getattr(args, 'group_id', None):
-            self.graphiti.group_id = args.group_id
         if getattr(args, 'destroy_graph', None) is not None:
             self.destroy_graph = args.destroy_graph

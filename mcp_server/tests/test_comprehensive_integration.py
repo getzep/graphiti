@@ -9,11 +9,12 @@ import json
 import os
 import time
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, cast
 
 import pytest
 from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
+from mcp.types import TextContent
 
 
 @dataclass
@@ -37,7 +38,7 @@ class GraphitiTestClient:
 
     def __init__(self, test_group_id: str | None = None):
         self.test_group_id = test_group_id or f'test_{int(time.time())}'
-        self.session = None
+        self.session: ClientSession | None = None
         self.metrics: list[TestMetrics] = []
         self.default_timeout = 30  # seconds
 
@@ -79,13 +80,16 @@ class GraphitiTestClient:
         """Call a tool and capture performance metrics."""
         start_time = time.time()
         timeout = timeout or self.default_timeout
+        session = self.session
+        if session is None:
+            raise RuntimeError('MCP session is not initialized.')
 
         try:
             result = await asyncio.wait_for(
-                self.session.call_tool(tool_name, arguments), timeout=timeout
+                session.call_tool(tool_name, arguments), timeout=timeout
             )
 
-            content = result.content[0].text if result.content else None
+            content = cast(TextContent, result.content[0]).text if result.content else None
             success = True
             details = {'result': content, 'tool': tool_name}
 
@@ -129,7 +133,8 @@ class GraphitiTestClient:
 
         while (time.time() - start_time) < max_wait:
             result, _ = await self.call_tool_with_metrics(
-                'get_episodes', {'group_id': self.test_group_id, 'last_n': 100}
+                'get_episodes',
+                {'group_ids': self.test_group_id, 'max_episodes': 100},
             )
 
             if result:
@@ -152,12 +157,13 @@ class TestCoreOperations:
     async def test_server_initialization(self):
         """Verify server initializes with all required tools."""
         async with GraphitiTestClient() as client:
+            assert client.session is not None
             tools_result = await client.session.list_tools()
             tools = {tool.name for tool in tools_result.tools}
 
             required_tools = {
                 'add_memory',
-                'search_memory_nodes',
+                'search_nodes',
                 'search_memory_facts',
                 'get_episodes',
                 'delete_episode',
@@ -270,8 +276,12 @@ class TestSearchOperations:
 
             # Search for nodes
             result, metric = await client.call_tool_with_metrics(
-                'search_memory_nodes',
-                {'query': 'AI product features', 'group_id': client.test_group_id, 'limit': 10},
+                'search_nodes',
+                {
+                    'query': 'AI product features',
+                    'group_ids': client.test_group_id,
+                    'max_nodes': 10,
+                },
             )
 
             assert metric.success
@@ -300,9 +310,9 @@ class TestSearchOperations:
                 'search_memory_facts',
                 {
                     'query': 'company information',
-                    'group_id': client.test_group_id,
-                    'created_after': '2020-01-01T00:00:00Z',
-                    'limit': 20,
+                    'group_ids': client.test_group_id,
+                    'valid_at_after': '2020-01-01T00:00:00Z',
+                    'max_facts': 20,
                 },
             )
 
@@ -335,8 +345,12 @@ class TestSearchOperations:
 
             # Test semantic + keyword search
             result, metric = await client.call_tool_with_metrics(
-                'search_memory_nodes',
-                {'query': 'Neo4j graph database', 'group_id': client.test_group_id, 'limit': 10},
+                'search_nodes',
+                {
+                    'query': 'Neo4j graph database',
+                    'group_ids': client.test_group_id,
+                    'max_nodes': 10,
+                },
             )
 
             assert metric.success
@@ -366,7 +380,7 @@ class TestEpisodeManagement:
 
             # Test pagination
             result, metric = await client.call_tool_with_metrics(
-                'get_episodes', {'group_id': client.test_group_id, 'last_n': 3}
+                'get_episodes', {'group_ids': client.test_group_id, 'max_episodes': 3}
             )
 
             assert metric.success
@@ -393,7 +407,7 @@ class TestEpisodeManagement:
 
             # Get episode UUID
             result, _ = await client.call_tool_with_metrics(
-                'get_episodes', {'group_id': client.test_group_id, 'last_n': 1}
+                'get_episodes', {'group_ids': client.test_group_id, 'max_episodes': 1}
             )
 
             episodes = json.loads(result) if isinstance(result, str) else result
@@ -431,8 +445,8 @@ class TestEntityAndEdgeOperations:
 
             # Search for nodes to get UUIDs
             result, _ = await client.call_tool_with_metrics(
-                'search_memory_nodes',
-                {'query': 'TechCorp', 'group_id': client.test_group_id, 'limit': 5},
+                'search_nodes',
+                {'query': 'TechCorp', 'group_ids': client.test_group_id, 'max_nodes': 5},
             )
 
             # Note: This test assumes edges are created between entities
@@ -506,7 +520,9 @@ class TestErrorHandling:
             results = await asyncio.gather(*tasks, return_exceptions=True)
 
             # Check that operations were queued successfully
-            successful = sum(1 for r, m in results if m.success)
+            successful = sum(
+                1 for result in results if isinstance(result, tuple) and result[1].success
+            )
             assert successful >= 3  # At least 60% should succeed
 
 
@@ -529,10 +545,10 @@ class TestPerformance:
                     },
                 ),
                 (
-                    'search_memory_nodes',
-                    {'query': 'test', 'group_id': client.test_group_id, 'limit': 10},
+                    'search_nodes',
+                    {'query': 'test', 'group_ids': client.test_group_id, 'max_nodes': 10},
                 ),
-                ('get_episodes', {'group_id': client.test_group_id, 'last_n': 10}),
+                ('get_episodes', {'group_ids': client.test_group_id, 'max_episodes': 10}),
             ]
 
             for tool_name, args in operations:
@@ -544,7 +560,7 @@ class TestPerformance:
                 # Basic latency assertions
                 if tool_name == 'get_episodes':
                     assert metric.duration < 2, f'{tool_name} too slow'
-                elif tool_name == 'search_memory_nodes':
+                elif tool_name == 'search_nodes':
                     assert metric.duration < 10, f'{tool_name} too slow'
 
     @pytest.mark.asyncio

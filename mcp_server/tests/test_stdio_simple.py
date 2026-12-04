@@ -5,9 +5,11 @@ Simple test to verify MCP server works with stdio transport.
 
 import asyncio
 import os
+from typing import cast
 
 from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
+from mcp.types import TextContent
 
 
 async def test_stdio():
@@ -59,17 +61,19 @@ async def test_stdio():
                 )
 
                 if result.content:
-                    print(f'   ✅ Memory added: {result.content[0].text[:100]}')
+                    print(f'   ✅ Memory added: {cast(TextContent, result.content[0]).text[:100]}')
 
                 # Test search
-                print('\n🔍 Testing search_memory_nodes...')
+                print('\n🔍 Testing search_nodes...')
                 result = await session.call_tool(
-                    'search_memory_nodes',
-                    {'query': 'test', 'group_ids': ['test_group'], 'limit': 5},
+                    'search_nodes',
+                    {'query': 'test', 'group_ids': ['test_group'], 'max_nodes': 5},
                 )
 
                 if result.content:
-                    print(f'   ✅ Search completed: {result.content[0].text[:100]}')
+                    print(
+                        f'   ✅ Search completed: {cast(TextContent, result.content[0]).text[:100]}'
+                    )
 
                 print('\n✅ All tests completed successfully!')
                 return True
