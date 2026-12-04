@@ -107,12 +107,11 @@ def _make_graphiti(operations, llm):
         return records, None, None
 
     driver = SimpleNamespace(
-        graph_operations_interface=operations,
         execute_query=AsyncMock(side_effect=execute_query),
     )
     driver._database = 'graph-1'
 
-    async def get_saga_by_uuid(executor, uuid):
+    async def get_saga_by_uuid(executor, uuid, _group_id):
         return await operations.saga_node_get_by_uuid(SagaNode, executor, uuid)
 
     async def save_saga(executor, saga):

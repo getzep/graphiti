@@ -60,9 +60,6 @@ from graphiti_core.driver.relate import (
     Temporal,
     Vector,
 )
-from graphiti_core.driver.relate.graph_operations_interface import (
-    RelateGraphOperationsInterface,
-)
 from graphiti_core.driver.relate.operations import (
     RelateCommunityEdgeOperations,
     RelateCommunityNodeOperations,
@@ -232,9 +229,6 @@ class RelateDriver(GraphDriver):
         self._next_episode_edge_ops = RelateNextEpisodeEdgeOperations()
         self._search_ops = RelateSearchOperations()
         self._graph_ops = RelateGraphMaintenanceOperations()
-
-        # The legacy graph operations interface delegates to the operations above.
-        self.graph_operations_interface = RelateGraphOperationsInterface()
 
     @classmethod
     async def open(

@@ -19,13 +19,24 @@ from __future__ import annotations
 import logging
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, patch
 
 import pytest
 
 relate = pytest.importorskip('relate')
 
 from graphiti_core.driver.driver import GraphProvider  # noqa: E402
+from graphiti_core.driver.operation_utils import (  # noqa: E402
+    require_community_edge_ops,
+    require_community_node_ops,
+    require_entity_edge_ops,
+    require_entity_node_ops,
+    require_episode_node_ops,
+    require_episodic_edge_ops,
+    require_has_episode_edge_ops,
+    require_next_episode_edge_ops,
+    require_saga_node_ops,
+)
 from graphiti_core.driver.operations import (  # noqa: E402
     CommunityEdgeOperations,
     CommunityNodeOperations,
@@ -158,6 +169,79 @@ async def test_provider_identity_and_operations(driver: RelateDriver):
     assert isinstance(driver.graph_ops, GraphMaintenanceOperations)
 
     await driver.health_check()
+
+
+@pytest.mark.parametrize(
+    ('require_ops', 'attribute'),
+    [
+        (require_entity_node_ops, 'entity_node_ops'),
+        (require_community_node_ops, 'community_node_ops'),
+        (require_entity_edge_ops, 'entity_edge_ops'),
+        (require_episodic_edge_ops, 'episodic_edge_ops'),
+        (require_community_edge_ops, 'community_edge_ops'),
+        (require_episode_node_ops, 'episode_node_ops'),
+        (require_has_episode_edge_ops, 'has_episode_edge_ops'),
+        (require_next_episode_edge_ops, 'next_episode_edge_ops'),
+        (require_saga_node_ops, 'saga_node_ops'),
+    ],
+)
+def test_require_ops_returns_driver_operations(require_ops, attribute):
+    driver = RelateDriver()
+
+    assert require_ops(driver) is getattr(driver, attribute)
+
+
+async def test_require_entity_node_ops_uses_supplied_labels():
+    driver = RelateDriver()
+    execute_query = AsyncMock(return_value=([], None, None))
+
+    with patch.object(driver, 'execute_query', execute_query):
+        await require_entity_node_ops(driver).get_by_attribute_values(
+            driver, 'g1', {'email': 'a@example.com'}, ['Person'], 10
+        )
+
+    assert 'MATCH (n:Entity:Person)' in execute_query.await_args.args[0]
+
+
+async def test_require_entity_node_ops_load_embeddings_uses_supplied_group_id():
+    driver = RelateDriver()
+    node = EntityNode(uuid='node-1', name='Alice', group_id='g1')
+    execute_query = AsyncMock(return_value=([{'name_embedding': [1.0]}], None, None))
+
+    with patch.object(driver, 'execute_query', execute_query):
+        await require_entity_node_ops(driver).load_embeddings(driver, node, 'g2')
+
+    assert execute_query.await_args.kwargs['group_id'] == 'g2'
+
+
+async def test_require_community_node_ops_load_embedding_uses_supplied_group_id():
+    driver = RelateDriver()
+    node = CommunityNode(uuid='community-1', name='Team', group_id='g1')
+    execute_query = AsyncMock(return_value=([{'name_embedding': [1.0]}], None, None))
+
+    with patch.object(driver, 'execute_query', execute_query):
+        await require_community_node_ops(driver).load_name_embedding(driver, node, 'g2')
+
+    assert execute_query.await_args.kwargs['group_id'] == 'g2'
+
+
+async def test_require_entity_edge_ops_load_embeddings_uses_supplied_group_id():
+    driver = RelateDriver()
+    edge = EntityEdge(
+        uuid='edge-1',
+        group_id='g1',
+        source_node_uuid='node-1',
+        target_node_uuid='node-2',
+        name='KNOWS',
+        fact='Alice knows Bob',
+        created_at=datetime(2026, 1, 1, tzinfo=UTC),
+    )
+    execute_query = AsyncMock(return_value=([{'fact_embedding': [1.0]}], None, None))
+
+    with patch.object(driver, 'execute_query', execute_query):
+        await require_entity_edge_ops(driver).load_embeddings(driver, edge, 'g2')
+
+    assert execute_query.await_args.kwargs['group_id'] == 'g2'
 
 
 # --- Query translation unit tests -------------------------------------------

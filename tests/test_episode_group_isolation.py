@@ -83,7 +83,6 @@ class StubDriver:
     provider = GraphProvider.NEO4J
 
     def __init__(self, records: list[dict[str, Any]] | None = None):
-        self.graph_operations_interface: Any = None
         self.entity_edge_ops = Neo4jEntityEdgeOperations()
         self.episode_node_ops = Neo4jEpisodeNodeOperations()
         self.entity_node_ops = Mock()

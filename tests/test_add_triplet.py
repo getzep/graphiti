@@ -869,7 +869,6 @@ async def test_add_triplet_passes_caller_episode_to_edge_dedupe(
     mock_llm_client, mock_embedder, mock_cross_encoder_client
 ):
     graph_driver = Mock()
-    graph_driver.graph_operations_interface = None
     graph_driver.__class__ = GraphDriver
     graphiti = Graphiti(
         graph_driver=graph_driver,
@@ -958,7 +957,6 @@ async def test_add_triplet_builds_dedupe_episode_when_caller_omits_it(
     mock_llm_client, mock_embedder, mock_cross_encoder_client
 ):
     graph_driver = Mock()
-    graph_driver.graph_operations_interface = None
     graph_driver.__class__ = GraphDriver
     graphiti = Graphiti(
         graph_driver=graph_driver,
