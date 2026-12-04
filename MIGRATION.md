@@ -145,4 +145,5 @@ REST server:
 
 - `GET /entity-edge/{uuid}`, `DELETE /entity-edge/{uuid}`, and `DELETE /episode/{uuid}` need the `group_id` query parameter, for example `DELETE /episode/<uuid>?group_id=my-group`.
 - `POST /search` needs a `group_ids` list with at least one group ID.
-- `POST /clear` continues to clear the whole database.
+- `POST /clear` continues to clear the whole database on Neo4j. On FalkorDB, `POST /clear` clears only the configured graph (`FALKORDB_DATABASE`). Each group has a separate FalkorDB graph, so use `DELETE /group/{group_id}` to delete the data of a group.
+- `DELETE /group/{group_id}` deletes only the data that has this group ID. On FalkorDB, it does not delete data from Graphiti 0.x that is still in the configured graph. Move that data to its group graph before you upgrade.

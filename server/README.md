@@ -84,8 +84,9 @@ Only stable releases are built automatically (pre-release versions are skipped).
 
 ## Routes
 
-Pass a group ID on each route that reads or changes group data. `POST /clear` clears the whole
-database.
+Pass a group ID on each route that reads or changes group data. On Neo4j, `POST /clear` clears the
+whole database. On FalkorDB, each group has a separate graph, and `POST /clear` clears only the
+configured graph (`FALKORDB_DATABASE`). Use `DELETE /group/{group_id}` to delete the data of a group.
 
 | Method and route | Group parameter |
 | --- | --- |
@@ -97,7 +98,7 @@ database.
 | `GET /episodes/{group_id}` | `group_id` in the path |
 | `POST /search` | Required, non-empty `group_ids` list in the request body |
 | `POST /get-memory` | `group_id` in the request body |
-| `POST /clear` | No group parameter; clears the whole database |
+| `POST /clear` | No group parameter; clears the whole Neo4j database or the configured FalkorDB graph |
 | `DELETE /group/{group_id}` | `group_id` in the path |
 
 The search routes return facts from the `edges` field of Graphiti search results.
