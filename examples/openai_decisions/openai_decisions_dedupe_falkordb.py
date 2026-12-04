@@ -165,8 +165,8 @@ async def main(falkor_driver: FalkorDriver, group_id: str):
         # GROUP RESULTS
         #################################################
 
-        edges = await graphiti.driver.entity_edge_ops.get_by_group_ids(graphiti.driver, [group_id])
-        nodes = await graphiti.driver.entity_node_ops.get_by_group_ids(graphiti.driver, [group_id])
+        edges = await graphiti.edges.entity.get_by_group_ids([group_id])
+        nodes = await graphiti.nodes.entity.get_by_group_ids([group_id])
 
         print('\nAll entity facts:')
         for edge in edges:

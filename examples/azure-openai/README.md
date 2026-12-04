@@ -94,7 +94,6 @@ azure_client = AsyncOpenAI(
 # Create LLM and Embedder clients
 llm_client = AzureOpenAILLMClient(
     azure_client=azure_client,
-    config=LLMConfig(model=azure_deployment)
 )
 llm_runtime = LLMRuntime(model=LLMTransport(llm_client).model(azure_deployment))
 embedder_client = AzureOpenAIEmbedderClient(
@@ -132,7 +131,7 @@ Graphiti combines multiple search strategies:
 - Verify your endpoint URL is correct (should end in `.openai.azure.com`)
 - Check that your API key is valid
 - Ensure your deployment names match actual deployments in Azure
-- Verify API version is supported by your deployment
+- Verify that the endpoint supports the v1 API (`/openai/v1/`)
 
 ### Neo4j Connection Issues
 

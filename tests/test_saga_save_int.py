@@ -25,7 +25,7 @@ from graphiti_core.graphiti import Graphiti
 from graphiti_core.llm_client import LLMClient
 from graphiti_core.nodes import EpisodeType
 from graphiti_core.utils.datetime_utils import utc_now
-from tests.helpers_test import GraphProvider
+from tests.helpers_test import GraphProvider, group_id
 from tests.llm_runtime_helpers import make_llm_runtime
 
 pytestmark = pytest.mark.integration
@@ -52,7 +52,6 @@ async def test_saga_fields_round_trip_through_episode_ingestion(graph_driver, mo
         embedder=mock_embedder,
         cross_encoder=Mock(spec=CrossEncoderClient),
     )
-    group_id = graph_driver._database
     saga_name = f'saga-{uuid4()}'
     start = utc_now()
     episodes = []
