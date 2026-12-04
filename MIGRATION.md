@@ -82,10 +82,14 @@ Graphiti 1.0 removes these helpers and constants:
 - `ChangeSetRejected` and `GraphMaintenanceOperations.determine_entity_community`.
 - `get_saga_node_save_bulk_query`, `filter_existing_duplicate_of_edges`, and `concatenate_timeline`.
 - `hybrid_node_search`, `get_relevant_nodes`, `get_relevant_edges`, and `get_edge_invalidation_candidates`.
+- `get_episodic_edge_from_record`, `get_community_edge_from_record`, `get_has_episode_edge_from_record`, and `get_next_episode_edge_from_record`.
+- `HAS_EPISODE_EDGE_SAVE_BULK`, `NEXT_EPISODE_EDGE_SAVE_BULK`, and `graphiti_core.driver.fulltext.build_fulltext_query`.
+- The `calculate_cosine_similarity` re-export from `graphiti_core.search.search_utils`. Import it from `graphiti_core.search.search_utils_helpers`.
+- The `batch_size` argument of `RelateSearchOperations.get_embeddings_for_nodes` and `RelateSearchOperations.get_embeddings_for_edges`.
 
 Remove imports and calls to these names. Use explicit group IDs instead of `get_default_group_id`. A change-set hook can raise any exception. The graph maintenance API has no replacement for `determine_entity_community`.
 
-The base driver and the FalkorDB driver no longer define `fulltext_syntax`. The Relate driver retains its driver-specific attribute. `GraphDriverSession.provider` is removed.
+No driver defines `fulltext_syntax`. `GraphDriverSession.provider` is removed.
 
 Neptune no longer defines `_delete_all_data`. Call `driver.graph_ops.clear_data(driver)` to clear data.
 
