@@ -22,7 +22,6 @@ from time import time
 from typing import TYPE_CHECKING, Any, LiteralString
 from uuid import uuid4
 
-from dotenv import load_dotenv
 from pydantic import BaseModel
 
 from graphiti_core.cross_encoder.client import CrossEncoderClient
@@ -152,8 +151,6 @@ if TYPE_CHECKING:
     from graphiti_core.ingestion.scheduler import ConcurrentIngestor
 
 logger = logging.getLogger(__name__)
-
-load_dotenv()
 
 # Episode text is packed under 100k characters. The assembled prompt adds the
 # existing summary (up to SAGA_SUMMARY_MAX_CHARS), template, and schema on top
