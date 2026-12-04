@@ -173,9 +173,8 @@ The startup script launches FalkorDB as a background daemon, waits for it to be 
 /app/mcp/                    # MCP server application
 ├── main.py
 ├── src/
-├── config/
-│   └── config.yaml          # FalkorDB-specific configuration
-└── .graphiti-core-version   # Installed version info
+└── config/
+    └── config.yaml          # FalkorDB-specific configuration
 
 /var/lib/falkordb/data/      # Persistent graph storage
 /var/lib/falkordb/browser/   # FalkorDB Browser web UI
