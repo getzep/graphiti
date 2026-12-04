@@ -49,7 +49,6 @@ from graphiti_core.search.search_utils import (
 )
 from graphiti_core.utils.bulk_utils import add_nodes_and_edges_bulk
 from graphiti_core.utils.maintenance.community_operations import (
-    determine_entity_community,
     get_community_clusters,
     remove_communities,
 )
@@ -1284,7 +1283,9 @@ async def test_determine_entity_community(graph_driver, mock_embedder):
     assert edge_count == 6
 
     # Determine entity community
-    community, is_new = await determine_entity_community(graph_driver, entity_node_4)
+    community, is_new = await graph_driver.graph_ops.determine_entity_community(
+        graph_driver, entity_node_4
+    )
     assert community.name == community_node_1.name
     assert is_new
 
@@ -1298,7 +1299,9 @@ async def test_determine_entity_community(graph_driver, mock_embedder):
     await graph_driver.community_edge_ops.save(graph_driver, community_edge_4)
 
     # Determine entity community again
-    community, is_new = await determine_entity_community(graph_driver, entity_node_4)
+    community, is_new = await graph_driver.graph_ops.determine_entity_community(
+        graph_driver, entity_node_4
+    )
     assert community.name == community_node_1.name
     assert not is_new
 

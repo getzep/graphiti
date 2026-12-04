@@ -22,7 +22,6 @@ from time import time
 from typing import TYPE_CHECKING, Any, LiteralString
 from uuid import uuid4
 
-from dotenv import load_dotenv
 from pydantic import BaseModel
 
 from graphiti_core.cross_encoder.client import CrossEncoderClient
@@ -109,7 +108,6 @@ from graphiti_core.utils.datetime_utils import ensure_utc, utc_now
 from graphiti_core.utils.maintenance.community_operations import (
     build_communities,
     remove_communities,
-    update_community,
 )
 from graphiti_core.utils.maintenance.dedup_helpers import normalize_string_exact
 from graphiti_core.utils.maintenance.edge_operations import (
@@ -148,8 +146,6 @@ if TYPE_CHECKING:
     from graphiti_core.ingestion.scheduler import ConcurrentIngestor
 
 logger = logging.getLogger(__name__)
-
-load_dotenv()
 
 # Episode text is packed under 100k characters. The assembled prompt adds the
 # existing summary (up to SAGA_SUMMARY_MAX_CHARS), template, and schema on top
@@ -315,8 +311,7 @@ class Graphiti:
             configured. Tune `max_coroutines` with that in mind when sizing for
             tight LLM rate-limits.
 
-            Carve-out: when a `GraphDriver` implements
-            `graph_operations_interface.get_community_clusters`, that path is
+            Carve-out: the Relate `graph_ops.get_community_clusters` path is
             serial inside the driver and does not honour `max_coroutines`.
             Community-build concurrency outside the cluster lookup (LLM
             summarization fan-out) is bounded as documented above.
@@ -581,19 +576,6 @@ class Graphiti:
         """Find the most recent episode UUID in a saga, excluding the current one."""
         driver = driver or self.driver
 
-        if driver.graph_operations_interface:
-            try:
-                previous_episode_uuid = (
-                    await driver.graph_operations_interface.saga_get_previous_episode_uuid(
-                        driver, saga_uuid, current_episode_uuid
-                    )
-                )
-                if previous_episode_uuid is not None:
-                    await get_episode_by_uuid(driver, previous_episode_uuid, group_id=group_id)
-                return previous_episode_uuid
-            except NotImplementedError:
-                pass
-
         records, _, _ = await driver.execute_query(
             """
             MATCH (s:Saga {uuid: $saga_uuid, group_id: $group_id})
@@ -610,25 +592,6 @@ class Graphiti:
         )
         if records:
             return records[0]['uuid']
-        return None
-
-    async def _saga_get_episode_contents(
-        self,
-        saga_uuid: str,
-        group_id: str,
-        since: datetime | None = None,
-        limit: int = 200,
-        driver: GraphDriver | None = None,
-    ) -> list[tuple[str, datetime | None, datetime]] | None:
-        """Retrieve (content, valid_at, created_at) episodes, using IoC if available."""
-        driver = driver or self.driver
-        if driver.graph_operations_interface:
-            try:
-                return await driver.graph_operations_interface.saga_get_episode_contents(
-                    driver, saga_uuid, since=since, limit=limit
-                )
-            except NotImplementedError:
-                pass
         return None
 
     async def summarize_saga(
@@ -689,50 +652,45 @@ class Graphiti:
         since = saga.last_summarized_at
         existing_summary = truncate_at_sentence(saga.summary or '', SAGA_SUMMARY_MAX_CHARS)
 
-        # Try IoC interface first, fall back to raw Cypher
-        episodes_data = await self._saga_get_episode_contents(
-            saga_id, group_id, since=since, limit=max_episodes, driver=driver
-        )
-        if episodes_data is None:
-            if since is not None:
-                records, _, _ = await driver.execute_query(
-                    """
-                    MATCH (s:Saga {uuid: $saga_uuid, group_id: $group_id})
-                          -[:HAS_EPISODE]->(e:Episodic {group_id: $group_id})
-                    WHERE e.group_id = s.group_id AND e.created_at IS NOT NULL AND e.created_at > $since
-                    RETURN e.content AS content, e.valid_at AS valid_at, e.created_at AS created_at
-                    ORDER BY e.created_at ASC, e.valid_at ASC
-                    LIMIT $limit
-                    """,
-                    saga_uuid=saga_id,
-                    group_id=group_id,
-                    since=since,
-                    limit=max_episodes,
-                    routing_='r',
-                )
-            else:
-                records, _, _ = await driver.execute_query(
-                    """
-                    MATCH (s:Saga {uuid: $saga_uuid, group_id: $group_id})
-                          -[:HAS_EPISODE]->(e:Episodic {group_id: $group_id})
-                    WHERE e.group_id = s.group_id AND e.created_at IS NOT NULL
-                    RETURN e.content AS content, e.valid_at AS valid_at, e.created_at AS created_at
-                    ORDER BY e.created_at ASC, e.valid_at ASC
-                    LIMIT $limit
-                    """,
-                    saga_uuid=saga_id,
-                    group_id=group_id,
-                    limit=max_episodes,
-                    routing_='r',
-                )
-            from graphiti_core.helpers import parse_db_date
+        if since is not None:
+            records, _, _ = await driver.execute_query(
+                """
+                MATCH (s:Saga {uuid: $saga_uuid, group_id: $group_id})
+                      -[:HAS_EPISODE]->(e:Episodic {group_id: $group_id})
+                WHERE e.group_id = s.group_id AND e.created_at IS NOT NULL AND e.created_at > $since
+                RETURN e.content AS content, e.valid_at AS valid_at, e.created_at AS created_at
+                ORDER BY e.created_at ASC, e.valid_at ASC
+                LIMIT $limit
+                """,
+                saga_uuid=saga_id,
+                group_id=group_id,
+                since=since,
+                limit=max_episodes,
+                routing_='r',
+            )
+        else:
+            records, _, _ = await driver.execute_query(
+                """
+                MATCH (s:Saga {uuid: $saga_uuid, group_id: $group_id})
+                      -[:HAS_EPISODE]->(e:Episodic {group_id: $group_id})
+                WHERE e.group_id = s.group_id AND e.created_at IS NOT NULL
+                RETURN e.content AS content, e.valid_at AS valid_at, e.created_at AS created_at
+                ORDER BY e.created_at ASC, e.valid_at ASC
+                LIMIT $limit
+                """,
+                saga_uuid=saga_id,
+                group_id=group_id,
+                limit=max_episodes,
+                routing_='r',
+            )
+        from graphiti_core.helpers import parse_db_date
 
-            episodes_data = []
-            for r in records:
-                content = r.get('content')
-                created_at = parse_db_date(r.get('created_at'))
-                if content and created_at is not None:
-                    episodes_data.append((content, parse_db_date(r.get('valid_at')), created_at))
+        episodes_data: list[tuple[str, datetime | None, datetime]] = []
+        for r in records:
+            content = r.get('content')
+            created_at = parse_db_date(r.get('created_at'))
+            if content and created_at is not None:
+                episodes_data.append((content, parse_db_date(r.get('valid_at')), created_at))
 
         if not episodes_data:
             saga._summary_episodes_fetched = 0
@@ -1537,14 +1495,6 @@ class Graphiti:
         if driver is None:
             driver = self.clients.driver
 
-        if driver.graph_operations_interface:
-            try:
-                return await driver.graph_operations_interface.retrieve_episodes(
-                    driver, reference_time, last_n, group_ids, source, saga
-                )
-            except NotImplementedError:
-                pass
-
         return await retrieve_episodes(driver, reference_time, last_n, group_ids, source, saga)
 
     def _resolve_request_scope(self, group_id: str) -> tuple[str, GraphDriver, GraphitiClients]:
@@ -1571,7 +1521,6 @@ class Graphiti:
         reference_time: datetime,
         source: EpisodeType = EpisodeType.message,
         uuid: str | None = None,
-        update_communities: bool = False,
         entity_types: dict[str, type[BaseModel]] | None = None,
         excluded_entity_types: list[str] | None = None,
         previous_episode_uuids: list[str] | None = None,
@@ -1606,8 +1555,6 @@ class Graphiti:
             An id for the graph partition the episode is a part of.
         uuid : str | None
             Optional uuid of the episode.
-        update_communities : bool
-            Optional. Whether to update communities with new node information
         entity_types : dict[str, BaseModel] | None
             Optional. Dictionary mapping entity type names to their Pydantic model definitions.
         excluded_entity_types : list[str] | None
@@ -1670,11 +1617,6 @@ class Graphiti:
             await get_episode_by_uuid(driver, saga_previous_episode_uuid, group_id=group_id)
 
         if self._concurrent_ingestion_enabled(group_id):
-            if update_communities:
-                raise ValueError(
-                    'update_communities=True has no support in concurrent ingestion. '
-                    'Call build_communities after the ingestion.'
-                )
             if uuid is not None:
                 await get_episode_by_uuid(driver, uuid, group_id=group_id)
             if previous_episode_uuids is not None:
@@ -1828,24 +1770,6 @@ class Graphiti:
                     clients=clients,
                 )
 
-                # Update communities if requested
-                communities = []
-                community_edges = []
-                if update_communities:
-                    communities, community_edges = await semaphore_gather(
-                        *[
-                            update_community(
-                                driver,
-                                clients.llm_client,
-                                clients.embedder,
-                                node,
-                                clients=clients,
-                            )
-                            for node in nodes
-                        ],
-                        max_coroutines=self.max_coroutines,
-                    )
-
                 end = time()
 
                 # Add span attributes
@@ -1861,8 +1785,6 @@ class Graphiti:
                         'previous_episodes.count': len(previous_episodes),
                         'entity_types.count': len(entity_types) if entity_types else 0,
                         'edge_types.count': len(edge_types) if edge_types else 0,
-                        'update_communities': update_communities,
-                        'communities.count': len(communities) if update_communities else 0,
                         'duration_ms': (end - start) * 1000,
                     }
                 )
@@ -1874,8 +1796,8 @@ class Graphiti:
                     episodic_edges=episodic_edges,
                     nodes=hydrated_nodes,
                     edges=entity_edges,
-                    communities=communities,
-                    community_edges=community_edges,
+                    communities=[],
+                    community_edges=[],
                 )
 
             except Exception as e:

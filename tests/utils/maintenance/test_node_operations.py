@@ -45,7 +45,6 @@ from tests.llm_runtime_helpers import make_llm_runtime
 
 def _make_clients():
     driver = MagicMock()
-    driver.graph_operations_interface = None
     driver.execute_query = AsyncMock(return_value=([], None, None))
     driver.entity_node_ops = MagicMock()
     driver.entity_node_ops.get_by_attribute_values = AsyncMock(return_value=[])

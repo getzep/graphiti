@@ -28,22 +28,10 @@ from graphiti_core.driver.driver import (
     GraphDriverSession,
     GraphProvider,
 )
-from graphiti_core.driver.graph_operations.graph_operations import GraphOperationsInterface
-from graphiti_core.driver.operations.episode_node_ops import serialize_episode_metadata
 from graphiti_core.edges import Edge, EntityEdge, EpisodicEdge, create_entity_edge_embeddings
 from graphiti_core.embedder import EmbedderClient
 from graphiti_core.graphiti_types import GraphitiClients
 from graphiti_core.helpers import normalize_l2, semaphore_gather
-from graphiti_core.models.edges.edge_db_queries import (
-    get_entity_edge_save_bulk_query,
-    get_entity_edge_update_bulk_query,
-    get_episodic_edge_save_bulk_query,
-)
-from graphiti_core.models.nodes.node_db_queries import (
-    get_entity_node_save_bulk_query,
-    get_entity_node_update_bulk_query,
-    get_episode_node_save_bulk_query,
-)
 from graphiti_core.nodes import EntityNode, EpisodeType, EpisodicNode
 from graphiti_core.utils.maintenance.dedup_helpers import (
     DedupResolutionState,
@@ -252,34 +240,6 @@ async def _entity_edge_record(edge: EntityEdge, embedder: EmbedderClient) -> dic
     return edge_data
 
 
-# The operations of `graph_operations_interface` that the commit and the enrichment of
-# concurrent ingestion call. These operations have no Cypher fallback.
-INGESTION_INTERFACE_OPERATIONS = (
-    'episodic_node_save_bulk',
-    'node_save_bulk',
-    'episodic_edge_save_bulk',
-    'edge_save_bulk',
-    'node_update_bulk',
-    'edge_update_bulk',
-)
-
-
-def missing_ingestion_interface_operations(driver: GraphDriver) -> list[str]:
-    """Return the operations of concurrent ingestion that the interface of the driver lacks.
-
-    An operation that the interface class does not override is missing. The result is
-    empty for a driver with no `graph_operations_interface`.
-    """
-    interface = driver.graph_operations_interface
-    if not interface:
-        return []
-    return sorted(
-        name
-        for name in INGESTION_INTERFACE_OPERATIONS
-        if getattr(type(interface), name, None) in (None, getattr(GraphOperationsInterface, name))
-    )
-
-
 async def update_entity_edges_tx(
     tx: GraphDriverSession,
     entity_edges: list[EntityEdge],
@@ -290,11 +250,7 @@ async def update_entity_edges_tx(
     if not entity_edges:
         return
     edges = [await _entity_edge_record(edge, embedder) for edge in entity_edges]
-    if driver.graph_operations_interface:
-        await driver.graph_operations_interface.edge_update_bulk(None, driver, tx, edges)
-        return
-    query = get_entity_edge_update_bulk_query(driver.provider)
-    await tx.run(query, entity_edges=edges)
+    await driver.graph_ops.update_entity_edges_bulk(driver, tx, edges)
 
 
 async def update_entity_nodes_tx(
@@ -307,11 +263,7 @@ async def update_entity_nodes_tx(
     if not entity_nodes:
         return
     nodes = [await _entity_node_record(node, embedder) for node in entity_nodes]
-    if driver.graph_operations_interface:
-        await driver.graph_operations_interface.node_update_bulk(None, driver, tx, nodes)
-        return
-    query = get_entity_node_update_bulk_query(driver.provider, nodes)
-    await tx.run(query, nodes=nodes)
+    await driver.graph_ops.update_entity_nodes_bulk(driver, tx, nodes)
 
 
 async def add_nodes_and_edges_bulk_tx(
@@ -331,32 +283,9 @@ async def add_nodes_and_edges_bulk_tx(
     nodes = [await _entity_node_record(node, embedder) for node in entity_nodes]
     edges = [await _entity_edge_record(edge, embedder) for edge in entity_edges]
 
-    if driver.graph_operations_interface:
-        await driver.graph_operations_interface.episodic_node_save_bulk(None, driver, tx, episodes)
-        await driver.graph_operations_interface.node_save_bulk(None, driver, tx, nodes)
-        await driver.graph_operations_interface.episodic_edge_save_bulk(
-            None, driver, tx, episodic_edges
-        )
-        await driver.graph_operations_interface.edge_save_bulk(None, driver, tx, edges)
-
-    else:
-        for episode in episodes:
-            episode['episode_metadata'] = serialize_episode_metadata(
-                episode.get('episode_metadata')
-            )
-        await tx.run(get_episode_node_save_bulk_query(driver.provider), episodes=episodes)
-        await tx.run(
-            get_entity_node_save_bulk_query(driver.provider, nodes),
-            nodes=nodes,
-        )
-        await tx.run(
-            get_episodic_edge_save_bulk_query(driver.provider),
-            episodic_edges=[edge.model_dump() for edge in episodic_edges],
-        )
-        await tx.run(
-            get_entity_edge_save_bulk_query(driver.provider),
-            entity_edges=edges,
-        )
+    await driver.graph_ops.add_nodes_and_edges_bulk(
+        driver, tx, episodes, episodic_edges, nodes, edges
+    )
 
 
 async def extract_nodes_and_edges_bulk(

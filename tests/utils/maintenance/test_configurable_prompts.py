@@ -53,7 +53,6 @@ def _make_clients(custom_library=None) -> GraphitiClients:
         return_value={'extracted_entities': [], 'edges': [], 'entity_resolutions': []}
     )
     driver = MagicMock()
-    driver.graph_operations_interface = None
     return GraphitiClients.model_construct(
         driver=driver,
         embedder=MagicMock(),
@@ -433,43 +432,6 @@ async def test_community_summary_description_uses_configured_prompt_library():
     args, kwargs = clients.llm_client.generate_response.await_args
     assert args[0][0].content.startswith(marker)
     assert kwargs['prompt_name'] == 'summarize_nodes.summary_description'
-
-
-@pytest.mark.asyncio
-async def test_update_community_uses_configured_prompt_library(monkeypatch):
-    marker = 'CUSTOM_UPDATE_COMMUNITY'
-    lib = create_prompt_library({'summarize_nodes': {'summarize_pair': _marker_prompt(marker)}})
-    community = MagicMock()
-    community.summary = 'old'
-    community.name = 'old'
-    community.generate_name_embedding = AsyncMock()
-
-    monkeypatch.setattr(
-        community_ops,
-        'determine_entity_community',
-        AsyncMock(return_value=(community, False)),
-    )
-    monkeypatch.setattr(
-        community_ops,
-        'generate_summary_description',
-        AsyncMock(return_value='new-name'),
-    )
-
-    clients = _make_clients(lib)
-    clients.llm_client.generate_response = AsyncMock(return_value={'summary': 'new'})
-    clients.driver.community_node_ops.save = AsyncMock()
-    clients.driver.community_edge_ops.save = AsyncMock()
-    entity = EntityNode(name='Alice', group_id='group', labels=['Entity'], summary='entity')
-    await community_ops.update_community(
-        clients.driver,
-        clients.llm_client,
-        clients.embedder,
-        entity,
-        clients=clients,
-    )
-    args, kwargs = clients.llm_client.generate_response.await_args
-    assert args[0][0].content.startswith(marker)
-    clients.driver.community_node_ops.save.assert_awaited_once_with(clients.driver, community)
 
 
 @pytest.mark.asyncio

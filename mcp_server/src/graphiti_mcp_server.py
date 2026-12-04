@@ -151,8 +151,8 @@ information while its history is preserved.
 Core tools:
 - add_memory: add an episode (text, message, or JSON). Supports reference_time (bi-temporal),
   excluded_entity_types and custom_extraction_instructions to steer extraction,
-  previous_episode_uuids to supply explicit context, update_communities to refresh community summaries,
-  and saga / saga_previous_episode_uuid to associate the episode with an ordered saga.
+  previous_episode_uuids to supply explicit context and saga / saga_previous_episode_uuid to
+  associate the episode with an ordered saga.
 - add_triplet: write a single fact (source entity -> fact -> target entity) directly, bypassing
   extraction. graphiti-core resolves/deduplicates the endpoint entities and generates embeddings.
 - search_nodes: semantic + keyword + graph search over entities, optionally filtered by entity type
@@ -411,7 +411,6 @@ async def add_memory(
     excluded_entity_types: list[str] | None = None,
     custom_extraction_instructions: str | None = None,
     previous_episode_uuids: list[str] | None = None,
-    update_communities: bool = False,
     saga: str | None = None,
     saga_previous_episode_uuid: str | None = None,
 ) -> SuccessResponse | ErrorResponse:
@@ -447,8 +446,6 @@ async def add_memory(
                                  to the extraction model for this episode only.
         previous_episode_uuids (list[str], optional): Explicit list of prior episode UUIDs to use
                                  as conversational/contextual history. Overrides automatic retrieval.
-        update_communities (bool, optional): When True, incrementally update community summaries to
-                                 reflect entities affected by this episode. Defaults to False.
         saga (str, optional): Name/id of a saga to associate this episode with. Sagas group related
                                  episodes so their evolving narrative can be summarized via summarize_saga.
         saga_previous_episode_uuid (str, optional): UUID of the preceding episode in the saga, used to
@@ -521,7 +518,6 @@ async def add_memory(
             excluded_entity_types=excluded_entity_types,
             previous_episode_uuids=previous_episode_uuids,
             custom_extraction_instructions=custom_extraction_instructions,
-            update_communities=update_communities,
             saga=saga,
             saga_previous_episode_uuid=saga_previous_episode_uuid,
         )

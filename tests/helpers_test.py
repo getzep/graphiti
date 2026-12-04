@@ -149,7 +149,11 @@ def mock_embedder():
         else:
             raise ValueError(f'Unsupported input type: {type(input_data)}')
 
+    async def mock_embed_batch(input_data_list):
+        return [mock_embed(input_data) for input_data in input_data_list]
+
     mock_model.create.side_effect = mock_embed
+    mock_model.create_batch.side_effect = mock_embed_batch
     return mock_model
 
 

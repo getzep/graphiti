@@ -340,7 +340,6 @@ class Harness:
         embedder = MagicMock()
         embedder.create_batch = AsyncMock(side_effect=lambda names: [X for _ in names])
         driver = MagicMock()
-        driver.graph_operations_interface = None
         self.clients = GraphitiClients.model_construct(
             driver=driver,
             llm_runtime=make_llm_runtime(llm_client),

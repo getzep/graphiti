@@ -1,21 +1,11 @@
 import logging
-from collections import defaultdict
-
-from pydantic import BaseModel
 
 from graphiti_core.driver.driver import GraphDriver
-from graphiti_core.driver.operation_utils import (
-    require_community_edge_ops,
-    require_community_node_ops,
-    require_entity_node_ops,
-)
 from graphiti_core.edges import CommunityEdge
-from graphiti_core.embedder import EmbedderClient
 from graphiti_core.graphiti_types import GraphitiClients, generate_prompt_response
 from graphiti_core.helpers import semaphore_gather
 from graphiti_core.llm_client import LLMClient
-from graphiti_core.models.nodes.node_db_queries import COMMUNITY_NODE_RETURN
-from graphiti_core.nodes import CommunityNode, EntityNode, get_community_node_from_record
+from graphiti_core.nodes import CommunityNode, EntityNode
 from graphiti_core.prompts.summarize_nodes import Summary, SummaryDescription
 from graphiti_core.utils.datetime_utils import utc_now
 from graphiti_core.utils.maintenance.edge_operations import build_community_edges
@@ -26,122 +16,12 @@ MAX_COMMUNITY_BUILD_CONCURRENCY = 10
 logger = logging.getLogger(__name__)
 
 
-class Neighbor(BaseModel):
-    node_uuid: str
-    edge_count: int
-
-
 async def get_community_clusters(
     driver: GraphDriver,
     group_ids: list[str] | None,
     max_coroutines: int | None = None,
 ) -> list[list[EntityNode]]:
-    if driver.graph_operations_interface:
-        try:
-            return await driver.graph_operations_interface.get_community_clusters(driver, group_ids)
-        except NotImplementedError:
-            pass
-
-    community_clusters: list[list[EntityNode]] = []
-
-    if group_ids is None:
-        group_id_values, _, _ = await driver.execute_query(
-            """
-            MATCH (n:Entity)
-            WHERE n.group_id IS NOT NULL
-            RETURN
-                collect(DISTINCT n.group_id) AS group_ids
-            """
-        )
-
-        group_ids = group_id_values[0]['group_ids'] if group_id_values else []
-
-    group_ids = group_ids or []
-
-    for group_id in group_ids:
-        projection: dict[str, list[Neighbor]] = {}
-        nodes = await require_entity_node_ops(driver).get_by_group_ids(driver, [group_id])
-        for node in nodes:
-            match_query = """
-                MATCH (n:Entity {group_id: $group_id, uuid: $uuid})-[e:RELATES_TO]-(m: Entity {group_id: $group_id})
-            """
-            records, _, _ = await driver.execute_query(
-                match_query
-                + """
-                WITH count(e) AS count, m.uuid AS uuid
-                RETURN
-                    uuid,
-                    count
-                """,
-                uuid=node.uuid,
-                group_id=group_id,
-            )
-
-            projection[node.uuid] = [
-                Neighbor(node_uuid=record['uuid'], edge_count=record['count']) for record in records
-            ]
-
-        cluster_uuids = label_propagation(projection)
-
-        community_clusters.extend(
-            list(
-                await semaphore_gather(
-                    *[
-                        require_entity_node_ops(driver).get_by_uuids(
-                            driver, cluster, group_id=group_id
-                        )
-                        for cluster in cluster_uuids
-                    ],
-                    max_coroutines=max_coroutines,
-                )
-            )
-        )
-
-    return community_clusters
-
-
-def label_propagation(projection: dict[str, list[Neighbor]]) -> list[list[str]]:
-    community_map = {uuid: i for i, uuid in enumerate(projection.keys())}
-
-    while True:
-        no_change = True
-        new_community_map: dict[str, int] = {}
-
-        for uuid, neighbors in projection.items():
-            curr_community = community_map[uuid]
-
-            community_candidates: dict[int, int] = defaultdict(int)
-            for neighbor in neighbors:
-                community_candidates[community_map[neighbor.node_uuid]] += neighbor.edge_count
-            community_lst = [
-                (count, community) for community, count in community_candidates.items()
-            ]
-
-            community_lst.sort(reverse=True)
-            candidate_rank, community_candidate = community_lst[0] if community_lst else (0, -1)
-            if community_candidate != -1 and candidate_rank > 1:
-                new_community = community_candidate
-            else:
-                new_community = max(community_candidate, curr_community)
-
-            new_community_map[uuid] = new_community
-
-            if new_community != curr_community:
-                no_change = False
-
-        if no_change:
-            break
-
-        community_map = new_community_map
-
-    community_cluster_map = defaultdict(list)
-    for uuid, community in community_map.items():
-        community_cluster_map[community].append(uuid)
-
-    clusters = [cluster for cluster in community_cluster_map.values()]
-    return clusters
-
-
+    return await driver.graph_ops.get_community_clusters(driver, group_ids, max_coroutines)
 async def summarize_pair(
     llm_client: LLMClient,
     summary_pair: tuple[str, str],
@@ -294,132 +174,4 @@ async def build_communities(
 
 
 async def remove_communities(driver: GraphDriver, group_ids: list[str] | None = None):
-    if driver.graph_operations_interface:
-        try:
-            return await driver.graph_operations_interface.remove_communities(
-                driver, group_ids=group_ids
-            )
-        except NotImplementedError:
-            pass
-
-    if driver.graph_ops:
-        return await driver.graph_ops.remove_communities(driver, group_ids=group_ids)
-
-    if group_ids:
-        await driver.execute_query(
-            """
-            MATCH (c:Community)
-            WHERE c.group_id IN $group_ids
-            DETACH DELETE c
-            """,
-            group_ids=group_ids,
-        )
-    else:
-        await driver.execute_query(
-            """
-            MATCH (c:Community)
-            DETACH DELETE c
-            """
-        )
-
-
-async def determine_entity_community(
-    driver: GraphDriver, entity: EntityNode
-) -> tuple[CommunityNode | None, bool]:
-    if driver.graph_operations_interface:
-        try:
-            return await driver.graph_operations_interface.determine_entity_community(
-                driver, entity
-            )
-        except NotImplementedError:
-            pass
-
-    # Check if the node is already part of a community
-    records, _, _ = await driver.execute_query(
-        """
-        MATCH (c:Community)-[:HAS_MEMBER]->(n:Entity {uuid: $entity_uuid})
-        RETURN
-        """
-        + COMMUNITY_NODE_RETURN,
-        entity_uuid=entity.uuid,
-    )
-
-    if len(records) > 0:
-        return get_community_node_from_record(records[0]), False
-
-    # If the node has no community, add it to the mode community of surrounding entities
-    match_query = """
-        MATCH (c:Community)-[:HAS_MEMBER]->(m:Entity)-[:RELATES_TO]-(n:Entity {uuid: $entity_uuid})
-    """
-    records, _, _ = await driver.execute_query(
-        match_query
-        + """
-        RETURN
-        """
-        + COMMUNITY_NODE_RETURN,
-        entity_uuid=entity.uuid,
-    )
-
-    communities: list[CommunityNode] = [
-        get_community_node_from_record(record) for record in records
-    ]
-
-    community_map: dict[str, int] = defaultdict(int)
-    for community in communities:
-        community_map[community.uuid] += 1
-
-    community_uuid = None
-    max_count = 0
-    for uuid, count in community_map.items():
-        if count > max_count:
-            community_uuid = uuid
-            max_count = count
-
-    if max_count == 0:
-        return None, False
-
-    for community in communities:
-        if community.uuid == community_uuid:
-            return community, True
-
-    return None, False
-
-
-async def update_community(
-    driver: GraphDriver,
-    llm_client: LLMClient,
-    embedder: EmbedderClient,
-    entity: EntityNode,
-    *,
-    clients: GraphitiClients | None = None,
-) -> tuple[list[CommunityNode], list[CommunityEdge]]:
-    """Update the community that contains an entity.
-
-    clients: optional bundle that selects prompt overrides and model routes.
-    """
-    community, is_new = await determine_entity_community(driver, entity)
-
-    if community is None:
-        return [], []
-
-    new_summary = await summarize_pair(
-        llm_client,
-        (entity.summary, community.summary),
-        clients=clients,
-    )
-    new_name = await generate_summary_description(llm_client, new_summary, clients=clients)
-
-    community.summary = new_summary
-    community.name = new_name
-
-    community_edges = []
-    if is_new:
-        community_edge = (build_community_edges([entity], community, utc_now()))[0]
-        await require_community_edge_ops(driver).save(driver, community_edge)
-        community_edges.append(community_edge)
-
-    await community.generate_name_embedding(embedder)
-
-    await require_community_node_ops(driver).save(driver, community)
-
-    return [community], community_edges
+    return await driver.graph_ops.remove_communities(driver, group_ids)

@@ -75,7 +75,6 @@ async def test_get_by_attribute_values_builds_safe_query(provider):
     driver = MagicMock()
     driver.provider = provider
     driver._database = 'group'
-    driver.graph_operations_interface = None
     driver.execute_query = AsyncMock(return_value=([], [], None))
     operations = (
         FalkorEntityNodeOperations()
@@ -121,7 +120,6 @@ async def test_get_by_attribute_values_uses_supplied_falkordb_driver():
     driver = MagicMock()
     driver.provider = GraphProvider.FALKORDB
     driver._database = 'default_db'
-    driver.graph_operations_interface = None
     driver.execute_query = AsyncMock(return_value=([], [], None))
     driver.entity_node_ops = FalkorEntityNodeOperations()
 
@@ -137,7 +135,6 @@ async def test_get_by_attribute_values_uses_supplied_falkordb_driver():
 async def test_get_by_attribute_values_rejects_unsafe_attribute_name():
     driver = MagicMock()
     driver.provider = GraphProvider.NEO4J
-    driver.graph_operations_interface = None
     driver.execute_query = AsyncMock(return_value=([], [], None))
     operations = Neo4jEntityNodeOperations()
 
@@ -153,7 +150,6 @@ async def test_get_by_attribute_values_rejects_unsafe_attribute_name():
 async def test_get_by_attribute_values_rejects_unsafe_label():
     driver = MagicMock()
     driver.provider = GraphProvider.NEO4J
-    driver.graph_operations_interface = None
     driver.execute_query = AsyncMock(return_value=([], [], None))
     operations = Neo4jEntityNodeOperations()
 
@@ -170,7 +166,6 @@ async def test_get_by_attribute_values_rejects_unsafe_label():
 async def test_identity_candidate_collection_ignores_unsupported_provider(provider):
     driver = MagicMock()
     driver.provider = SimpleNamespace(value=provider)
-    driver.graph_operations_interface = None
     driver.execute_query = AsyncMock()
     clients = GraphitiClients.model_construct(
         driver=driver,
@@ -199,7 +194,6 @@ async def test_identity_candidate_collection_ignores_unsupported_provider(provid
 @pytest.mark.asyncio
 async def test_identity_candidate_collection_calls_entity_attribute_lookup(monkeypatch):
     driver = MagicMock()
-    driver.graph_operations_interface = None
     driver.entity_node_ops = Mock()
     clients = GraphitiClients.model_construct(
         driver=driver,
@@ -777,7 +771,6 @@ async def test_add_triplet_passes_identity_properties_to_both_node_resolutions(m
     clients.driver.entity_node_ops.get_by_uuid = node_lookup
     clients.driver.entity_edge_ops = Mock()
     clients.driver.entity_edge_ops.get_by_uuid = edge_lookup
-    clients.driver.graph_operations_interface = None
     clients.driver.execute_query = AsyncMock(return_value=([], None, None))
     resolve = AsyncMock(side_effect=lambda _clients, nodes, **_kwargs: (nodes, {}, []))
     monkeypatch.setattr('graphiti_core.graphiti.resolve_extracted_nodes', resolve)

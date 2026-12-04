@@ -6,14 +6,17 @@ import pkgutil
 from contextlib import suppress
 from datetime import UTC, datetime
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
+from unittest.mock import AsyncMock
 
 import pytest
 
+from graphiti_core.driver.relate.operations.graph_ops import RelateGraphMaintenanceOperations
 from graphiti_core.edges import EntityEdge
 from graphiti_core.errors import EdgeNotFoundError, NodeNotFoundError
 from graphiti_core.graphiti import Graphiti
-from graphiti_core.nodes import CommunityNode, EntityNode
+from graphiti_core.nodes import CommunityNode, EntityNode, EpisodeType
 from graphiti_core.search.search_filters import SearchFilters
 
 GROUP_ID = 'query-filter-test'
@@ -92,6 +95,11 @@ def _group_operation_methods() -> list[tuple[type[Any], str]]:
                     continue
 
                 for method_name, method in inspect.getmembers(operations_class, inspect.isfunction):
+                    if (
+                        operations_class.__name__ == 'RelateGraphMaintenanceOperations'
+                        and method_name == 'retrieve_episodes'
+                    ):
+                        continue
                     if (
                         method.__module__ != module.__name__
                         and method.__module__ not in shared_operation_modules
@@ -187,6 +195,34 @@ def test_group_filter_guard_includes_edge_group_deletes() -> None:
     }
 
     assert expected <= guarded
+
+
+@pytest.mark.asyncio
+async def test_relate_retrieve_episodes_passes_filters_to_episode_operations() -> None:
+    retrieve_episodes = AsyncMock(return_value=[])
+    driver = SimpleNamespace(
+        episode_node_ops=SimpleNamespace(retrieve_episodes=retrieve_episodes)
+    )
+    reference_time = datetime(2025, 1, 1, tzinfo=UTC)
+
+    result = await RelateGraphMaintenanceOperations().retrieve_episodes(
+        driver,
+        reference_time,
+        5,
+        GROUP_IDS,
+        EpisodeType.text,
+        'saga-name',
+    )
+
+    assert result == []
+    retrieve_episodes.assert_awaited_once_with(
+        driver,
+        reference_time,
+        5,
+        EpisodeType.text.value,
+        'saga-name',
+        group_ids=GROUP_IDS,
+    )
 
 
 @pytest.mark.parametrize(

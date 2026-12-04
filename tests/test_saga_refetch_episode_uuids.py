@@ -33,7 +33,6 @@ async def test_get_or_create_saga_refetch_preserves_episode_uuids():
     caller's first-episode guard fired on every episode (#1755).
     """
     driver = AsyncMock()
-    driver.graph_operations_interface = None
     driver.execute_query.return_value = (
         [
             {
@@ -64,7 +63,6 @@ async def test_get_or_create_saga_refetch_preserves_episode_uuids():
 async def test_get_or_create_saga_creates_when_absent():
     """No matching saga row: a fresh node is minted and saved."""
     driver = AsyncMock()
-    driver.graph_operations_interface = None
     driver.execute_query.return_value = ([], None, None)
 
     graphiti = Graphiti.__new__(Graphiti)

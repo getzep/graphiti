@@ -54,14 +54,14 @@ def _known_index_names() -> list[str]:
 class RelateGraphMaintenanceOperations(GraphMaintenanceOperations):
     async def clear_data(
         self,
-        executor: QueryExecutor,
+        driver: QueryExecutor,
         group_ids: list[str] | None = None,
     ) -> None:
         if group_ids is None:
-            await executor.execute_query('MATCH (n) DETACH DELETE n')
+            await driver.execute_query('MATCH (n) DETACH DELETE n')
         else:
             for label in ['Entity', 'Episodic', 'Community', 'Saga']:
-                await executor.execute_query(
+                await driver.execute_query(
                     f"""
                     MATCH (n:{label})
                     WHERE n.group_id IN $group_ids
@@ -111,13 +111,14 @@ class RelateGraphMaintenanceOperations(GraphMaintenanceOperations):
 
     async def get_community_clusters(
         self,
-        executor: QueryExecutor,
+        driver: QueryExecutor,
         group_ids: list[str] | None = None,
+        max_coroutines: int | None = None,
     ) -> list[Any]:
         community_clusters: list[list[EntityNode]] = []
 
         if group_ids is None:
-            group_id_values, _, _ = await executor.execute_query(
+            group_id_values, _, _ = await driver.execute_query(
                 """
                 MATCH (n:Entity)
                 WHERE n.group_id IS NOT NULL
@@ -131,7 +132,7 @@ class RelateGraphMaintenanceOperations(GraphMaintenanceOperations):
         for group_id in resolved_group_ids:
             projection: dict[str, list[Neighbor]] = {}
 
-            node_records, _, _ = await executor.execute_query(
+            node_records, _, _ = await driver.execute_query(
                 """
                 MATCH (n:Entity)
                 WHERE n.group_id IN $group_ids
@@ -143,7 +144,7 @@ class RelateGraphMaintenanceOperations(GraphMaintenanceOperations):
             nodes = [entity_node_from_record(r) for r in node_records]
 
             for node in nodes:
-                records, _, _ = await executor.execute_query(
+                records, _, _ = await driver.execute_query(
                     """
                     MATCH (n:Entity {group_id: $group_id, uuid: $uuid})-[e:RELATES_TO]-(m: Entity {group_id: $group_id})
                     WITH count(e) AS count, m.uuid AS uuid
@@ -165,7 +166,7 @@ class RelateGraphMaintenanceOperations(GraphMaintenanceOperations):
             for cluster in cluster_uuids:
                 if not cluster:
                     continue
-                cluster_records, _, _ = await executor.execute_query(
+                cluster_records, _, _ = await driver.execute_query(
                     """
                     MATCH (n:Entity)
                     WHERE n.uuid IN $uuids
@@ -178,42 +179,16 @@ class RelateGraphMaintenanceOperations(GraphMaintenanceOperations):
 
         return community_clusters
 
-    async def determine_entity_community(
-        self,
-        executor: QueryExecutor,
-        entity: EntityNode,
-    ) -> None:
-        records, _, _ = await executor.execute_query(
-            """
-            MATCH (c:Community)-[:HAS_MEMBER]->(n:Entity {uuid: $entity_uuid})
-            RETURN
-            """
-            + COMMUNITY_NODE_RETURN,
-            entity_uuid=entity.uuid,
-        )
-
-        if len(records) > 0:
-            return
-
-        records, _, _ = await executor.execute_query(
-            """
-            MATCH (c:Community)-[:HAS_MEMBER]->(m:Entity)-[:RELATES_TO]-(n:Entity {uuid: $entity_uuid})
-            RETURN
-            """
-            + COMMUNITY_NODE_RETURN,
-            entity_uuid=entity.uuid,
-        )
-
     async def get_mentioned_nodes(
         self,
-        executor: QueryExecutor,
+        driver: QueryExecutor,
         episodes: list[EpisodicNode],
     ) -> list[EntityNode]:
         episode_uuids = [episode.uuid for episode in episodes]
         if not episode_uuids:
             return []
 
-        records, _, _ = await executor.execute_query(
+        records, _, _ = await driver.execute_query(
             """
             MATCH (episode:Episodic)-[:MENTIONS]->(n:Entity)
             WHERE episode.uuid IN $uuids
@@ -227,14 +202,14 @@ class RelateGraphMaintenanceOperations(GraphMaintenanceOperations):
 
     async def get_communities_by_nodes(
         self,
-        executor: QueryExecutor,
+        driver: QueryExecutor,
         nodes: list[EntityNode],
     ) -> list[CommunityNode]:
         node_uuids = [node.uuid for node in nodes]
         if not node_uuids:
             return []
 
-        records, _, _ = await executor.execute_query(
+        records, _, _ = await driver.execute_query(
             """
             MATCH (c:Community)-[:HAS_MEMBER]->(m:Entity)
             WHERE m.uuid IN $uuids
@@ -245,3 +220,51 @@ class RelateGraphMaintenanceOperations(GraphMaintenanceOperations):
         )
 
         return [community_node_from_record(r) for r in records]
+
+    async def retrieve_episodes(
+        self,
+        driver: Any,
+        reference_time: Any,
+        last_n: int = 3,
+        group_ids: list[str] | None = None,
+        source: Any | None = None,
+        saga: str | None = None,
+    ) -> list[Any]:
+        return await driver.episode_node_ops.retrieve_episodes(
+            driver,
+            reference_time,
+            last_n,
+            getattr(source, 'value', source),
+            saga,
+            group_ids=group_ids,
+        )
+
+    async def add_nodes_and_edges_bulk(
+        self,
+        driver: Any,
+        tx: Any,
+        episodes: list[dict],
+        episodic_edges: list[Any],
+        nodes: list[dict],
+        edges: list[dict],
+    ) -> None:
+        await driver.episode_node_ops.save_bulk_records(driver, episodes, tx)
+        await driver.entity_node_ops.save_bulk_records(driver, nodes, tx)
+        await driver.episodic_edge_ops.save_bulk(driver, episodic_edges, tx, 100)
+        await driver.entity_edge_ops.save_bulk_records(driver, edges, tx)
+
+    async def update_entity_nodes_bulk(
+        self,
+        driver: Any,
+        tx: Any,
+        nodes: list[dict],
+    ) -> None:
+        await driver.entity_node_ops.update_bulk_records(driver, nodes, tx)
+
+    async def update_entity_edges_bulk(
+        self,
+        driver: Any,
+        tx: Any,
+        edges: list[dict],
+    ) -> None:
+        await driver.entity_edge_ops.update_bulk_records(driver, edges, tx)

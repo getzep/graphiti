@@ -57,3 +57,50 @@ async def test_rank_passes_max_coroutines():
 
     assert len(result) == 2
     assert captured_limits == [3]
+
+
+@pytest.mark.asyncio
+async def test_default_model_sends_gpt_6_luna_request_options():
+    mock_client = MagicMock()
+    mock_client.chat.completions.create = AsyncMock(
+        return_value=create_mock_response(' True', -0.2)
+    )
+    client = OpenAIRerankerClient(config=LLMConfig(), client=mock_client)
+
+    await client.rank('query', ['passage'])
+
+    call = mock_client.chat.completions.create.await_args.kwargs
+    assert call['model'] == 'gpt-6-luna'
+    assert call['max_completion_tokens'] == 16
+    assert call['reasoning_effort'] == 'none'
+    assert call['extra_body'] == {'prompt_cache_options': {'mode': 'explicit'}}
+    assert call['logprobs'] is True
+    assert call['top_logprobs'] == 2
+    assert 'max_tokens' not in call
+    assert 'logit_bias' not in call
+    assert 'temperature' not in call
+
+
+@pytest.mark.asyncio
+async def test_configured_non_reasoning_model_keeps_the_existing_request():
+    mock_client = MagicMock()
+    mock_client.chat.completions.create = AsyncMock(
+        return_value=create_mock_response(' True', -0.2)
+    )
+    client = OpenAIRerankerClient(
+        config=LLMConfig(api_key='test_api_key', model='gpt-4.1-mini'),
+        client=mock_client,
+    )
+
+    await client.rank('query', ['passage'])
+
+    call = mock_client.chat.completions.create.await_args.kwargs
+    assert call == {
+        'model': 'gpt-4.1-mini',
+        'messages': call['messages'],
+        'temperature': 0,
+        'max_tokens': 1,
+        'logit_bias': {'6432': 1, '7983': 1},
+        'logprobs': True,
+        'top_logprobs': 2,
+    }

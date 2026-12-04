@@ -29,10 +29,11 @@ from ..prompts.models import Message
 from .client import LLMClient, get_extraction_language_instruction
 from .config import DEFAULT_MAX_TOKENS, LLMConfig, ModelSize
 from .errors import EmptyResponseError, RateLimitError
+from .openai_base_client import BaseOpenAIClient
 
 logger = logging.getLogger(__name__)
 
-DEFAULT_MODEL = 'gpt-4.1-mini'
+DEFAULT_MODEL = 'gpt-6-luna'
 
 StructuredOutputMode = Literal['json_schema', 'json_object']
 
@@ -40,7 +41,7 @@ StructuredOutputMode = Literal['json_schema', 'json_object']
 class OpenAIGenericClient(LLMClient):
     """Send chat completion requests to an OpenAI-compatible endpoint.
 
-    The default model is ``gpt-4.1-mini``. Set a model that the endpoint supports
+    The default model is ``gpt-6-luna``. Set a model that the endpoint supports
     when this default is not available. The client requests ``json_schema`` output
     by default. Set ``structured_output_mode`` to ``json_object`` when the endpoint
     does not support ``json_schema``.
@@ -136,14 +137,23 @@ class OpenAIGenericClient(LLMClient):
                 openai_messages.append({'role': 'user', 'content': m.content})
             elif m.role == 'system':
                 openai_messages.append({'role': 'system', 'content': m.content})
+        model_name = model or self.model or DEFAULT_MODEL
         try:
-            response = await self.client.chat.completions.create(
-                model=model or self.model or DEFAULT_MODEL,
-                messages=openai_messages,
-                temperature=self.temperature,
-                max_tokens=max_tokens,
-                response_format=self._build_response_format(response_model),  # type: ignore[arg-type]
-            )
+            request_kwargs: dict[str, Any] = {
+                'model': model_name,
+                'messages': openai_messages,
+                'max_tokens': max_tokens,
+                'response_format': self._build_response_format(response_model),  # type: ignore[arg-type]
+            }
+            if model_name.startswith('gpt-6'):
+                request_kwargs['max_completion_tokens'] = request_kwargs.pop('max_tokens')
+            if not BaseOpenAIClient._is_reasoning_model(model_name):
+                request_kwargs['temperature'] = self.temperature
+            cache_options = BaseOpenAIClient._prompt_cache_options(model_name)
+            if cache_options is not None:
+                request_kwargs['extra_body'] = {'prompt_cache_options': cache_options}
+
+            response = await self.client.chat.completions.create(**request_kwargs)
             result = response.choices[0].message.content or ''
             # An empty body (refusal, length finish_reason, or a flaky endpoint) would make
             # json.loads raise a cryptic JSONDecodeError; surface a clear error instead.
