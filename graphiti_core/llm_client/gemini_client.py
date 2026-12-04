@@ -382,7 +382,7 @@ class GeminiClient(LLMClient):
         """
         self._apply_attribute_extraction_preamble(messages, attribute_extraction)
         # Add multilingual extraction instructions
-        messages[0].content += get_extraction_language_instruction(group_id)
+        messages[0].content += get_extraction_language_instruction()
 
         # Wrap entire operation in tracing span
         with self.tracer.start_span('llm.generate') as span:

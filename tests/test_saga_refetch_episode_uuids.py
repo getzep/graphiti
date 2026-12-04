@@ -49,6 +49,8 @@ async def test_get_or_create_saga_refetch_preserves_episode_uuids():
     driver = SimpleNamespace(saga_node_ops=saga_node_ops)
 
     graphiti = Graphiti.__new__(Graphiti)
+    graphiti.concurrent_ingestion = None
+    graphiti._concurrent_ingestor = None
     graphiti.driver = driver
 
     saga = await graphiti._get_or_create_saga('my-saga', 'g1', datetime(2026, 8, 13))
@@ -70,6 +72,8 @@ async def test_get_or_create_saga_creates_when_absent():
     driver = SimpleNamespace(saga_node_ops=saga_node_ops)
 
     graphiti = Graphiti.__new__(Graphiti)
+    graphiti.concurrent_ingestion = None
+    graphiti._concurrent_ingestor = None
     graphiti.driver = driver
 
     saga = await graphiti._get_or_create_saga('new-saga', 'g1', datetime(2026, 8, 13))

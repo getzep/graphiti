@@ -66,6 +66,10 @@ def _make_clients():
     return clients, llm_generate
 
 
+def _clients_for(llm_client):
+    return GraphitiClients.model_construct(llm_runtime=make_llm_runtime(llm_client))
+
+
 def _make_episode(group_id: str = 'group'):
     return EpisodicNode(
         name='episode',
@@ -1006,7 +1010,7 @@ async def test_batch_summaries_short_summary_no_llm():
     episode = _make_episode()
 
     await _extract_entity_summaries_batch(
-        llm_client,
+        _clients_for(llm_client),
         [node],
         episode=episode,
         previous_episodes=[],
@@ -1037,7 +1041,7 @@ async def test_batch_summaries_callback_skip_summary():
         return False
 
     await _extract_entity_summaries_batch(
-        llm_client,
+        _clients_for(llm_client),
         [node],
         episode=episode,
         previous_episodes=[],
@@ -1070,7 +1074,7 @@ async def test_batch_summaries_selective_callback():
         return 'User' not in n.labels
 
     await _extract_entity_summaries_batch(
-        llm_client,
+        _clients_for(llm_client),
         [user_node, topic_node],
         episode=episode,
         previous_episodes=[],
@@ -1155,7 +1159,7 @@ async def test_batch_summaries_calls_llm_for_long_summary():
     edges_by_node = {node.uuid: [edge, edge]}  # Multiple long edges
 
     await _extract_entity_summaries_batch(
-        llm_client,
+        _clients_for(llm_client),
         [node],
         episode=episode,
         previous_episodes=[],

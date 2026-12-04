@@ -898,21 +898,19 @@ async def _extract_edge_timestamps(
 
 
 async def resolve_extracted_edge(
-    llm_client: LLMClient,
+    clients: GraphitiClients,
     extracted_edge: EntityEdge,
     related_edges: list[EntityEdge],
     existing_edges: list[EntityEdge],
     episode: EpisodicNode,
     edge_type_candidates: dict[str, type[BaseModel]] | None = None,
-    *,
-    clients: GraphitiClients | None = None,
 ) -> tuple[EntityEdge, list[EntityEdge], list[EntityEdge]]:
     """Fully resolve one edge on its own: dedupe it, date it, then apply contradictions.
 
     This wrapper resolves one edge and applies its temporal contradictions.
     """
     resolved_edge, duplicate_edges, candidates = await _dedupe_extracted_edge(
-        llm_client,
+        clients.llm_client,
         extracted_edge,
         related_edges,
         existing_edges,

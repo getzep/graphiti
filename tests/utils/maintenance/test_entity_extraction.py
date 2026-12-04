@@ -51,6 +51,10 @@ def _make_clients():
     return clients, llm_generate
 
 
+def _clients_for(llm_client):
+    return GraphitiClients.model_construct(llm_runtime=make_llm_runtime(llm_client))
+
+
 def _make_episode(
     content: str = 'Test content',
     source: EpisodeType = EpisodeType.text,
@@ -443,7 +447,7 @@ class TestExtractEntitySummariesBatch:
         nodes = [node]
 
         await _extract_entity_summaries_batch(
-            llm_client,
+            _clients_for(llm_client),
             nodes,
             episode=None,
             previous_episodes=None,
@@ -471,7 +475,7 @@ class TestExtractEntitySummariesBatch:
         }
 
         await _extract_entity_summaries_batch(
-            llm_client,
+            _clients_for(llm_client),
             [node],
             episode=None,
             previous_episodes=None,
@@ -502,7 +506,7 @@ class TestExtractEntitySummariesBatch:
         node = _make_entity_node('Alice', summary=long_summary)
 
         await _extract_entity_summaries_batch(
-            llm_client,
+            _clients_for(llm_client),
             [node],
             episode=_make_episode(),
             previous_episodes=[],
@@ -529,7 +533,7 @@ class TestExtractEntitySummariesBatch:
             return False
 
         await _extract_entity_summaries_batch(
-            llm_client,
+            _clients_for(llm_client),
             [node],
             episode=_make_episode(),
             previous_episodes=[],
@@ -559,7 +563,7 @@ class TestExtractEntitySummariesBatch:
         bob = _make_entity_node('Bob', summary=long_summary)
 
         await _extract_entity_summaries_batch(
-            llm_client,
+            _clients_for(llm_client),
             [alice, bob],
             episode=_make_episode(),
             previous_episodes=[],
@@ -590,7 +594,7 @@ class TestExtractEntitySummariesBatch:
         alice = _make_entity_node('Alice', summary=long_summary)
 
         await _extract_entity_summaries_batch(
-            llm_client,
+            _clients_for(llm_client),
             [alice],
             episode=_make_episode(),
             previous_episodes=[],
@@ -611,7 +615,7 @@ class TestExtractEntitySummariesBatch:
         node = _make_entity_node('Alice', summary='')
 
         await _extract_entity_summaries_batch(
-            llm_client,
+            _clients_for(llm_client),
             [node],
             episode=None,
             previous_episodes=None,
@@ -648,7 +652,7 @@ class TestExtractEntitySummariesBatch:
         nodes = [_make_entity_node(f'Entity{i}', summary=long_summary) for i in range(5)]
 
         await _extract_entity_summaries_batch(
-            llm_client,
+            _clients_for(llm_client),
             nodes,
             episode=_make_episode(),
             previous_episodes=[],
@@ -677,7 +681,7 @@ class TestExtractEntitySummariesBatch:
         node = _make_entity_node('alice', summary=long_summary)
 
         await _extract_entity_summaries_batch(
-            llm_client,
+            _clients_for(llm_client),
             [node],
             episode=_make_episode(),
             previous_episodes=[],

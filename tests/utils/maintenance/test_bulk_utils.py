@@ -513,14 +513,13 @@ async def test_dedupe_edges_bulk_deduplicates_within_episode(monkeypatch):
 
     # Mock resolve_extracted_edge to track comparisons and mark duplicates
     async def mock_resolve_extracted_edge(
-        llm_client,
+        clients,
         extracted_edge,
         related_edges,
         existing_edges,
         episode,
         edge_type_candidates=None,
         custom_edge_type_names=None,
-        clients=None,
     ):
         # Track that this edge was compared against the related_edges
         comparisons_made.append((extracted_edge.uuid, [r.uuid for r in related_edges]))
@@ -599,14 +598,13 @@ async def test_dedupe_edges_bulk_merges_episode_provenance_for_duplicates(monkey
             edge.fact_embedding = [0.1, 0.2, 0.3]
 
     async def mock_resolve_extracted_edge(
-        llm_client,
+        clients,
         extracted_edge,
         related_edges,
         existing_edges,
         episode,
         edge_type_candidates=None,
         custom_edge_type_names=None,
-        clients=None,
     ):
         duplicates = [
             related

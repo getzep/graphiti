@@ -72,6 +72,8 @@ async def test_mocked_ingestion_classifies_entity_and_edge_subtypes(monkeypatch)
         max_coroutines=2,
     )
     graphiti = Graphiti.__new__(Graphiti)
+    graphiti.concurrent_ingestion = None
+    graphiti._concurrent_ingestor = None
     graphiti.clients = clients
 
     monkeypatch.setattr(

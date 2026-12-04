@@ -73,6 +73,27 @@ Graphiti continues to read its environment variables, for example `OPENAI_API_KE
 
 `OpenAIGenericClient` and `OpenAIRerankerClient` use `gpt-6-luna` as their default model. Set `LLMConfig(model=...)` to use another model.
 
+## Prompt libraries and maintenance clients
+
+`ensure_prompt_library_wrapped` and `CHAT_PROMPT_MIGRATION_NOTE` have been removed. Pass a complete prompt library to `LLMRuntime`. Include `specs` and every required group. The required groups include `classify_entity_subtype` and `classify_edge_subtype`. Prompt functions must return `ChatPrompt(system=..., user=...)`. Do not return `list[Message]`.
+
+These maintenance functions require `GraphitiClients` as the first argument:
+
+- `summarize_pair`
+- `generate_summary_description`
+- `build_community`
+- `build_communities`
+- `resolve_extracted_edge`
+- `_extract_entity_summaries_batch`
+
+Use `clients.llm_client` in place of each separate `llm_client` argument. Use `clients.driver` in place of the separate `driver` argument to `build_communities`.
+
+`get_extraction_language_instruction` no longer accepts `group_id`. Call it without arguments.
+
+## MCP transport
+
+The MCP `sse` transport has been removed. Use `http` or `stdio`.
+
 ## Removed helpers and parameters
 
 Graphiti 1.0 removes these helpers and constants:

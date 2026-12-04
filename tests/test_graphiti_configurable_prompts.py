@@ -12,13 +12,9 @@ from graphiti_core.llm_client.client import LLMClient
 from graphiti_core.llm_client.openai_base_client import DEFAULT_MODEL
 from graphiti_core.llm_client.prompt_config import LLMTransport
 from graphiti_core.prompts import create_prompt_library, default_chat_prompt_library
-from graphiti_core.prompts.classify_edge_subtype import DefaultEdgeSubtypePrompts
-from graphiti_core.prompts.classify_entity_subtype import DefaultEntitySubtypePrompts
 from graphiti_core.prompts.lib import (
     BUILTIN_PROMPT_SPECS,
     PROMPT_GROUPS,
-    ChatPromptLibrary,
-    ensure_prompt_library_wrapped,
     validate_prompt_library,
 )
 from graphiti_core.prompts.models import ChatPrompt, SystemMessage, UserMessage
@@ -117,65 +113,6 @@ def test_runtime_accepts_complete_prompt_library():
     assert _runtime(complete).library is complete
 
 
-def test_legacy_chat_prompt_library_subclass_inherits_subtype_defaults():
-    legacy_groups = set(PROMPT_GROUPS) - {
-        'classify_entity_subtype',
-        'classify_edge_subtype',
-    }
-    namespace = {
-        group_name: property(
-            lambda self, name=group_name: getattr(default_chat_prompt_library, name)
-        )
-        for group_name in legacy_groups
-    }
-    namespace['specs'] = property(lambda self: default_chat_prompt_library.specs)
-    legacy_library = type('LegacyChatPromptLibrary', (ChatPromptLibrary,), namespace)()
-
-    wrapped = ensure_prompt_library_wrapped(legacy_library)
-
-    assert isinstance(wrapped.classify_entity_subtype, DefaultEntitySubtypePrompts)
-    assert isinstance(wrapped.classify_edge_subtype, DefaultEdgeSubtypePrompts)
-
-
-def test_legacy_prompt_specs_are_extended_with_builtin_subtype_specs():
-    legacy_specs = {
-        name: spec
-        for name, spec in BUILTIN_PROMPT_SPECS.items()
-        if not name.startswith(('classify_entity_subtype.', 'classify_edge_subtype.'))
-    }
-    legacy_library = SimpleNamespace(
-        **{
-            group_name: getattr(default_chat_prompt_library, group_name)
-            for group_name in PROMPT_GROUPS
-        },
-        specs=legacy_specs,
-    )
-
-    wrapped = ensure_prompt_library_wrapped(legacy_library)
-
-    assert wrapped is not legacy_library
-    assert set(wrapped.specs) == set(BUILTIN_PROMPT_SPECS)
-    assert all(wrapped.specs[name] is spec for name, spec in legacy_specs.items())
-
-
-def test_duck_typed_prompt_library_gets_missing_subtype_defaults():
-    legacy_groups = set(PROMPT_GROUPS) - {
-        'classify_entity_subtype',
-        'classify_edge_subtype',
-    }
-    legacy_library = SimpleNamespace(
-        **{
-            group_name: getattr(default_chat_prompt_library, group_name)
-            for group_name in legacy_groups
-        }
-    )
-
-    wrapped = ensure_prompt_library_wrapped(legacy_library)
-
-    assert isinstance(wrapped.classify_entity_subtype, DefaultEntitySubtypePrompts)
-    assert isinstance(wrapped.classify_edge_subtype, DefaultEdgeSubtypePrompts)
-
-
 def _hand_built_complete_library():
     def raw(_context: dict) -> ChatPrompt:
         return ChatPrompt(
@@ -187,28 +124,54 @@ def _hand_built_complete_library():
         **{
             group_name: SimpleNamespace(**{fn_name: raw for fn_name in fn_names})
             for group_name, fn_names in PROMPT_GROUPS.items()
-        }
+        },
+        specs=BUILTIN_PROMPT_SPECS,
     )
 
 
-def test_runtime_wraps_hand_built_complete_prompt_library():
+def test_runtime_uses_hand_built_complete_prompt_library_without_wrapping():
     hand_built = _hand_built_complete_library()
-    graphiti = _make_graphiti(llm_runtime=_runtime(hand_built))  # type: ignore[arg-type]
-    library = graphiti.llm_runtime.library
+    library = _runtime(hand_built).library  # type: ignore[arg-type]
+    assert library is hand_built
     messages = library.extract_nodes.extract_message({}).as_messages()
     assert messages[0].content.startswith('hand-built system')
     assert messages[0].content.endswith(DO_NOT_ESCAPE_UNICODE)
     assert not messages[1].content.endswith(DO_NOT_ESCAPE_UNICODE)
-    assert hasattr(library, 'specs')
 
 
-def test_ensure_prompt_library_wrapped_preserves_library_with_specs():
-    custom = create_prompt_library({'extract_nodes': {'extract_message': _custom_extract_message}})
-    assert ensure_prompt_library_wrapped(custom) is custom
+def test_runtime_rejects_library_missing_classify_entity_subtype():
+    incomplete = SimpleNamespace(
+        **{
+            group_name: getattr(default_chat_prompt_library, group_name)
+            for group_name in PROMPT_GROUPS
+            if group_name != 'classify_entity_subtype'
+        },
+        specs=default_chat_prompt_library.specs,
+    )
+    with pytest.raises(ValueError, match='Prompt library missing group: classify_entity_subtype'):
+        _runtime(incomplete)  # type: ignore[arg-type]
+
+
+def test_runtime_rejects_library_missing_specs():
+    incomplete = SimpleNamespace(
+        **{
+            group_name: getattr(default_chat_prompt_library, group_name)
+            for group_name in PROMPT_GROUPS
+        }
+    )
+    with pytest.raises(ValueError, match='Prompt library missing specs'):
+        _runtime(incomplete)  # type: ignore[arg-type]
 
 
 def test_runtime_rejects_complete_library_missing_group():
-    incomplete = SimpleNamespace()
+    incomplete = SimpleNamespace(
+        **{
+            group_name: getattr(default_chat_prompt_library, group_name)
+            for group_name in PROMPT_GROUPS
+            if group_name != 'extract_nodes'
+        },
+        specs=default_chat_prompt_library.specs,
+    )
     with pytest.raises(ValueError, match='Prompt library missing group: extract_nodes'):
         _runtime(incomplete)  # type: ignore[arg-type]
 

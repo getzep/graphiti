@@ -6,6 +6,7 @@ import pytest
 from pydantic import BaseModel, create_model
 
 from graphiti_core.edges import EntityEdge
+from graphiti_core.graphiti_types import GraphitiClients
 from graphiti_core.nodes import EntityNode, EpisodicNode
 from graphiti_core.prompts import (
     ChatPrompt,
@@ -27,6 +28,11 @@ from graphiti_core.utils.maintenance.edge_operations import (
     resolve_extracted_edges,
     same_pair_edges,
 )
+from tests.llm_runtime_helpers import make_llm_runtime
+
+
+def _clients_for(llm_client):
+    return GraphitiClients.model_construct(llm_runtime=make_llm_runtime(llm_client))
 
 
 @pytest.fixture
@@ -151,7 +157,7 @@ async def test_resolve_extracted_edge_exact_fact_short_circuit(
     ]
 
     resolved_edge, duplicate_edges, invalidated = await resolve_extracted_edge(
-        mock_llm_client,
+        _clients_for(mock_llm_client),
         extracted,
         related_edges,
         mock_existing_edges,
@@ -206,7 +212,7 @@ async def test_resolve_extracted_edge_merges_episode_provenance(exact_match, moc
         }
 
     resolved_edge, _, _ = await resolve_extracted_edge(
-        mock_llm_client,
+        _clients_for(mock_llm_client),
         extracted_edge,
         [existing_edge],
         [],
@@ -217,7 +223,7 @@ async def test_resolve_extracted_edge_merges_episode_provenance(exact_match, moc
     assert resolved_edge.episodes == ['episode_0', 'episode_1', 'episode_2']
 
     resolved_edge, _, _ = await resolve_extracted_edge(
-        mock_llm_client,
+        _clients_for(mock_llm_client),
         extracted_edge,
         [existing_edge],
         [],
@@ -255,7 +261,7 @@ async def test_resolve_extracted_edge_keeps_caller_attributes_without_schema(
     )
 
     resolved_edge, duplicate_edges, invalidated = await resolve_extracted_edge(
-        mock_llm_client,
+        _clients_for(mock_llm_client),
         extracted,
         related_edges=[],
         existing_edges=mock_existing_edges,
@@ -296,7 +302,7 @@ async def test_resolve_extracted_edge_clears_attributes_when_schema_omits_type(
     )
 
     resolved_edge, _, _ = await resolve_extracted_edge(
-        mock_llm_client,
+        _clients_for(mock_llm_client),
         extracted,
         related_edges=[],
         existing_edges=mock_existing_edges,
@@ -771,7 +777,7 @@ async def test_resolve_extracted_edge_uses_integer_indices_for_duplicates(mock_l
     related_edges = [related_edge_0, related_edge_1, related_edge_2]
 
     resolved_edge, invalidated, duplicates = await resolve_extracted_edge(
-        mock_llm_client,
+        _clients_for(mock_llm_client),
         extracted_edge,
         related_edges,
         [],
@@ -810,6 +816,7 @@ async def test_resolve_extracted_edges_fast_path_deduplication(monkeypatch):
         existing_edges,
         episode,
         edge_type_candidates=None,
+        *,
         clients=None,
     ):
         nonlocal resolve_call_count
@@ -934,6 +941,7 @@ async def test_resolve_extracted_edges_fast_path_deduplicates_reverse_direction_
         existing_edges,
         episode,
         edge_type_candidates=None,
+        *,
         clients=None,
     ):
         nonlocal resolve_call_count
@@ -1578,7 +1586,7 @@ async def test_resolve_extracted_edge_overcap_attribute_preserves_prior(monkeypa
     )
 
     resolved, dupes, invalidated = await resolve_extracted_edge(
-        llm_client,
+        _clients_for(llm_client),
         extracted_edge,
         related_edges=[],
         existing_edges=[],
@@ -1627,7 +1635,7 @@ async def test_resolve_extracted_edge_keeps_initial_null_attributes(monkeypatch)
     )
 
     resolved, dupes, invalidated = await resolve_extracted_edge(
-        llm_client,
+        _clients_for(llm_client),
         extracted_edge,
         related_edges=[],
         existing_edges=[],
@@ -2034,15 +2042,16 @@ async def test_resolve_extracted_edge_retries_timestamps_for_untagged_pairwise(m
         valid_at=datetime.now(UTC),
     )
 
+    clients = _clients_for(llm_client)
     await resolve_extracted_edge(
-        llm_client,
+        clients,
         extracted_edge,
         related_edges=[],
         existing_edges=[],
         episode=episode,
     )
 
-    helper.assert_awaited_once_with(llm_client, extracted_edge, episode)
+    helper.assert_awaited_once_with(llm_client, extracted_edge, episode, clients=clients)
 
 
 @pytest.mark.asyncio
