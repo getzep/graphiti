@@ -279,7 +279,7 @@ class FakeGraph:
             if edge.source_node_uuid in self.nodes and edge.target_node_uuid in self.nodes:
                 self.edges[edge.uuid] = deepcopy(edge)
 
-    async def execute_write_with_timeout(self, graph_driver, timeout, func, /, *args, **kwargs):
+    async def execute_write(self, func, /, *args, timeout=None, **kwargs):
         self.write_timeouts.append(timeout)
         records = args[0]
         if func is update_entity_edges_tx:
@@ -401,13 +401,11 @@ class Harness:
         driver.has_episode_edge_ops.save = AsyncMock()
         driver.entity_edge_ops = MagicMock()
         driver.entity_edge_ops.load_embeddings = AsyncMock()
+        driver.execute_write = AsyncMock(side_effect=self.graph.execute_write)
 
         self.graphiti.retrieve_episodes = AsyncMock(return_value=[])
         self.extract_attributes = AsyncMock(side_effect=extract_attributes)
         monkeypatch.setattr(phases, 'add_nodes_and_edges_bulk', self.graph.add_nodes_and_edges_bulk)
-        monkeypatch.setattr(
-            phases, 'execute_write_with_timeout', self.graph.execute_write_with_timeout
-        )
         monkeypatch.setattr(phases, 'extract_attributes_from_nodes', self.extract_attributes)
 
     async def admit(self, unit_id: str, episode: EpisodicNode | None = None) -> AdmittedUnit:

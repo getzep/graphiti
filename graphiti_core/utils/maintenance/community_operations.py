@@ -4,7 +4,6 @@ from graphiti_core.driver.driver import GraphDriver
 from graphiti_core.edges import CommunityEdge
 from graphiti_core.graphiti_types import GraphitiClients, generate_prompt_response
 from graphiti_core.helpers import semaphore_gather
-from graphiti_core.llm_client import LLMClient
 from graphiti_core.nodes import CommunityNode, EntityNode
 from graphiti_core.prompts.summarize_nodes import Summary, SummaryDescription
 from graphiti_core.utils.datetime_utils import utc_now
@@ -25,25 +24,19 @@ async def get_community_clusters(
 
 
 async def summarize_pair(
-    llm_client: LLMClient,
+    clients: GraphitiClients,
     summary_pair: tuple[str, str],
-    *,
-    clients: GraphitiClients | None = None,
 ) -> str:
-    """Summarize a pair of node summaries.
-
-    clients: optional bundle that selects prompt overrides and model routes.
-    """
+    """Summarize a pair of node summaries."""
     # Prepare context for LLM
     context = {
         'node_summaries': [{'summary': summary} for summary in summary_pair],
     }
 
     llm_response = await generate_prompt_response(
-        llm_client,
+        clients,
         'summarize_nodes.summarize_pair',
         context,
-        clients=clients,
         response_model=Summary,
     )
 
@@ -53,24 +46,18 @@ async def summarize_pair(
 
 
 async def generate_summary_description(
-    llm_client: LLMClient,
+    clients: GraphitiClients,
     summary: str,
-    *,
-    clients: GraphitiClients | None = None,
 ) -> str:
-    """Generate a description for a community summary.
-
-    clients: optional bundle that selects prompt overrides and model routes.
-    """
+    """Generate a description for a community summary."""
     context = {
         'summary': summary,
     }
 
     llm_response = await generate_prompt_response(
-        llm_client,
+        clients,
         'summarize_nodes.summary_description',
         context,
-        clients=clients,
         response_model=SummaryDescription,
     )
 
@@ -80,16 +67,12 @@ async def generate_summary_description(
 
 
 async def build_community(
-    llm_client: LLMClient,
+    clients: GraphitiClients,
     community_cluster: list[EntityNode],
     *,
-    clients: GraphitiClients | None = None,
     max_coroutines: int | None = None,
 ) -> tuple[CommunityNode, list[CommunityEdge]]:
-    """Build one community from its nodes.
-
-    clients: optional bundle that selects prompt overrides and model routes.
-    """
+    """Build one community from its nodes."""
     summaries = [entity.summary for entity in community_cluster]
     length = len(summaries)
     while length > 1:
@@ -101,9 +84,8 @@ async def build_community(
             await semaphore_gather(
                 *[
                     summarize_pair(
-                        llm_client,
+                        clients,
                         (str(left_summary), str(right_summary)),
-                        clients=clients,
                     )
                     for left_summary, right_summary in zip(
                         summaries[: int(length / 2)], summaries[int(length / 2) :], strict=False
@@ -118,7 +100,7 @@ async def build_community(
         length = len(summaries)
 
     summary = truncate_at_sentence(summaries[0], MAX_SUMMARY_CHARS)
-    name = await generate_summary_description(llm_client, summary, clients=clients)
+    name = await generate_summary_description(clients, summary)
     now = utc_now()
     community_node = CommunityNode(
         name=name,
@@ -135,19 +117,14 @@ async def build_community(
 
 
 async def build_communities(
-    driver: GraphDriver,
-    llm_client: LLMClient,
+    clients: GraphitiClients,
     group_ids: list[str] | None,
     *,
-    clients: GraphitiClients | None = None,
     max_coroutines: int | None = None,
 ) -> tuple[list[CommunityNode], list[CommunityEdge]]:
-    """Build communities for the requested groups.
-
-    clients: optional bundle that selects prompt overrides and model routes.
-    """
+    """Build communities for the requested groups."""
     community_clusters = await get_community_clusters(
-        driver, group_ids, max_coroutines=max_coroutines
+        clients.driver, group_ids, max_coroutines=max_coroutines
     )
 
     # A nonzero `max_coroutines` value overrides `MAX_COMMUNITY_BUILD_CONCURRENCY`.
@@ -155,9 +132,8 @@ async def build_communities(
         await semaphore_gather(
             *[
                 build_community(
-                    llm_client,
+                    clients,
                     cluster,
-                    clients=clients,
                     max_coroutines=max_coroutines,
                 )
                 for cluster in community_clusters

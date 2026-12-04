@@ -72,6 +72,8 @@ async def test_mocked_ingestion_classifies_entity_and_edge_subtypes(monkeypatch)
         max_coroutines=2,
     )
     graphiti = Graphiti.__new__(Graphiti)
+    graphiti.concurrent_ingestion = None
+    graphiti._concurrent_ingestor = None
     graphiti.clients = clients
 
     monkeypatch.setattr(
@@ -116,7 +118,7 @@ async def test_mocked_ingestion_classifies_entity_and_edge_subtypes(monkeypatch)
         AsyncMock(return_value=SimpleNamespace(edges=[])),
     )
 
-    async def keep_extracted_edge(_client, extracted_edge, *_args, **_kwargs):
+    async def keep_extracted_edge(extracted_edge, *_args, **_kwargs):
         return extracted_edge, [], None
 
     monkeypatch.setattr(edge_operations, '_dedupe_extracted_edge', keep_extracted_edge)

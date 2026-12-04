@@ -51,6 +51,10 @@ def _make_clients():
     return clients, llm_generate
 
 
+def _clients_for(llm_client):
+    return GraphitiClients.model_construct(llm_runtime=make_llm_runtime(llm_client))
+
+
 def _make_episode(
     content: str = 'Test content',
     source: EpisodeType = EpisodeType.text,
@@ -443,11 +447,10 @@ class TestExtractEntitySummariesBatch:
         nodes = [node]
 
         await _extract_entity_summaries_batch(
-            llm_client,
+            _clients_for(llm_client),
             nodes,
             episode=None,
             previous_episodes=None,
-            should_summarize_node=None,
             edges_by_node={},
         )
 
@@ -471,11 +474,10 @@ class TestExtractEntitySummariesBatch:
         }
 
         await _extract_entity_summaries_batch(
-            llm_client,
+            _clients_for(llm_client),
             [node],
             episode=None,
             previous_episodes=None,
-            should_summarize_node=None,
             edges_by_node=edges_by_node,
         )
 
@@ -502,11 +504,10 @@ class TestExtractEntitySummariesBatch:
         node = _make_entity_node('Alice', summary=long_summary)
 
         await _extract_entity_summaries_batch(
-            llm_client,
+            _clients_for(llm_client),
             [node],
             episode=_make_episode(),
             previous_episodes=[],
-            should_summarize_node=None,
             edges_by_node={},
         )
 
@@ -514,31 +515,6 @@ class TestExtractEntitySummariesBatch:
         llm_generate.assert_awaited_once()
         # Summary should be updated from LLM response
         assert node.summary == 'Alice is a software engineer at Acme Corp.'
-
-    @pytest.mark.asyncio
-    async def test_should_summarize_filter(self):
-        """Nodes filtered by should_summarize_node should be skipped."""
-        llm_client = MagicMock()
-        llm_generate = AsyncMock()
-        llm_client.generate_response = llm_generate
-
-        node = _make_entity_node('Alice', summary='')
-
-        # Filter that rejects all nodes
-        async def reject_all(n):
-            return False
-
-        await _extract_entity_summaries_batch(
-            llm_client,
-            [node],
-            episode=_make_episode(),
-            previous_episodes=[],
-            should_summarize_node=reject_all,
-            edges_by_node={},
-        )
-
-        # LLM should not be called
-        llm_generate.assert_not_awaited()
 
     @pytest.mark.asyncio
     async def test_batch_multiple_nodes(self):
@@ -559,11 +535,10 @@ class TestExtractEntitySummariesBatch:
         bob = _make_entity_node('Bob', summary=long_summary)
 
         await _extract_entity_summaries_batch(
-            llm_client,
+            _clients_for(llm_client),
             [alice, bob],
             episode=_make_episode(),
             previous_episodes=[],
-            should_summarize_node=None,
             edges_by_node={},
         )
 
@@ -590,11 +565,10 @@ class TestExtractEntitySummariesBatch:
         alice = _make_entity_node('Alice', summary=long_summary)
 
         await _extract_entity_summaries_batch(
-            llm_client,
+            _clients_for(llm_client),
             [alice],
             episode=_make_episode(),
             previous_episodes=[],
-            should_summarize_node=None,
             edges_by_node={},
         )
 
@@ -611,11 +585,10 @@ class TestExtractEntitySummariesBatch:
         node = _make_entity_node('Alice', summary='')
 
         await _extract_entity_summaries_batch(
-            llm_client,
+            _clients_for(llm_client),
             [node],
             episode=None,
             previous_episodes=None,
-            should_summarize_node=None,
             edges_by_node={},
         )
 
@@ -648,11 +621,10 @@ class TestExtractEntitySummariesBatch:
         nodes = [_make_entity_node(f'Entity{i}', summary=long_summary) for i in range(5)]
 
         await _extract_entity_summaries_batch(
-            llm_client,
+            _clients_for(llm_client),
             nodes,
             episode=_make_episode(),
             previous_episodes=[],
-            should_summarize_node=None,
             edges_by_node={},
         )
 
@@ -677,11 +649,10 @@ class TestExtractEntitySummariesBatch:
         node = _make_entity_node('alice', summary=long_summary)
 
         await _extract_entity_summaries_batch(
-            llm_client,
+            _clients_for(llm_client),
             [node],
             episode=_make_episode(),
             previous_episodes=[],
-            should_summarize_node=None,
             edges_by_node={},
         )
 

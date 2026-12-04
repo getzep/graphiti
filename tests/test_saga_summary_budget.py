@@ -99,17 +99,16 @@ class _FakeLLMClient:
 
 def _make_graphiti(operations, llm):
     graphiti = Graphiti.__new__(Graphiti)
+    graphiti.concurrent_ingestion = None
+    graphiti._concurrent_ingestor = None
 
-    async def execute_query(_query, **_kwargs):
-        records = [
+    async def get_episodes_for_summary(_executor, _saga_uuid, _group_id, _since, _limit):
+        return [
             {'content': content, 'valid_at': valid_at, 'created_at': created_at}
             for content, valid_at, created_at in operations.episodes
         ]
-        return records, None, None
 
-    driver = SimpleNamespace(
-        execute_query=AsyncMock(side_effect=execute_query),
-    )
+    driver = SimpleNamespace()
     driver._database = 'graph-1'
 
     async def get_saga_by_uuid(executor, uuid, _group_id):
@@ -121,6 +120,7 @@ def _make_graphiti(operations, llm):
     driver.saga_node_ops = SimpleNamespace(
         get_by_uuid=AsyncMock(side_effect=get_saga_by_uuid),
         save=AsyncMock(side_effect=save_saga),
+        get_episodes_for_summary=AsyncMock(side_effect=get_episodes_for_summary),
     )
     graphiti.driver = driver
     graphiti.llm_runtime = make_llm_runtime(llm)
@@ -274,9 +274,9 @@ async def test_saga_summary_budget_uses_routed_prompt(monkeypatch):
     monkeypatch.setattr('graphiti_core.graphiti.SAGA_SUMMARY_MAX_PROMPT_BYTES', 25_000)
     episodes = [('x' * 4_000, _dt(index), _dt(index)) for index in range(1, 6)]
 
-    legacy_llm = _FakeLLMClient()
-    legacy_graphiti = _make_graphiti(_FakeGraphOperations(episodes=episodes), legacy_llm)
-    legacy_saga = await legacy_graphiti.summarize_saga('saga-1', group_id='graph-1')
+    default_llm = _FakeLLMClient()
+    default_graphiti = _make_graphiti(_FakeGraphOperations(episodes=episodes), default_llm)
+    default_saga = await default_graphiti.summarize_saga('saga-1', group_id='graph-1')
 
     def padded_prompt(context: dict[str, Any]) -> ChatPrompt:
         return ChatPrompt(
@@ -293,8 +293,8 @@ async def test_saga_summary_budget_uses_routed_prompt(monkeypatch):
     )
     routed_saga = await routed_graphiti.summarize_saga('saga-1', group_id='graph-1')
 
-    assert routed_saga._summary_episodes_selected < legacy_saga._summary_episodes_selected
-    for llm in (legacy_llm, routed_llm):
+    assert routed_saga._summary_episodes_selected < default_saga._summary_episodes_selected
+    for llm in (default_llm, routed_llm):
         prompt_bytes = sum(len(message.content.encode('utf-8')) for message in llm.messages)
         assert prompt_bytes <= 25_000
     assert routed_llm.messages[0].content.startswith('P' * 100)

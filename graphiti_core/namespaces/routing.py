@@ -44,10 +44,7 @@ def _namespace_for_group(namespace: Any, group_id: str) -> Any:
             'next_episode',
         }:
             continue
-        try:
-            value_driver = object.__getattribute__(value, '_driver')
-        except AttributeError:
-            continue
+        value_driver = value._driver
         if value_driver is driver:
             scoped_child = copy(value)
             scoped_child._driver = scoped_driver

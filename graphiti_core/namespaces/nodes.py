@@ -18,12 +18,6 @@ from datetime import datetime
 from typing import Any
 
 from graphiti_core.driver.driver import GraphDriver
-from graphiti_core.driver.operation_utils import (
-    require_community_node_ops,
-    require_entity_node_ops,
-    require_episode_node_ops,
-    require_saga_node_ops,
-)
 from graphiti_core.driver.operations.community_node_ops import CommunityNodeOperations
 from graphiti_core.driver.operations.entity_node_ops import EntityNodeOperations
 from graphiti_core.driver.operations.episode_node_ops import (
@@ -485,9 +479,7 @@ class SagaNodeNamespace:
 class NodeNamespace:
     """Namespace for all node operations. Accessed as ``graphiti.nodes``.
 
-    Sub-namespaces are set only when the driver provides the corresponding
-    operations implementation.  Accessing an unset attribute raises
-    ``NotImplementedError`` with a clear message.
+    Each node operation has a sub-namespace.
     """
 
     entity: EntityNodeNamespace
@@ -495,29 +487,12 @@ class NodeNamespace:
     community: CommunityNodeNamespace
     saga: SagaNodeNamespace
 
-    _driver_name: str
-
     def __init__(self, driver: GraphDriver, embedder: EmbedderClient):
         self._driver = driver
-        self._driver_name = type(driver).__name__
-
-        entity_node_ops = driver.entity_node_ops
-        if entity_node_ops is not None:
-            self.entity = EntityNodeNamespace(driver, require_entity_node_ops(driver), embedder)
-
-        episode_node_ops = driver.episode_node_ops
-        if episode_node_ops is not None:
-            self.episode = EpisodeNodeNamespace(driver, require_episode_node_ops(driver))
-
-        community_node_ops = driver.community_node_ops
-        if community_node_ops is not None:
-            self.community = CommunityNodeNamespace(
-                driver, require_community_node_ops(driver), embedder
-            )
-
-        saga_node_ops = driver.saga_node_ops
-        if saga_node_ops is not None:
-            self.saga = SagaNodeNamespace(driver, require_saga_node_ops(driver))
+        self.entity = EntityNodeNamespace(driver, driver.entity_node_ops, embedder)
+        self.episode = EpisodeNodeNamespace(driver, driver.episode_node_ops)
+        self.community = CommunityNodeNamespace(driver, driver.community_node_ops, embedder)
+        self.saga = SagaNodeNamespace(driver, driver.saga_node_ops)
 
     async def save(self, node: Node, tx: Transaction | None = None) -> Node:
         require_group_id(node.group_id)
@@ -527,13 +502,13 @@ class NodeNamespace:
             return await self.episode.save(node, tx=tx)
         if isinstance(node, CommunityNode):
             return await self.community.save(node, tx=tx)
-        if isinstance(node, SagaNode) and 'saga' in self.__dict__:
+        if isinstance(node, SagaNode):
             return await self.saga.save(node, tx=tx)
         raise NotImplementedError(f'No node namespace supports {type(node).__name__}')
 
     async def delete(self, node: Node, tx: Transaction | None = None) -> None:
         require_group_id(node.group_id)
-        if isinstance(node, SagaNode) and 'saga' in self.__dict__:
+        if isinstance(node, SagaNode):
             await self.saga.delete(node, tx=tx)
         elif tx is not None and isinstance(node, EntityNode):
             await self.entity.delete(node, tx=tx)
@@ -546,10 +521,7 @@ class NodeNamespace:
 
     async def get_by_uuid(self, uuid: str, group_id: str) -> Node:
         group_id = require_group_id(group_id)
-        namespaces = [self.entity, self.episode, self.community]
-        if 'saga' in self.__dict__:
-            namespaces.append(self.saga)
-        for namespace in namespaces:
+        for namespace in (self.entity, self.episode, self.community, self.saga):
             try:
                 return await namespace.get_by_uuid(uuid, group_id)
             except NodeNotFoundError:
@@ -562,8 +534,7 @@ class NodeNamespace:
         nodes.extend(await self.entity.get_by_uuids(uuids, group_id))
         nodes.extend(await self.episode.get_by_uuids(uuids, group_id))
         nodes.extend(await self.community.get_by_uuids(uuids, group_id))
-        if 'saga' in self.__dict__:
-            nodes.extend(await self.saga.get_by_uuids(uuids, group_id))
+        nodes.extend(await self.saga.get_by_uuids(uuids, group_id))
         return nodes
 
     async def delete_by_group_id(self, group_id: str, batch_size: int = 100) -> None:
@@ -571,18 +542,11 @@ class NodeNamespace:
         await self.entity.delete_by_group_id(group_id, batch_size=batch_size)
         await self.episode.delete_by_group_id(group_id, batch_size=batch_size)
         await self.community.delete_by_group_id(group_id, batch_size=batch_size)
-        if 'saga' in self.__dict__:
-            await self.saga.delete_by_group_id(group_id, batch_size=batch_size)
+        await self.saga.delete_by_group_id(group_id, batch_size=batch_size)
 
     async def delete_by_uuids(self, uuids: list[str], group_id: str, batch_size: int = 100) -> None:
         group_id = require_group_id(group_id)
         await self.entity.delete_by_uuids(uuids, group_id, batch_size=batch_size)
         await self.episode.delete_by_uuids(uuids, group_id, batch_size=batch_size)
         await self.community.delete_by_uuids(uuids, group_id, batch_size=batch_size)
-        if 'saga' in self.__dict__:
-            await self.saga.delete_by_uuids(uuids, group_id, batch_size=batch_size)
-
-    def __getattr__(self, name: str) -> object:
-        if name in ('entity', 'episode', 'community', 'saga'):
-            raise NotImplementedError(f'{self._driver_name} does not implement {name}_node_ops')
-        raise AttributeError(f"'{type(self).__name__}' object has no attribute '{name}'")
+        await self.saga.delete_by_uuids(uuids, group_id, batch_size=batch_size)

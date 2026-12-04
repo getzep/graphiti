@@ -15,18 +15,15 @@ limitations under the License.
 """
 
 import logging
-from collections.abc import Awaitable, Callable
 from time import time
 from types import new_class
 from typing import TYPE_CHECKING, Any
 
 from pydantic import BaseModel
 
-from graphiti_core.driver.operation_utils import require_entity_node_ops
 from graphiti_core.edges import EntityEdge
 from graphiti_core.graphiti_types import GraphitiClients, generate_prompt_response
 from graphiti_core.helpers import semaphore_gather
-from graphiti_core.llm_client import LLMClient
 from graphiti_core.llm_client.config import ModelSize
 from graphiti_core.nodes import (
     NODE_DEDUP_CANDIDATE_LIMIT,
@@ -77,8 +74,6 @@ logger = logging.getLogger(__name__)
 MAX_NODES = 30
 NODE_DEDUP_COSINE_MIN_SCORE = 0.6
 
-NodeSummaryFilter = Callable[[EntityNode], Awaitable[bool]]
-
 
 async def extract_nodes(
     clients: GraphitiClients,
@@ -108,7 +103,6 @@ async def extract_nodes(
     primary_episode = episodes[0]
 
     start = time()
-    llm_client = clients.llm_client
 
     # Build entity types context
     entity_types_context = _filter_entity_types_context(
@@ -148,7 +142,6 @@ async def extract_nodes(
 
     # Extract entities
     extracted_entities = await _extract_nodes_single(
-        llm_client,
         primary_episode,
         context,
         clients=clients,
@@ -302,24 +295,22 @@ def _find_sentence_end(text: str) -> int:
 
 
 async def _extract_nodes_single(
-    llm_client: LLMClient,
     episode: EpisodicNode,
     context: dict,
     *,
-    clients: GraphitiClients | None = None,
+    clients: GraphitiClients,
 ) -> list[ExtractedEntity]:
     """Extract entities using a single LLM call."""
-    llm_response = await _call_extraction_llm(llm_client, episode, context, clients=clients)
+    llm_response = await _call_extraction_llm(episode, context, clients=clients)
     response_object = ExtractedEntities(**llm_response)
     return response_object.extracted_entities
 
 
 async def _call_extraction_llm(
-    llm_client: LLMClient,
     episode: EpisodicNode,
     context: dict,
     *,
-    clients: GraphitiClients | None = None,
+    clients: GraphitiClients,
 ) -> dict:
     """Call the appropriate extraction prompt based on episode type."""
     if episode.source == EpisodeType.message:
@@ -333,12 +324,10 @@ async def _call_extraction_llm(
         prompt_name = 'extract_nodes.extract_text'
 
     return await generate_prompt_response(
-        llm_client,
+        clients,
         prompt_name,
         context,
-        clients=clients,
         response_model=ExtractedEntities,
-        group_id=episode.group_id,
     )
 
 
@@ -525,7 +514,7 @@ async def _collect_identity_property_candidate_nodes(
 
         _, identity_values = identity_key
         try:
-            return await require_entity_node_ops(clients.driver).get_by_attribute_values(
+            return await clients.driver.entity_node_ops.get_by_attribute_values(
                 clients.driver,
                 node.group_id,
                 dict(identity_values),
@@ -568,7 +557,7 @@ async def _collect_exact_name_candidate_nodes(
         return [[] for _ in extracted_nodes]
 
     try:
-        candidate_nodes = await require_entity_node_ops(clients.driver).get_by_names(
+        candidate_nodes = await clients.driver.entity_node_ops.get_by_names(
             clients.driver, names, group_ids
         )
     except Exception:
@@ -680,7 +669,6 @@ def _commit_resolution(
 
 
 async def _resolve_with_llm(
-    llm_client: LLMClient,
     extracted_nodes: list[EntityNode],
     indexes: DedupCandidateIndexes,
     state: DedupResolutionState,
@@ -688,7 +676,7 @@ async def _resolve_with_llm(
     previous_episodes: list[EpisodicNode] | None,
     entity_types: dict[str, type[BaseModel]] | None,
     *,
-    clients: GraphitiClients | None = None,
+    clients: GraphitiClients,
 ) -> None:
     """Escalate unresolved nodes to the dedupe prompt so the LLM can select or reject duplicates.
 
@@ -753,12 +741,11 @@ async def _resolve_with_llm(
         ),
     }
 
-    dedupe_nodes_max_tokens = min(llm_client.max_tokens or 16384, 16384)
+    dedupe_nodes_max_tokens = min(clients.llm_client.max_tokens or 16384, 16384)
     llm_response = await generate_prompt_response(
-        llm_client,
+        clients,
         'dedupe_nodes.nodes',
         context,
-        clients=clients,
         response_model=NodeResolutions,
         max_tokens=dedupe_nodes_max_tokens,
     )
@@ -886,8 +873,6 @@ async def resolve_nodes_with_candidates(
 
     `candidate_nodes_by_extracted` has one candidate list for each extracted node.
     """
-    llm_client = clients.llm_client
-
     state = DedupResolutionState(
         resolved_nodes=[None] * len(extracted_nodes),
         uuid_map={},
@@ -944,7 +929,6 @@ async def resolve_nodes_with_candidates(
                 trace.record_node_candidates(extracted_nodes[idx].uuid, llm_candidate_nodes)
             trace.node_llm_calls += 1
         await _resolve_with_llm(
-            llm_client,
             extracted_nodes,
             build_candidate_indexes(llm_candidate_nodes),
             state,
@@ -1061,7 +1045,6 @@ async def extract_attributes_only_from_nodes(
     attribute_results = await semaphore_gather(
         *[
             _extract_entity_attributes(
-                clients.llm_client,
                 node,
                 episode,
                 previous_episodes,
@@ -1100,7 +1083,6 @@ async def extract_attributes_from_nodes(
     This path validates attributes against each entity type. The pre-resolution identity pass
     uses `extract_attributes_only_from_nodes` with `validate_shape=False`.
     """
-    llm_client = clients.llm_client
     embedder = clients.embedder
 
     # Pre-build edges lookup for O(E + N) instead of O(N * E)
@@ -1116,16 +1098,14 @@ async def extract_attributes_from_nodes(
 
     # Extract summaries in batch
     await _extract_entity_summaries_batch(
-        llm_client,
+        clients,
         nodes,
         episode,
         previous_episodes,
-        None,
         edges_by_node,
         skip_fact_appending=False,
         entity_types=entity_types,
         include_type_descriptions=False,
-        clients=clients,
         max_coroutines=getattr(clients, 'max_coroutines', None),
     )
 
@@ -1135,13 +1115,12 @@ async def extract_attributes_from_nodes(
 
 
 async def _extract_entity_attributes(
-    llm_client: LLMClient,
     node: EntityNode,
     episode: EpisodicNode | list[EpisodicNode] | None,
     previous_episodes: list[EpisodicNode] | None,
     entity_type: type[BaseModel] | None,
     *,
-    clients: GraphitiClients | None = None,
+    clients: GraphitiClients,
     validate_shape: bool = True,
     entity_types: dict[str, type[BaseModel]] | None = None,
 ) -> dict[str, Any]:
@@ -1163,13 +1142,11 @@ async def _extract_entity_attributes(
     )
 
     llm_response = await generate_prompt_response(
-        llm_client,
+        clients,
         'extract_nodes.extract_attributes',
         attributes_context,
-        clients=clients,
         response_model=entity_type,
         model_size=ModelSize.small,
-        group_id=node.group_id,
         attribute_extraction=True,
     )
     # Overlay merge: cap-dropped or LLM-omitted fields keep prior values.
@@ -1194,17 +1171,15 @@ async def _extract_entity_attributes(
 
 
 async def _extract_entity_summaries_batch(
-    llm_client: LLMClient,
+    clients: GraphitiClients,
     nodes: list[EntityNode],
     episode: EpisodicNode | list[EpisodicNode] | None,
     previous_episodes: list[EpisodicNode] | None,
-    should_summarize_node: NodeSummaryFilter | None,
     edges_by_node: dict[str, list[EntityEdge]],
     *,
     skip_fact_appending: bool = False,
     entity_types: dict[str, type[BaseModel]] | None = None,
     include_type_descriptions: bool = True,
-    clients: GraphitiClients | None = None,
     max_coroutines: int | None = None,
 ) -> None:
     """Extract summaries for multiple entities in batched LLM calls.
@@ -1221,10 +1196,6 @@ async def _extract_entity_summaries_batch(
     nodes_needing_llm: list[EntityNode] = []
 
     for node in nodes:
-        # Check if node should be summarized at all
-        if should_summarize_node is not None and not await should_summarize_node(node):
-            continue
-
         if skip_fact_appending:
             # Always route through LLM — no raw fact concatenation.
             if episode is not None or node.summary:
@@ -1264,7 +1235,6 @@ async def _extract_entity_summaries_batch(
     await semaphore_gather(
         *[
             _process_summary_flight(
-                llm_client,
                 flight,
                 episode,
                 previous_episodes,
@@ -1280,7 +1250,6 @@ async def _extract_entity_summaries_batch(
 
 
 async def _process_summary_flight(
-    llm_client: LLMClient,
     nodes: list[EntityNode],
     episode: EpisodicNode | list[EpisodicNode] | None,
     previous_episodes: list[EpisodicNode] | None,
@@ -1288,7 +1257,7 @@ async def _process_summary_flight(
     use_episode_prompt: bool = False,
     entity_types: dict[str, type[BaseModel]] | None = None,
     include_type_descriptions: bool = True,
-    clients: GraphitiClients | None = None,
+    clients: GraphitiClients,
 ) -> None:
     """Process a single flight of nodes for batch summarization."""
     # Build entity type descriptions from docstrings, stripping GOOD/BAD
@@ -1348,22 +1317,17 @@ async def _process_summary_flight(
         'entity_type_descriptions': entity_type_descriptions,
     }
 
-    # Get group_id from the first node (all nodes in a batch should have same group_id)
-    group_id = nodes[0].group_id if nodes else None
-
     if use_episode_prompt:
         prompt_name = 'extract_nodes.extract_entity_summaries_from_episodes'
     else:
         prompt_name = 'extract_nodes.extract_summaries_batch'
 
     llm_response = await generate_prompt_response(
-        llm_client,
+        clients,
         prompt_name,
         batch_context,
-        clients=clients,
         response_model=SummarizedEntities,
         model_size=ModelSize.small,
-        group_id=group_id,
     )
 
     # Build case-insensitive name -> nodes mapping (handles duplicates)

@@ -66,6 +66,7 @@ def test_legacy_prompt_library_symbols_removed():
     assert not hasattr(prompts_lib, 'PromptLibraryImpl')
     assert not hasattr(prompts_lib, 'PROMPT_LIBRARY_IMPL')
     assert not hasattr(prompts_lib, 'VersionWrapper')
+    assert not hasattr(prompts_lib, 'ensure_prompt_library_wrapped')
     assert not hasattr(prompts_models, 'PromptFunction')
     assert not hasattr(prompts_models, 'PromptVersion')
     assert not hasattr(default_chat_prompt_library, 'eval')

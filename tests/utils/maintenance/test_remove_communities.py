@@ -18,13 +18,13 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
-from graphiti_core.driver.operations.graph_ops import DEFAULT_GRAPH_OPERATIONS
+from graphiti_core.driver.operations.graph_ops import GraphMaintenanceOperations
 from graphiti_core.utils.maintenance.community_operations import remove_communities
 
 
 def _mock_driver():
     driver = MagicMock()
-    driver.graph_ops = DEFAULT_GRAPH_OPERATIONS
+    driver.graph_ops = GraphMaintenanceOperations()
     driver.execute_query = AsyncMock()
     return driver
 

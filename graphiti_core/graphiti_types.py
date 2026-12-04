@@ -14,7 +14,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 """
 
-from typing import Any, TypedDict
+from typing import Any
 
 from pydantic import BaseModel, ConfigDict
 
@@ -24,11 +24,6 @@ from graphiti_core.embedder import EmbedderClient
 from graphiti_core.llm_client import LLMClient
 from graphiti_core.llm_client.config import ModelSize
 from graphiti_core.llm_client.llm_runtime import LLMRuntime
-from graphiti_core.prompts.lib import (
-    default_chat_prompt_library,
-    get_prompt_builder,
-    resolve_response_model,
-)
 from graphiti_core.prompts.models import Message
 from graphiti_core.prompts.names import PromptName
 from graphiti_core.tracer import Tracer
@@ -57,7 +52,6 @@ class GraphitiClients(BaseModel):
         response_model: type[BaseModel] | None = None,
         model_size: ModelSize = ModelSize.medium,
         attribute_extraction: bool = False,
-        group_id: str | None = None,
         max_tokens: int | None = None,
     ) -> dict[str, Any]:
         """Resolve the prompt text and the fixed schema, and call the routed model.
@@ -69,7 +63,6 @@ class GraphitiClients(BaseModel):
             context,
             response_model=response_model,
             attribute_extraction=attribute_extraction,
-            group_id=group_id,
             max_tokens=max_tokens,
             model_size=model_size,
         )
@@ -79,61 +72,27 @@ def resolve_prompt_messages(
     prompt_name: PromptName,
     context: dict[str, Any],
     *,
-    clients: GraphitiClients | None = None,
+    clients: GraphitiClients,
 ) -> list[Message]:
-    llm_runtime = getattr(clients, 'llm_runtime', None)
-    if llm_runtime is not None:
-        model = llm_runtime.resolve_model(prompt_name)
-        return llm_runtime.resolve_builder(prompt_name, model)(context).as_messages()
-    return get_prompt_builder(default_chat_prompt_library, prompt_name)(context).as_messages()
-
-
-class GeneratePromptResponseKwargs(TypedDict, total=False):
-    response_model: type[BaseModel] | None
-    prompt_name: PromptName
-    max_tokens: int | None
-    model_size: ModelSize
-    group_id: str | None
-    attribute_extraction: bool
+    model = clients.llm_runtime.resolve_model(prompt_name)
+    return clients.llm_runtime.resolve_builder(prompt_name, model)(context).as_messages()
 
 
 async def generate_prompt_response(
-    llm_client: LLMClient,
+    clients: GraphitiClients,
     prompt_name: PromptName,
     context: dict[str, Any],
     *,
-    clients: GraphitiClients | None = None,
     response_model: type[BaseModel] | None = None,
     max_tokens: int | None = None,
     model_size: ModelSize = ModelSize.medium,
-    group_id: str | None = None,
     attribute_extraction: bool = False,
 ) -> dict[str, Any]:
-    if isinstance(clients, GraphitiClients):
-        return await clients.complete_prompt(
-            prompt_name,
-            context,
-            response_model=response_model,
-            model_size=model_size,
-            attribute_extraction=attribute_extraction,
-            group_id=group_id,
-            max_tokens=max_tokens,
-        )
-
-    resolved_model = resolve_response_model(prompt_name, response_model)
-    messages = resolve_prompt_messages(prompt_name, context, clients=clients)
-
-    kwargs: GeneratePromptResponseKwargs = {
-        'response_model': resolved_model,
-        'prompt_name': prompt_name,
-    }
-    if max_tokens is not None:
-        kwargs['max_tokens'] = max_tokens
-    if model_size != ModelSize.medium:
-        kwargs['model_size'] = model_size
-    if group_id is not None:
-        kwargs['group_id'] = group_id
-    if attribute_extraction:
-        kwargs['attribute_extraction'] = True
-
-    return await llm_client.generate_response(messages, **kwargs)
+    return await clients.complete_prompt(
+        prompt_name,
+        context,
+        response_model=response_model,
+        model_size=model_size,
+        attribute_extraction=attribute_extraction,
+        max_tokens=max_tokens,
+    )

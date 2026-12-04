@@ -99,11 +99,6 @@ PROMPT_GROUPS: dict[str, tuple[str, ...]] = {
     'summarize_sagas': ('summarize_saga',),
 }
 
-CHAT_PROMPT_MIGRATION_NOTE = (
-    'Prompt overrides must return ChatPrompt(system=..., user=...). '
-    'Returning list[Message] is no longer supported.'
-)
-
 
 def _builtin_specs() -> dict[str, PromptSpec]:
     """Fixed prompt_name → response_model registry. Schemas are not overridable."""
@@ -212,15 +207,15 @@ def resolve_response_model(
 
 
 class ChatPromptLibrary(ABC):
-    """Top-level prompt library ABC. Prefer subclassing; duck-typed libraries also work."""
+    """Top-level prompt library ABC."""
 
     @property
-    def classify_entity_subtype(self) -> EntitySubtypePrompts:
-        return DefaultEntitySubtypePrompts()
+    @abstractmethod
+    def classify_entity_subtype(self) -> EntitySubtypePrompts: ...
 
     @property
-    def classify_edge_subtype(self) -> EdgeSubtypePrompts:
-        return DefaultEdgeSubtypePrompts()
+    @abstractmethod
+    def classify_edge_subtype(self) -> EdgeSubtypePrompts: ...
 
     @property
     @abstractmethod
@@ -330,7 +325,7 @@ class _OverrideGroup:
 
             def _bound(context: dict[str, Any]) -> ChatPrompt:
                 result = override(context)
-                return _ensure_chat_prompt(result, f'override.{name}')
+                return ensure_chat_prompt(result, f'override.{name}')
 
             return _bound
         return getattr(self._base, name)
@@ -361,15 +356,9 @@ class _ComposedPromptLibrary:
 def ensure_chat_prompt(result: Any, label: str) -> ChatPrompt:
     if isinstance(result, ChatPrompt):
         return result
-    if isinstance(result, list):
-        raise TypeError(f'{label} returned list[Message]; {CHAT_PROMPT_MIGRATION_NOTE}')
     raise TypeError(
-        f'{label} must return ChatPrompt, got {type(result).__name__}. {CHAT_PROMPT_MIGRATION_NOTE}'
+        f'{label} must return ChatPrompt(system=..., user=...), got {type(result).__name__}'
     )
-
-
-def _ensure_chat_prompt(result: Any, label: str) -> ChatPrompt:
-    return ensure_chat_prompt(result, label)
 
 
 def get_prompt_builder(library: Any, prompt_name: str) -> ChatPromptFunction:
@@ -395,8 +384,7 @@ def get_prompt_builder(library: Any, prompt_name: str) -> ChatPromptFunction:
 def create_prompt_library(overrides: PromptOverrides | None = None) -> ChatPromptLibrary:
     """Create a prompt library, optionally applying partial overrides to the defaults.
 
-    Override callables must return ``ChatPrompt``. Returning ``list[Message]`` raises
-    ``TypeError`` with a migration note.
+    Override callables must return ``ChatPrompt``.
     """
     if not overrides:
         return DefaultChatPromptLibrary()
@@ -411,32 +399,6 @@ def create_prompt_library(overrides: PromptOverrides | None = None) -> ChatPromp
                 raise ValueError(f'Prompt override must be callable: {group_name}.{function_name}')
 
     return _ComposedPromptLibrary(DefaultChatPromptLibrary(), overrides)  # type: ignore[return-value]
-
-
-class _LibraryWithDefaults:
-    """Attach builtin subtype prompts and specs when a library omits them."""
-
-    def __init__(self, library: Any) -> None:
-        self._library = library
-        library_specs = getattr(library, 'specs', BUILTIN_PROMPT_SPECS)
-        if isinstance(library_specs, Mapping):
-            self._specs = dict(BUILTIN_PROMPT_SPECS)
-            self._specs.update(library_specs)
-        else:
-            self._specs = library_specs
-        self._subtype_prompts = {
-            'classify_entity_subtype': DefaultEntitySubtypePrompts(),
-            'classify_edge_subtype': DefaultEdgeSubtypePrompts(),
-        }
-
-    @property
-    def specs(self) -> Mapping[str, PromptSpec]:
-        return self._specs
-
-    def __getattr__(self, name: str) -> Any:
-        if name in self._subtype_prompts and not hasattr(self._library, name):
-            return self._subtype_prompts[name]
-        return getattr(self._library, name)
 
 
 def validate_prompt_library(library: Any) -> None:
@@ -456,44 +418,23 @@ def validate_prompt_library(library: Any) -> None:
                     f'Prompt library function must be callable: {group_name}.{function_name}'
                 )
 
-    if hasattr(library, 'specs'):
-        specs = library.specs
-        if not isinstance(specs, Mapping):
-            raise ValueError('Prompt library specs must be a mapping')
-        for name, spec in BUILTIN_PROMPT_SPECS.items():
-            if name not in specs:
-                raise ValueError(f'Prompt library specs missing entry: {name}')
-            lib_spec = specs[name]
-            if not isinstance(lib_spec, PromptSpec):
-                raise ValueError(f'Prompt library specs[{name!r}] must be PromptSpec')
-            if lib_spec.dynamic_schema != spec.dynamic_schema:
-                raise ValueError(
-                    f'Prompt schema overrides are not allowed: {name} dynamic_schema mismatch'
-                )
-            if lib_spec.response_model is not spec.response_model:
-                raise ValueError(
-                    f'Prompt schema overrides are not allowed: {name} response_model mismatch'
-                )
+    if not hasattr(library, 'specs'):
+        raise ValueError('Prompt library missing specs')
 
-
-def ensure_prompt_library_wrapped(library: ChatPromptLibrary) -> Any:
-    """Validate the library and attach compatibility defaults when needed.
-
-    Unicode post-processing is handled by ``ChatPrompt.as_messages``; no VersionWrapper.
-    """
-    missing_subtype_prompts = any(
-        not hasattr(library, group_name)
-        for group_name in ('classify_entity_subtype', 'classify_edge_subtype')
-    )
-    has_specs = hasattr(library, 'specs')
-    library_specs = getattr(library, 'specs', None)
-    missing_builtin_specs = not has_specs or (
-        isinstance(library_specs, Mapping)
-        and any(name not in library_specs for name in BUILTIN_PROMPT_SPECS)
-    )
-    if missing_subtype_prompts or missing_builtin_specs:
-        wrapped: Any = _LibraryWithDefaults(library)
-    else:
-        wrapped = library
-    validate_prompt_library(wrapped)
-    return wrapped
+    specs = library.specs
+    if not isinstance(specs, Mapping):
+        raise ValueError('Prompt library specs must be a mapping')
+    for name, spec in BUILTIN_PROMPT_SPECS.items():
+        if name not in specs:
+            raise ValueError(f'Prompt library specs missing entry: {name}')
+        lib_spec = specs[name]
+        if not isinstance(lib_spec, PromptSpec):
+            raise ValueError(f'Prompt library specs[{name!r}] must be PromptSpec')
+        if lib_spec.dynamic_schema != spec.dynamic_schema:
+            raise ValueError(
+                f'Prompt schema overrides are not allowed: {name} dynamic_schema mismatch'
+            )
+        if lib_spec.response_model is not spec.response_model:
+            raise ValueError(
+                f'Prompt schema overrides are not allowed: {name} response_model mismatch'
+            )

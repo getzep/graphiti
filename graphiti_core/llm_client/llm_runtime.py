@@ -24,9 +24,9 @@ from graphiti_core.prompts.lib import (
     ChatPromptLibrary,
     create_prompt_library,
     ensure_chat_prompt,
-    ensure_prompt_library_wrapped,
     get_prompt_builder,
     resolve_response_model,
+    validate_prompt_library,
 )
 from graphiti_core.prompts.models import ChatPromptFunction
 from graphiti_core.prompts.names import PromptName
@@ -115,9 +115,9 @@ class LLMRuntime:
         resolved_overrides = flatten_overrides(prompt_overrides)
 
         if library is None:
-            resolved_library = ensure_prompt_library_wrapped(create_prompt_library())
-        else:
-            resolved_library = ensure_prompt_library_wrapped(library)
+            library = create_prompt_library()
+        validate_prompt_library(library)
+        resolved_library = library
 
         transports = []
         for routed_model in (model, *resolved_routes.values()):
@@ -171,7 +171,6 @@ class LLMRuntime:
         *,
         response_model: type[BaseModel] | None = None,
         attribute_extraction: bool = False,
-        group_id: str | None = None,
         max_tokens: int | None = None,
         model_size: ModelSize = ModelSize.medium,
     ) -> dict[str, Any]:
@@ -186,7 +185,6 @@ class LLMRuntime:
             response_model=resolved_schema,
             max_tokens=effective_max_tokens,
             model_size=model_size,
-            group_id=group_id,
             prompt_name=prompt_name,
             attribute_extraction=attribute_extraction,
             model=model.id,

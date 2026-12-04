@@ -1,9 +1,7 @@
-from types import SimpleNamespace
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
-from pydantic import BaseModel
 
 from graphiti_core.graphiti_types import GraphitiClients, generate_prompt_response
 from graphiti_core.llm_client.client import LLMClient
@@ -11,7 +9,6 @@ from graphiti_core.llm_client.config import ModelSize
 from graphiti_core.llm_client.llm_runtime import LLMRuntime
 from graphiti_core.llm_client.prompt_config import LLMTransport
 from graphiti_core.prompts import create_prompt_library, default_chat_prompt_library
-from graphiti_core.prompts.extract_nodes import ExtractedEntities
 from graphiti_core.prompts.lib import PROMPT_GROUPS
 from graphiti_core.prompts.models import ChatPrompt, Message, SystemMessage, UserMessage
 from graphiti_core.prompts.prompt_helpers import DO_NOT_ESCAPE_UNICODE
@@ -111,117 +108,6 @@ def test_chat_prompt_from_messages_copies_content_without_unicode_note() -> None
     assert prompt.user.content == 'user prompt'
 
 
-@pytest.mark.asyncio
-@pytest.mark.parametrize('clients', [None, SimpleNamespace(llm_runtime=None)])
-async def test_prompt_response_uses_default_kwargs_without_graphiti_clients(clients: Any) -> None:
-    llm_client = MagicMock(spec=LLMClient)
-    llm_client.generate_response = AsyncMock(return_value={'ok': True})
-
-    result = await generate_prompt_response(
-        llm_client,
-        'extract_nodes.extract_message',
-        PROMPT_CONTEXT,
-        clients=clients,
-        response_model=ExtractedEntities,
-    )
-
-    assert result == {'ok': True}
-    llm_client.generate_response.assert_awaited_once()
-    assert llm_client.generate_response.await_args.kwargs == {
-        'response_model': ExtractedEntities,
-        'prompt_name': 'extract_nodes.extract_message',
-    }
-
-
-@pytest.mark.asyncio
-async def test_prompt_response_forwards_only_non_default_kwargs() -> None:
-    llm_client = MagicMock(spec=LLMClient)
-    llm_client.generate_response = AsyncMock(return_value={'ok': True})
-
-    await generate_prompt_response(
-        llm_client,
-        'extract_nodes.extract_message',
-        PROMPT_CONTEXT,
-        response_model=ExtractedEntities,
-        max_tokens=128,
-        model_size=ModelSize.small,
-        group_id='group-a',
-        attribute_extraction=True,
-    )
-
-    assert llm_client.generate_response.await_args.kwargs == {
-        'response_model': ExtractedEntities,
-        'prompt_name': 'extract_nodes.extract_message',
-        'max_tokens': 128,
-        'model_size': ModelSize.small,
-        'group_id': 'group-a',
-        'attribute_extraction': True,
-    }
-
-
-class CustomSignatureLLMClient(LLMClient):
-    def __init__(self) -> None:
-        super().__init__(None)
-        self.messages: list[Message] | None = None
-        self.kwargs: dict[str, Any] = {}
-
-    async def _generate_response(
-        self,
-        messages: list[Message],
-        response_model: type[BaseModel] | None = None,
-        max_tokens: int | None = None,
-        model_size: ModelSize = ModelSize.medium,
-        *,
-        model: str | None,
-    ) -> dict[str, Any]:
-        return {}
-
-    async def generate_response(
-        self,
-        messages: list[Message],
-        response_model: type[BaseModel] | None = None,
-        max_tokens: int | None = None,
-        model_size: ModelSize = ModelSize.medium,
-        group_id: str | None = None,
-        prompt_name: str | None = None,
-        *,
-        attribute_extraction: bool = False,
-    ) -> dict[str, Any]:
-        self.messages = messages
-        self.kwargs = {
-            'response_model': response_model,
-            'max_tokens': max_tokens,
-            'model_size': model_size,
-            'group_id': group_id,
-            'prompt_name': prompt_name,
-            'attribute_extraction': attribute_extraction,
-        }
-        return {'ok': True}
-
-
-@pytest.mark.asyncio
-async def test_prompt_response_supports_main_llmclient_override_signature() -> None:
-    llm_client = CustomSignatureLLMClient()
-    expected = default_chat_prompt_library.extract_nodes.extract_message(
-        PROMPT_CONTEXT
-    ).as_messages()
-
-    await generate_prompt_response(
-        llm_client,
-        'extract_nodes.extract_message',
-        PROMPT_CONTEXT,
-        response_model=ExtractedEntities,
-    )
-
-    assert llm_client.messages == expected
-    assert llm_client.kwargs['response_model'] is ExtractedEntities
-    assert llm_client.kwargs['prompt_name'] == 'extract_nodes.extract_message'
-    assert llm_client.kwargs['max_tokens'] is None
-    assert llm_client.kwargs['model_size'] is ModelSize.medium
-    assert llm_client.kwargs['group_id'] is None
-    assert llm_client.kwargs['attribute_extraction'] is False
-
-
 def _graphiti_clients(llm_runtime: LLMRuntime) -> GraphitiClients:
     return GraphitiClients.model_construct(
         driver=MagicMock(),
@@ -250,10 +136,9 @@ async def test_prompt_response_uses_runtime_prompt_library() -> None:
     clients = _graphiti_clients(runtime)
 
     await generate_prompt_response(
-        llm_client,
+        clients,
         'extract_nodes.extract_message',
         PROMPT_CONTEXT,
-        clients=clients,
     )
 
     llm_client.generate_response.assert_awaited_once()
@@ -266,15 +151,12 @@ async def test_prompt_response_uses_configured_runtime() -> None:
     transport_client = MagicMock(spec=LLMClient)
     transport_client.generate_response = AsyncMock(return_value={'ok': True})
     runtime = LLMRuntime(model=LLMTransport(transport_client).model('gpt-4.1'))
-    llm_client = MagicMock(spec=LLMClient)
-    llm_client.generate_response = AsyncMock(return_value={'unused': True})
     clients = _graphiti_clients(runtime)
 
     await generate_prompt_response(
-        llm_client,
+        clients,
         'extract_nodes.extract_message',
         PROMPT_CONTEXT,
-        clients=clients,
         model_size=ModelSize.small,
     )
 
@@ -282,4 +164,3 @@ async def test_prompt_response_uses_configured_runtime() -> None:
     kwargs = transport_client.generate_response.await_args.kwargs
     assert kwargs['model'] == 'gpt-4.1'
     assert kwargs['model_size'] is ModelSize.small
-    llm_client.generate_response.assert_not_awaited()

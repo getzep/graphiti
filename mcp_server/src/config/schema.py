@@ -76,9 +76,11 @@ class YamlSettingsSource(PydanticBaseSettingsSource):
 class ServerConfig(BaseModel):
     """Server configuration."""
 
-    transport: str = Field(
+    # The removed 'sse' value fails validation when the configuration loads, before CLI
+    # overrides apply. This is intended: a configuration that sets 'sse' must be changed.
+    transport: Literal['http', 'stdio'] = Field(
         default='http',
-        description='Transport type: http (default, recommended), stdio, or sse (deprecated)',
+        description='Transport type: http (default, recommended) or stdio',
     )
     host: str = Field(default='127.0.0.1', description='Server host')
     port: int = Field(default=8000, description='Server port')
@@ -209,7 +211,7 @@ class EntityTypeConfig(BaseModel):
     If ``name`` matches a model registered in ``models.entity_types.ENTITY_TYPES``,
     the rich Pydantic model (with its attributes and extraction instructions) is
     registered with graphiti-core. Otherwise a documentation-only model is built
-    from ``name`` + ``description`` for backward compatibility.
+    from ``name`` + ``description``.
     """
 
     name: str
@@ -318,3 +320,5 @@ class GraphitiConfig(BaseSettings):
         # Override Graphiti settings
         if getattr(args, 'group_id', None):
             self.graphiti.group_id = args.group_id
+        if getattr(args, 'destroy_graph', None) is not None:
+            self.destroy_graph = args.destroy_graph

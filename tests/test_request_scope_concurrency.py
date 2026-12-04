@@ -58,6 +58,51 @@ class FakeDriver(GraphDriver):
     def __init__(self, database: str = 'default_db'):
         self._database = database
         self.clone_calls: list[str] = []
+        self._operations = Mock()
+
+    @property
+    def entity_node_ops(self) -> Any:
+        return self._operations
+
+    @property
+    def episode_node_ops(self) -> Any:
+        return self._operations
+
+    @property
+    def community_node_ops(self) -> Any:
+        return self._operations
+
+    @property
+    def saga_node_ops(self) -> Any:
+        return self._operations
+
+    @property
+    def entity_edge_ops(self) -> Any:
+        return self._operations
+
+    @property
+    def episodic_edge_ops(self) -> Any:
+        return self._operations
+
+    @property
+    def community_edge_ops(self) -> Any:
+        return self._operations
+
+    @property
+    def has_episode_edge_ops(self) -> Any:
+        return self._operations
+
+    @property
+    def next_episode_edge_ops(self) -> Any:
+        return self._operations
+
+    @property
+    def search_ops(self) -> Any:
+        return self._operations
+
+    @property
+    def graph_ops(self) -> Any:
+        return self._operations
 
     def clone(self, database: str) -> 'FakeDriver':
         self.clone_calls.append(database)
@@ -94,6 +139,8 @@ def _make_graphiti(database: str = 'default_db') -> tuple[Graphiti, FakeDriver]:
         tracer=Mock(spec=Tracer),
     )
     graphiti = Graphiti.__new__(Graphiti)
+    graphiti.concurrent_ingestion = None
+    graphiti._concurrent_ingestor = None
     graphiti.driver = driver
     graphiti.clients = clients
     return graphiti, driver

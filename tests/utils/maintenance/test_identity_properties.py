@@ -230,6 +230,7 @@ async def test_identity_candidate_collection_calls_entity_attribute_lookup(monke
 
 def _make_graphiti_for_episode_test():
     driver = MagicMock()
+    driver.graph_ops = SimpleNamespace(get_group_ids_by_uuid=AsyncMock(return_value=[]))
     clients = GraphitiClients.model_construct(
         driver=driver,
         embedder=MagicMock(),
@@ -238,6 +239,8 @@ def _make_graphiti_for_episode_test():
         max_coroutines=1,
     )
     graphiti = Graphiti.__new__(Graphiti)
+    graphiti.concurrent_ingestion = None
+    graphiti._concurrent_ingestor = None
     graphiti.driver = driver
     graphiti.clients = clients
     graphiti.tracer = MagicMock()

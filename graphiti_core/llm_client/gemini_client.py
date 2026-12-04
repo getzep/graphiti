@@ -356,7 +356,6 @@ class GeminiClient(LLMClient):
         response_model: type[BaseModel] | None = None,
         max_tokens: int | None = None,
         model_size: ModelSize = ModelSize.medium,
-        group_id: str | None = None,
         prompt_name: str | None = None,
         *,
         attribute_extraction: bool = False,
@@ -371,7 +370,6 @@ class GeminiClient(LLMClient):
             response_model (type[BaseModel] | None): An optional Pydantic model to parse the response into.
             max_tokens (int | None): The maximum number of tokens to generate in the response.
             model_size (ModelSize): The size of the model to use (small or medium).
-            group_id (str | None): Optional partition identifier for the graph.
             prompt_name (str | None): Optional name of the prompt for tracing.
             attribute_extraction (bool): When True, prepends the shared attribute-extraction
                 framing to the system message so the strict "field descriptions are not
@@ -382,7 +380,7 @@ class GeminiClient(LLMClient):
         """
         self._apply_attribute_extraction_preamble(messages, attribute_extraction)
         # Add multilingual extraction instructions
-        messages[0].content += get_extraction_language_instruction(group_id)
+        messages[0].content += get_extraction_language_instruction()
 
         # Wrap entire operation in tracing span
         with self.tracer.start_span('llm.generate') as span:

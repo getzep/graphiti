@@ -201,12 +201,11 @@ async def test_resolve_edges_uses_injected_prompt_library():
     # Pre-set timestamps so resolve does not make a follow-up timestamp LLM call.
     extracted.valid_at = utc_now()
     await resolve_extracted_edge(
-        clients.llm_client,
+        clients,
         extracted,
         related,
         [],
         _make_episode(),
-        clients=clients,
     )
 
     resolve_calls = [
@@ -286,7 +285,6 @@ async def test_extract_edge_timestamps_use_injected_prompt_library():
     clients = _make_clients(lib)
     clients.llm_runtime = make_llm_runtime(llm_client, library=lib)
     await edge_ops._extract_edge_timestamps(
-        clients.llm_client,
         edge,
         _make_episode(),
         clients=clients,
@@ -313,13 +311,12 @@ async def test_extract_edge_attributes_use_injected_prompt_library():
         valid_at=datetime.now(UTC),
     )
     await resolve_extracted_edge(
-        clients.llm_client,
+        clients,
         extracted,
         related_edges=[],
         existing_edges=[],
         episode=_make_episode(),
         edge_type_candidates={'EMPLOYMENT': _EmploymentEdge},
-        clients=clients,
     )
     args, kwargs = clients.llm_client.generate_response.await_args
     assert args[0][0].content.startswith(marker)
@@ -412,7 +409,7 @@ async def test_community_summarize_pair_uses_configured_prompt_library():
     lib = create_prompt_library({'summarize_nodes': {'summarize_pair': _marker_prompt(marker)}})
     clients = _make_clients(lib)
     clients.llm_client.generate_response = AsyncMock(return_value={'summary': 'combined'})
-    await summarize_pair(clients.llm_client, ('a', 'b'), clients=clients)
+    await summarize_pair(clients, ('a', 'b'))
     args, kwargs = clients.llm_client.generate_response.await_args
     assert args[0][0].content.startswith(marker)
     assert kwargs['prompt_name'] == 'summarize_nodes.summarize_pair'
@@ -426,7 +423,7 @@ async def test_community_summary_description_uses_configured_prompt_library():
     )
     clients = _make_clients(lib)
     clients.llm_client.generate_response = AsyncMock(return_value={'description': 'name'})
-    await generate_summary_description(clients.llm_client, 'summary', clients=clients)
+    await generate_summary_description(clients, 'summary')
     args, kwargs = clients.llm_client.generate_response.await_args
     assert args[0][0].content.startswith(marker)
     assert kwargs['prompt_name'] == 'summarize_nodes.summary_description'
@@ -444,22 +441,17 @@ async def test_build_communities_uses_configured_prompt_library(monkeypatch):
         AsyncMock(return_value=(MagicMock(), [])),
     )
     await community_ops.build_communities(
-        clients.driver,
-        clients.llm_client,
+        clients,
         None,
-        clients=clients,
     )
     node = EntityNode(name='A', group_id='g', labels=['Entity'], summary='s')
     monkeypatch.setattr(community_ops, 'get_community_clusters', AsyncMock(return_value=[[node]]))
     await community_ops.build_communities(
-        clients.driver,
-        clients.llm_client,
+        clients,
         None,
-        clients=clients,
     )
     community_ops.build_community.assert_awaited()
-    assert community_ops.build_community.await_args.args[0] is clients.llm_client
-    assert community_ops.build_community.await_args.kwargs['clients'] is clients
+    assert community_ops.build_community.await_args.args[0] is clients
 
 
 @pytest.mark.asyncio
@@ -531,6 +523,8 @@ async def test_bulk_node_flow_inherits_clients_prompt_library(monkeypatch):
 async def test_add_episode_bulk_can_select_separate_extraction(monkeypatch):
     clients = _make_clients()
     graphiti = Graphiti.__new__(Graphiti)
+    graphiti.concurrent_ingestion = None
+    graphiti._concurrent_ingestor = None
     graphiti.driver = clients.driver
     graphiti.clients = clients
     graphiti.tracer = MagicMock()
@@ -582,6 +576,8 @@ async def test_add_episode_bulk_can_select_separate_extraction(monkeypatch):
 async def test_add_episode_bulk_records_supported_edge_uuids(monkeypatch):
     clients = _make_clients()
     graphiti = Graphiti.__new__(Graphiti)
+    graphiti.concurrent_ingestion = None
+    graphiti._concurrent_ingestor = None
     graphiti.driver = clients.driver
     graphiti.clients = clients
     graphiti.tracer = MagicMock()

@@ -254,7 +254,6 @@ class BaseOpenAIClient(LLMClient):
         response_model: type[BaseModel] | None = None,
         max_tokens: int | None = None,
         model_size: ModelSize = ModelSize.medium,
-        group_id: str | None = None,
         prompt_name: str | None = None,
         *,
         attribute_extraction: bool = False,
@@ -271,7 +270,7 @@ class BaseOpenAIClient(LLMClient):
             max_tokens = self.max_tokens
 
         # Add multilingual extraction instructions
-        messages[0].content += get_extraction_language_instruction(group_id)
+        messages[0].content += get_extraction_language_instruction()
 
         # Wrap entire operation in tracing span
         with self.tracer.start_span('llm.generate') as span:

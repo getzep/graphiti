@@ -36,11 +36,7 @@ async def get_episode_by_uuid(
     uuid: str,
     group_id: str,
 ) -> EpisodicNode:
-    operations = driver.episode_node_ops
-    if operations is None:
-        raise NotImplementedError(f'{type(driver).__name__} does not implement episode_node_ops')
-
-    episode = await operations.get_by_uuid(driver, uuid, group_id)
+    episode = await driver.episode_node_ops.get_by_uuid(driver, uuid, group_id)
     if episode.group_id != group_id:
         raise NodeNotFoundError(uuid)
     return episode
@@ -53,11 +49,7 @@ async def get_episodes_by_uuids(
     *,
     require_all: bool = False,
 ) -> list[EpisodicNode]:
-    operations = driver.episode_node_ops
-    if operations is None:
-        raise NotImplementedError(f'{type(driver).__name__} does not implement episode_node_ops')
-
-    episodes = await operations.get_by_uuids(driver, uuids, group_id)
+    episodes = await driver.episode_node_ops.get_by_uuids(driver, uuids, group_id)
     episodes = [episode for episode in episodes if episode.group_id == group_id]
     if require_all:
         found_uuids = {episode.uuid for episode in episodes}

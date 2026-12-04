@@ -159,13 +159,11 @@ async def classify_entity_subtypes(
             }
             try:
                 result = await generate_prompt_response(
-                    clients.llm_client,
+                    clients,
                     'classify_entity_subtype.classify',
                     context,
-                    clients=clients,
                     response_model=EntitySubtypeClassification,
                     model_size=ModelSize.small,
-                    group_id=node.group_id,
                 )
             except Exception as exc:
                 logger.info(

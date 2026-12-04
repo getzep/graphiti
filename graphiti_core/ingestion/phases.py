@@ -25,12 +25,6 @@ from uuid import NAMESPACE_URL, uuid4, uuid5
 
 from pydantic import BaseModel, Field
 
-from graphiti_core.driver.operation_utils import (
-    require_entity_edge_ops,
-    require_has_episode_edge_ops,
-    require_next_episode_edge_ops,
-    require_saga_node_ops,
-)
 from graphiti_core.driver.operations.episode_node_ops import (
     get_episode_by_uuid,
     get_episodes_by_uuids,
@@ -76,7 +70,6 @@ from graphiti_core.utils.bulk_utils import (
     RawEpisode,
     add_nodes_and_edges_bulk,
     dedupe_edges_bulk,
-    execute_write_with_timeout,
     resolve_edge_pointers,
     retrieve_previous_episodes_bulk,
     update_entity_edges_tx,
@@ -1153,9 +1146,7 @@ async def _repair_edges(
 
     decisions = await semaphore_gather(
         *[
-            decide_edge_against_candidates(
-                clients.llm_client, edge, duplicates, invalidations, clients=clients
-            )
+            decide_edge_against_candidates(edge, duplicates, invalidations, clients=clients)
             for edge, duplicates, invalidations in collided
         ],
         max_coroutines=getattr(clients, 'max_coroutines', None),
@@ -1298,7 +1289,7 @@ async def _write_saga_links(
     try:
         # The saga is in the graph. The apply changes only the episode fields of the
         # stored node, so the summary and its dates stay.
-        saga_ops = require_saga_node_ops(driver)
+        saga_ops = driver.saga_node_ops
         saga_node = await saga_ops.get_by_uuid(
             driver, change_set.saga_node.uuid, change_set.group_id
         )
@@ -1318,7 +1309,7 @@ async def _write_saga_links(
                 created_at=link.created_at,
             )
             await asyncio.wait_for(
-                require_next_episode_edge_ops(driver).save(driver, next_episode_edge),
+                driver.next_episode_edge_ops.save(driver, next_episode_edge),
                 await write_budget(),
             )
         has_episode_edge = HasEpisodeEdge(
@@ -1329,7 +1320,7 @@ async def _write_saga_links(
             created_at=link.created_at,
         )
         await asyncio.wait_for(
-            require_has_episode_edge_ops(driver).save(driver, has_episode_edge),
+            driver.has_episode_edge_ops.save(driver, has_episode_edge),
             await write_budget(),
         )
 
@@ -1337,9 +1328,7 @@ async def _write_saga_links(
     if saga_node.first_episode_uuid is None:
         saga_node.first_episode_uuid = links[0].episode_uuid
     saga_node.last_episode_uuid = links[-1].episode_uuid
-    await asyncio.wait_for(
-        require_saga_node_ops(driver).save(driver, saga_node), await write_budget()
-    )
+    await asyncio.wait_for(driver.saga_node_ops.save(driver, saga_node), await write_budget())
 
 
 async def apply_change_set(
@@ -1396,7 +1385,7 @@ async def apply_change_set(
             changed[edge.uuid] = edge
     for edge in changed.values():
         if edge.fact_embedding is None:
-            await require_entity_edge_ops(driver).load_embeddings(driver, edge, edge.group_id)
+            await driver.entity_edge_ops.load_embeddings(driver, edge, edge.group_id)
     result.changed_edges = list(changed.values())
 
     await add_nodes_and_edges_bulk(
@@ -1409,12 +1398,11 @@ async def apply_change_set(
         write_timeout=await checked_budget(),
     )
     if changed:
-        await execute_write_with_timeout(
-            driver,
-            await checked_budget(),
+        await driver.execute_write(
             update_entity_edges_tx,
             result.changed_edges,
             clients.embedder,
+            timeout=await checked_budget(),
             driver=driver,
         )
     await _write_saga_links(clients, change_set, checked_budget)
@@ -1829,12 +1817,11 @@ async def enrich_unit(
                     await create_entity_node_embeddings(
                         clients.embedder, [node for node in nodes if node.name_embedding is None]
                     )
-                    await execute_write_with_timeout(
-                        driver,
-                        lease.write_budget(),
+                    await driver.execute_write(
                         update_entity_nodes_tx,
                         nodes,
                         clients.embedder,
+                        timeout=lease.write_budget(),
                         driver=driver,
                     )
                 await store.finish_enrich(group_id, unit.seq, ready)

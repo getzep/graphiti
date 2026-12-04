@@ -198,3 +198,19 @@ class EntityNodeOperations(ABC):
         nodes: list[EntityNode],
         group_id: str,
     ) -> None: ...
+
+    async def get_episode_mention_count(
+        self,
+        executor: QueryExecutor,
+        node_uuid: str,
+        group_id: str,
+    ) -> int:
+        records, _, _ = await executor.execute_query(
+            'MATCH (e:Episodic {group_id: $group_id})-[:MENTIONS]->'
+            '(n:Entity {uuid: $uuid, group_id: $group_id}) '
+            'RETURN count(*) AS episode_count',
+            uuid=node_uuid,
+            group_id=group_id,
+            routing_='r',
+        )
+        return records[0]['episode_count'] if records else 0

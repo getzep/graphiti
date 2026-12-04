@@ -1200,8 +1200,8 @@ async def initialize_server() -> ServerConfig:
     # Transport arguments
     parser.add_argument(
         '--transport',
-        choices=['sse', 'stdio', 'http'],
-        help='Transport to use: http (recommended, default), stdio (standard I/O), or sse (deprecated)',
+        choices=['stdio', 'http'],
+        help='Transport to use: http (recommended, default) or stdio (standard I/O)',
     )
     parser.add_argument(
         '--host',
@@ -1264,10 +1264,6 @@ async def initialize_server() -> ServerConfig:
     # Apply CLI overrides
     config.apply_cli_overrides(args)
 
-    # Also apply legacy CLI args for backward compatibility
-    if hasattr(args, 'destroy_graph'):
-        config.destroy_graph = args.destroy_graph
-
     # Log configuration details
     logger.info('Using configuration:')
     logger.info(f'  - LLM: {config.llm.provider} / {config.llm.model}')
@@ -1284,7 +1280,7 @@ async def initialize_server() -> ServerConfig:
     logger.info(f'  - Graphiti Core: {graphiti_version}')
 
     # Handle graph destruction if requested
-    if hasattr(config, 'destroy_graph') and config.destroy_graph:
+    if config.destroy_graph:
         logger.warning('Destroying all Graphiti graphs as requested...')
         temp_service = GraphitiService(config, SEMAPHORE_LIMIT)
         await temp_service.initialize()
@@ -1314,10 +1310,6 @@ async def run_mcp_server():
     logger.info(f'Starting MCP server with transport: {mcp_config.transport}')
     if mcp_config.transport == 'stdio':
         await mcp.run_stdio_async()
-    elif mcp_config.transport == 'sse':
-        logger.info(f'Running MCP server with SSE transport on {mcp_config.host}:{mcp_config.port}')
-        logger.info(f'Access the server at: http://{mcp_config.host}:{mcp_config.port}/sse')
-        await mcp.run_sse_async(host=mcp_config.host, port=mcp_config.port)
     elif mcp_config.transport == 'http':
         # Use localhost for display if binding to 0.0.0.0
         display_host = 'localhost' if mcp_config.host == '0.0.0.0' else mcp_config.host
@@ -1342,9 +1334,7 @@ async def run_mcp_server():
 
         await mcp.run_streamable_http_async(host=mcp_config.host, port=mcp_config.port)
     else:
-        raise ValueError(
-            f'Unsupported transport: {mcp_config.transport}. Use "sse", "stdio", or "http"'
-        )
+        raise ValueError(f'Unsupported transport: {mcp_config.transport}. Use "stdio" or "http"')
 
 
 def main():

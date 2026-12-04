@@ -21,8 +21,9 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
-from graphiti_core.driver.driver import GraphProvider
+from graphiti_core.driver.driver import GraphDriver, GraphProvider
 from graphiti_core.driver.falkordb_driver import FalkorDriverSession
+from graphiti_core.driver.neo4j_driver import Neo4jDriver
 from graphiti_core.edges import EntityEdge
 from graphiti_core.models.edges.edge_db_queries import (
     get_entity_edge_save_bulk_query,
@@ -36,7 +37,6 @@ from graphiti_core.nodes import EntityNode
 from graphiti_core.utils import bulk_utils
 from graphiti_core.utils.bulk_utils import (
     add_nodes_and_edges_bulk,
-    execute_write_with_timeout,
     update_entity_edges_tx,
     update_entity_nodes_tx,
 )
@@ -79,29 +79,36 @@ class FakeSession:
         self.close = AsyncMock()
 
 
-async def test_bulk_write_with_no_timeout_uses_the_session_call_of_today(monkeypatch):
-    session = FakeSession()
-    driver = SimpleNamespace(provider=GraphProvider.NEO4J, session=lambda: session)
-    with_timeout = AsyncMock()
-    monkeypatch.setattr(bulk_utils, 'execute_write_with_timeout', with_timeout)
+async def test_bulk_write_with_no_timeout_calls_driver_execute_write():
+    driver = SimpleNamespace(execute_write=AsyncMock())
 
     await add_nodes_and_edges_bulk(driver, [], [], [], [], AsyncMock())
 
-    with_timeout.assert_not_awaited()
-    args, kwargs = session.execute_write.await_args
+    args, kwargs = driver.execute_write.await_args
     assert args[0] is bulk_utils.add_nodes_and_edges_bulk_tx
-    assert kwargs == {'driver': driver}
+    assert kwargs == {'timeout': None, 'driver': driver}
+
+
+async def test_driver_execute_write_without_timeout_closes_the_session():
+    session = FakeSession()
+    driver = SimpleNamespace(session=lambda: session)
+
+    async def work(tx, value):
+        return value
+
+    assert await GraphDriver.execute_write(driver, work, 'x') == 'result'
+    session.execute_write.assert_awaited_once_with(work, 'x')
     session.close.assert_awaited_once()
 
 
 async def test_neo4j_write_gets_the_limit_as_transaction_timeout():
     session = FakeSession()
-    driver = SimpleNamespace(provider=GraphProvider.NEO4J, session=lambda: session)
+    driver = SimpleNamespace(session=lambda: session)
 
     async def work(tx, value):
         return value
 
-    assert await execute_write_with_timeout(driver, 7.5, work, 'x') == 'result'
+    assert await Neo4jDriver.execute_write(driver, work, 'x', timeout=7.5) == 'result'
     wrapped = session.execute_write.await_args.args[0]
     assert wrapped.timeout == 7.5
     assert session.execute_write.await_args.args[1:] == ('x',)
@@ -111,12 +118,12 @@ async def test_neo4j_write_gets_the_limit_as_transaction_timeout():
 async def test_falkordb_write_gets_the_limit_as_query_timeout():
     graph = SimpleNamespace(query=AsyncMock())
     session = FalkorDriverSession(graph)  # type: ignore[arg-type]
-    driver = SimpleNamespace(provider=GraphProvider.FALKORDB, session=lambda: session)
+    driver = SimpleNamespace(session=lambda: session)
 
     async def work(tx):
         await tx.run('RETURN 1', value=1)
 
-    await execute_write_with_timeout(driver, 2.5, work)
+    await GraphDriver.execute_write(driver, work, timeout=2.5)
     assert graph.query.await_args.kwargs == {'timeout': 2500}
 
     # A session with no limit sends no timeout argument.
@@ -138,9 +145,9 @@ async def test_write_is_cancelled_at_the_limit_on_a_driver_with_no_server_limit(
             self.execute_write = slow
 
     session = SlowSession()
-    driver = SimpleNamespace(provider=GraphProvider.NEPTUNE, session=lambda: session)
+    driver = SimpleNamespace(session=lambda: session)
     with pytest.raises(asyncio.TimeoutError):
-        await execute_write_with_timeout(driver, 0.05, AsyncMock())
+        await GraphDriver.execute_write(driver, AsyncMock(), timeout=0.05)
     session.close.assert_awaited_once()
 
 

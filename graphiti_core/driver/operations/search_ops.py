@@ -944,5 +944,75 @@ class SearchOperations:
 
         return embeddings_dict
 
+    async def get_node_distance_records(
+        self,
+        executor: GraphDriver,
+        node_uuids: list[str],
+        center_node_uuid: str,
+    ) -> list[dict[str, Any]]:
+        query = """
+    UNWIND $node_uuids AS node_uuid
+    MATCH (center:Entity {uuid: $center_uuid})-[:RELATES_TO]-(n:Entity {uuid: node_uuid})
+    RETURN 1 AS score, node_uuid AS uuid
+    """
+        results, header, _ = await executor.execute_query(
+            query,
+            node_uuids=node_uuids,
+            center_uuid=center_node_uuid,
+            routing_='r',
+        )
+        if executor.provider == GraphProvider.FALKORDB:
+            results = [dict(zip(header, row, strict=True)) for row in results]
+        return results
 
-DEFAULT_SEARCH_OPERATIONS = SearchOperations()
+    async def get_episode_mention_counts(
+        self,
+        executor: GraphDriver,
+        node_uuids: list[str],
+    ) -> list[dict[str, Any]]:
+        results, _, _ = await executor.execute_query(
+            """
+        UNWIND $node_uuids AS node_uuid
+        MATCH (episode:Episodic)-[r:MENTIONS]->(n:Entity {uuid: node_uuid})
+        RETURN count(*) AS score, n.uuid AS uuid
+        """,
+            node_uuids=node_uuids,
+            routing_='r',
+        )
+        return results
+
+    async def get_embeddings_for_communities(
+        self,
+        executor: GraphDriver,
+        communities: list[CommunityNode],
+    ) -> dict[str, list[float]]:
+        if executor.provider == GraphProvider.NEPTUNE:
+            query = """
+        MATCH (c:Community)
+        WHERE c.uuid IN $community_uuids
+        RETURN DISTINCT
+            c.uuid AS uuid,
+            split(c.name_embedding, ",") AS name_embedding
+        """
+        else:
+            query = """
+        MATCH (c:Community)
+        WHERE c.uuid IN $community_uuids
+        RETURN DISTINCT
+            c.uuid AS uuid,
+            c.name_embedding AS name_embedding
+        """
+        results, _, _ = await executor.execute_query(
+            query,
+            community_uuids=[community.uuid for community in communities],
+            routing_='r',
+        )
+
+        embeddings_dict: dict[str, list[float]] = {}
+        for result in results:
+            uuid: str = result.get('uuid')
+            embedding: list[float] = result.get('name_embedding')
+            if uuid is not None and embedding is not None:
+                embeddings_dict[uuid] = embedding
+
+        return embeddings_dict

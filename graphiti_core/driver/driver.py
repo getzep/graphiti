@@ -16,6 +16,7 @@ limitations under the License.
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from abc import ABC, abstractmethod
 from collections.abc import AsyncIterator
@@ -86,6 +87,17 @@ class GraphDriver(QueryExecutor, ABC):
     async def close(self) -> None:
         raise NotImplementedError()
 
+    async def execute_write(self, func, /, *args, timeout: float | None = None, **kwargs):
+        session = self.session()
+        try:
+            if timeout is None:
+                return await session.execute_write(func, *args, **kwargs)
+            if hasattr(session, 'query_timeout_ms'):
+                session.query_timeout_ms = max(1, int(timeout * 1000))  # type: ignore[attr-defined]
+            return await asyncio.wait_for(session.execute_write(func, *args, **kwargs), timeout)
+        finally:
+            await session.close()
+
     @abstractmethod
     async def delete_all_indexes(self) -> None:
         raise NotImplementedError()
@@ -111,8 +123,6 @@ class GraphDriver(QueryExecutor, ABC):
         """
         raise NotImplementedError(f'build_fulltext_query not implemented for {self.provider}')
 
-    # --- New operations interfaces ---
-
     @asynccontextmanager
     async def transaction(self) -> AsyncIterator[Transaction]:
         """Return a transaction context manager.
@@ -135,52 +145,48 @@ class GraphDriver(QueryExecutor, ABC):
             await session.close()
 
     @property
-    def entity_node_ops(self) -> EntityNodeOperations | None:
-        return None
+    @abstractmethod
+    def entity_node_ops(self) -> EntityNodeOperations: ...
 
     @property
-    def episode_node_ops(self) -> EpisodeNodeOperations | None:
-        return None
+    @abstractmethod
+    def episode_node_ops(self) -> EpisodeNodeOperations: ...
 
     @property
-    def community_node_ops(self) -> CommunityNodeOperations | None:
-        return None
+    @abstractmethod
+    def community_node_ops(self) -> CommunityNodeOperations: ...
 
     @property
-    def saga_node_ops(self) -> SagaNodeOperations | None:
-        return None
+    @abstractmethod
+    def saga_node_ops(self) -> SagaNodeOperations: ...
 
     @property
-    def entity_edge_ops(self) -> EntityEdgeOperations | None:
-        return None
+    @abstractmethod
+    def entity_edge_ops(self) -> EntityEdgeOperations: ...
 
     @property
-    def episodic_edge_ops(self) -> EpisodicEdgeOperations | None:
-        return None
+    @abstractmethod
+    def episodic_edge_ops(self) -> EpisodicEdgeOperations: ...
 
     @property
-    def community_edge_ops(self) -> CommunityEdgeOperations | None:
-        return None
+    @abstractmethod
+    def community_edge_ops(self) -> CommunityEdgeOperations: ...
 
     @property
-    def has_episode_edge_ops(self) -> HasEpisodeEdgeOperations | None:
-        return None
+    @abstractmethod
+    def has_episode_edge_ops(self) -> HasEpisodeEdgeOperations: ...
 
     @property
-    def next_episode_edge_ops(self) -> NextEpisodeEdgeOperations | None:
-        return None
+    @abstractmethod
+    def next_episode_edge_ops(self) -> NextEpisodeEdgeOperations: ...
 
     @property
-    def search_ops(self) -> SearchOperations:
-        from graphiti_core.driver.operations.search_ops import DEFAULT_SEARCH_OPERATIONS
-
-        return DEFAULT_SEARCH_OPERATIONS
+    @abstractmethod
+    def search_ops(self) -> SearchOperations: ...
 
     @property
-    def graph_ops(self) -> GraphMaintenanceOperations:
-        from graphiti_core.driver.operations.graph_ops import DEFAULT_GRAPH_OPERATIONS
-
-        return DEFAULT_GRAPH_OPERATIONS
+    @abstractmethod
+    def graph_ops(self) -> GraphMaintenanceOperations: ...
 
 
 class _SessionTransaction(Transaction):

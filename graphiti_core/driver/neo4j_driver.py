@@ -16,12 +16,11 @@ limitations under the License.
 
 import asyncio
 import logging
-from collections.abc import AsyncIterator, Coroutine
+from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager, suppress
 from typing import Any, LiteralString
 
 from neo4j import AsyncGraphDatabase, EagerResult
-from neo4j.exceptions import ClientError
 
 from graphiti_core.driver.driver import GraphDriver, GraphDriverSession, GraphProvider
 from graphiti_core.driver.neo4j.operations.community_edge_ops import Neo4jCommunityEdgeOperations
@@ -50,8 +49,6 @@ from graphiti_core.driver.operations.next_episode_edge_ops import NextEpisodeEdg
 from graphiti_core.driver.operations.saga_node_ops import SagaNodeOperations
 from graphiti_core.driver.operations.search_ops import SearchOperations
 from graphiti_core.driver.query_executor import Transaction
-from graphiti_core.graph_queries import get_fulltext_indices, get_range_indices
-from graphiti_core.helpers import semaphore_gather
 
 logger = logging.getLogger(__name__)
 
@@ -179,6 +176,17 @@ class Neo4jDriver(GraphDriver):
         _database = database or self._database
         return self.client.session(database=_database)  # type: ignore
 
+    async def execute_write(self, func, /, *args, timeout: float | None = None, **kwargs):
+        if timeout is None:
+            return await super().execute_write(func, *args, **kwargs)
+        from neo4j import unit_of_work
+
+        session = self.session()
+        try:
+            return await session.execute_write(unit_of_work(timeout=timeout)(func), *args, **kwargs)
+        finally:
+            await session.close()
+
     async def close(self) -> None:
         if self._init_task is not None:
             if not self._init_task.done():
@@ -190,35 +198,11 @@ class Neo4jDriver(GraphDriver):
                 self._init_task.exception()
         await self.client.close()
 
-    def delete_all_indexes(self) -> Coroutine:
-        return self.execute_query('CALL db.indexes() YIELD name DROP INDEX name')
-
-    async def _execute_index_query(self, query: LiteralString) -> EagerResult | None:
-        """Execute an index creation query, ignoring 'index already exists' errors.
-
-        Neo4j can raise EquivalentSchemaRuleAlreadyExists when concurrent CREATE INDEX
-        IF NOT EXISTS queries race, even though the index exists. This is safe to ignore.
-        """
-        try:
-            return await self.execute_query(query)
-        except ClientError as e:
-            # Ignore "equivalent index already exists" error (race condition with IF NOT EXISTS)
-            if 'EquivalentSchemaRuleAlreadyExists' in str(e):
-                logger.debug(f'Index already exists (concurrent creation): {query[:50]}...')
-                return None
-            raise
+    async def delete_all_indexes(self) -> None:
+        await self._graph_ops.delete_all_indexes(self)
 
     async def build_indices_and_constraints(self, delete_existing: bool = False):
-        if delete_existing:
-            await self.delete_all_indexes()
-
-        range_indices: list[LiteralString] = get_range_indices(self.provider)
-
-        fulltext_indices: list[LiteralString] = get_fulltext_indices(self.provider)
-
-        index_queries: list[LiteralString] = range_indices + fulltext_indices
-
-        await semaphore_gather(*[self._execute_index_query(query) for query in index_queries])
+        await self._graph_ops.build_indices_and_constraints(self, delete_existing=delete_existing)
 
     async def health_check(self) -> None:
         """Check Neo4j connectivity by running the driver's verify_connectivity method."""

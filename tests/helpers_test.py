@@ -190,10 +190,6 @@ async def get_edge_count(driver: GraphDriver, uuids: list[str]) -> int:
         MATCH (n)-[e]->(m)
         WHERE e.uuid IN $uuids
         RETURN COUNT(e) as count
-        UNION ALL
-        MATCH (e:RelatesToNode_)
-        WHERE e.uuid IN $uuids
-        RETURN COUNT(e) as count
         """,
         uuids=uuids,
     )

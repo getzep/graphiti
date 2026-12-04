@@ -1,8 +1,8 @@
 """
 Database query utilities for different graph database backends.
 
-This module provides database-agnostic query generation for Neo4j and FalkorDB,
-supporting index creation, fulltext search, and bulk operations.
+Graphiti supports Neo4j, FalkorDB, Neptune, and Relate as graph providers.
+This module generates index, fulltext, and vector/cosine queries.
 """
 
 from typing import LiteralString
