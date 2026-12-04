@@ -164,7 +164,7 @@ Requirements:
 - Python 3.11 or higher
 - Neo4j 5.26 / FalkorDB 1.1.2 / Amazon Neptune Database Cluster or Neptune Analytics Graph + Amazon OpenSearch / Relate (embedded, Python 3.11+, no server)
   Serverless collection (serves as the full text search backend)
-- Google Gemini or Anthropic API key, or the key of an OpenAI-compatible provider
+- An API key for an LLM provider: OpenAI, Anthropic, Google Gemini, or an OpenAI-compatible provider
 
 > [!IMPORTANT]
 > Graphiti works best with LLM services that support Structured Output (such as OpenAI, Anthropic, and Gemini).
