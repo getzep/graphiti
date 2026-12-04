@@ -1146,9 +1146,7 @@ async def _repair_edges(
 
     decisions = await semaphore_gather(
         *[
-            decide_edge_against_candidates(
-                clients.llm_client, edge, duplicates, invalidations, clients=clients
-            )
+            decide_edge_against_candidates(edge, duplicates, invalidations, clients=clients)
             for edge, duplicates, invalidations in collided
         ],
         max_coroutines=getattr(clients, 'max_coroutines', None),

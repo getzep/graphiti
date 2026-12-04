@@ -184,13 +184,11 @@ async def classify_edge_subtypes(
             }
             try:
                 result = await generate_prompt_response(
-                    clients.llm_client,
+                    clients,
                     'classify_edge_subtype.classify',
                     context,
-                    clients=clients,
                     response_model=EdgeSubtypeClassification,
                     model_size=ModelSize.small,
-                    group_id=edge.group_id,
                 )
             except Exception as exc:
                 logger.info(

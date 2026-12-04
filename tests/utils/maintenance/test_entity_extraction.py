@@ -451,7 +451,6 @@ class TestExtractEntitySummariesBatch:
             nodes,
             episode=None,
             previous_episodes=None,
-            should_summarize_node=None,
             edges_by_node={},
         )
 
@@ -479,7 +478,6 @@ class TestExtractEntitySummariesBatch:
             [node],
             episode=None,
             previous_episodes=None,
-            should_summarize_node=None,
             edges_by_node=edges_by_node,
         )
 
@@ -510,7 +508,6 @@ class TestExtractEntitySummariesBatch:
             [node],
             episode=_make_episode(),
             previous_episodes=[],
-            should_summarize_node=None,
             edges_by_node={},
         )
 
@@ -518,31 +515,6 @@ class TestExtractEntitySummariesBatch:
         llm_generate.assert_awaited_once()
         # Summary should be updated from LLM response
         assert node.summary == 'Alice is a software engineer at Acme Corp.'
-
-    @pytest.mark.asyncio
-    async def test_should_summarize_filter(self):
-        """Nodes filtered by should_summarize_node should be skipped."""
-        llm_client = MagicMock()
-        llm_generate = AsyncMock()
-        llm_client.generate_response = llm_generate
-
-        node = _make_entity_node('Alice', summary='')
-
-        # Filter that rejects all nodes
-        async def reject_all(n):
-            return False
-
-        await _extract_entity_summaries_batch(
-            _clients_for(llm_client),
-            [node],
-            episode=_make_episode(),
-            previous_episodes=[],
-            should_summarize_node=reject_all,
-            edges_by_node={},
-        )
-
-        # LLM should not be called
-        llm_generate.assert_not_awaited()
 
     @pytest.mark.asyncio
     async def test_batch_multiple_nodes(self):
@@ -567,7 +539,6 @@ class TestExtractEntitySummariesBatch:
             [alice, bob],
             episode=_make_episode(),
             previous_episodes=[],
-            should_summarize_node=None,
             edges_by_node={},
         )
 
@@ -598,7 +569,6 @@ class TestExtractEntitySummariesBatch:
             [alice],
             episode=_make_episode(),
             previous_episodes=[],
-            should_summarize_node=None,
             edges_by_node={},
         )
 
@@ -619,7 +589,6 @@ class TestExtractEntitySummariesBatch:
             [node],
             episode=None,
             previous_episodes=None,
-            should_summarize_node=None,
             edges_by_node={},
         )
 
@@ -656,7 +625,6 @@ class TestExtractEntitySummariesBatch:
             nodes,
             episode=_make_episode(),
             previous_episodes=[],
-            should_summarize_node=None,
             edges_by_node={},
         )
 
@@ -685,7 +653,6 @@ class TestExtractEntitySummariesBatch:
             [node],
             episode=_make_episode(),
             previous_episodes=[],
-            should_summarize_node=None,
             edges_by_node={},
         )
 

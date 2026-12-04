@@ -171,7 +171,6 @@ class LLMRuntime:
         *,
         response_model: type[BaseModel] | None = None,
         attribute_extraction: bool = False,
-        group_id: str | None = None,
         max_tokens: int | None = None,
         model_size: ModelSize = ModelSize.medium,
     ) -> dict[str, Any]:
@@ -186,7 +185,6 @@ class LLMRuntime:
             response_model=resolved_schema,
             max_tokens=effective_max_tokens,
             model_size=model_size,
-            group_id=group_id,
             prompt_name=prompt_name,
             attribute_extraction=attribute_extraction,
             model=model.id,

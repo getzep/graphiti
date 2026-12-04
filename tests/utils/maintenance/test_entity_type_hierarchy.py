@@ -273,7 +273,6 @@ async def test_summary_extraction_uses_the_most_specific_type(monkeypatch):
         [node],
         _episode(),
         [],
-        None,
         {},
         skip_fact_appending=True,
         entity_types=entity_types,
@@ -307,7 +306,6 @@ async def test_entity_classifier_selects_a_subtype_and_uses_episode_context(monk
     assert args[1] == 'classify_entity_subtype.classify'
     assert args[2]['episode_content'] == [episode.content]
     assert args[2]['custom_extraction_instructions'] == 'Prefer a specific match.'
-    assert kwargs['group_id'] == node.group_id
 
 
 @pytest.mark.asyncio

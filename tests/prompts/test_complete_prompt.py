@@ -7,7 +7,7 @@ import pytest
 from graphiti_core.graphiti_types import GraphitiClients, resolve_prompt_messages
 from graphiti_core.llm_client.client import LLMClient
 from graphiti_core.llm_client.prompt_config import LLMTransport
-from graphiti_core.prompts import create_prompt_library, default_chat_prompt_library
+from graphiti_core.prompts import create_prompt_library
 from graphiti_core.prompts.extract_nodes import ExtractedEntities
 from graphiti_core.prompts.models import ChatPrompt, SystemMessage, UserMessage
 from tests.llm_runtime_helpers import TEST_MODEL_ID, make_llm_runtime
@@ -112,12 +112,10 @@ async def test_complete_prompt_passes_model_size_and_attribute_flag():
         },
         model_size=ModelSize.small,
         attribute_extraction=True,
-        group_id='g1',
     )
     kwargs = clients.llm_client.generate_response.await_args.kwargs
     assert kwargs['model_size'] is ModelSize.small
     assert kwargs['attribute_extraction'] is True
-    assert kwargs['group_id'] == 'g1'
 
 
 @pytest.mark.asyncio
@@ -149,18 +147,6 @@ async def test_complete_prompt_routes_to_runtime_transport():
     assert kwargs['model'] == 'gpt-4.1'
     assert 'small_model' not in kwargs
     assert clients.llm_client is transport_client
-
-
-def test_resolve_prompt_messages_uses_default_library_without_clients():
-    context = {'saga_name': 'test saga', 'existing_summary': '', 'episodes': ['ep']}
-    expected = default_chat_prompt_library.summarize_sagas.summarize_saga(context).as_messages()
-
-    messages = resolve_prompt_messages(
-        'summarize_sagas.summarize_saga',
-        context,
-    )
-
-    assert messages == expected
 
 
 def test_resolve_prompt_messages_uses_runtime_library_override():

@@ -39,13 +39,14 @@ import hashlib
 import math
 import re
 from datetime import UTC, datetime, timedelta
-from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
 from graphiti_core.edges import EntityEdge
+from graphiti_core.graphiti_types import GraphitiClients
 from graphiti_core.nodes import EntityNode, EpisodicNode
 from graphiti_core.search.search_config import SearchResults
 from graphiti_core.utils.maintenance import edge_operations as edge_ops
+from tests.llm_runtime_helpers import make_llm_runtime
 
 NOW = datetime(2026, 6, 10, tzinfo=UTC)
 
@@ -214,11 +215,12 @@ async def run_scenario(scenario: dict) -> dict:
     nodes = [
         EntityNode(uuid=u, name=u, group_id='g1', labels=['Entity']) for u in scenario['nodes']
     ]
-    clients = SimpleNamespace(
+    clients = GraphitiClients.model_construct(
         driver=MagicMock(),
-        llm_client=llm_client,
+        llm_runtime=make_llm_runtime(llm_client),
         embedder=embedder,
         cross_encoder=MagicMock(),
+        tracer=MagicMock(),
     )
 
     with patch.object(edge_ops, 'search', side_effect=fake_search):

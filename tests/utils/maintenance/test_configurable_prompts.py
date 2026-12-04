@@ -285,7 +285,6 @@ async def test_extract_edge_timestamps_use_injected_prompt_library():
     clients = _make_clients(lib)
     clients.llm_runtime = make_llm_runtime(llm_client, library=lib)
     await edge_ops._extract_edge_timestamps(
-        clients.llm_client,
         edge,
         _make_episode(),
         clients=clients,
