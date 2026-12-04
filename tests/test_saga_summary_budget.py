@@ -107,6 +107,7 @@ def _make_graphiti(operations, llm):
         ]
 
     driver = SimpleNamespace()
+    driver._database = 'graph-1'
 
     async def get_saga_by_uuid(executor, uuid, _group_id):
         return await operations.saga_node_get_by_uuid(SagaNode, executor, uuid)

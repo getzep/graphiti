@@ -15,11 +15,13 @@ limitations under the License.
 """
 
 from datetime import datetime
+from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
 
 from graphiti_core.graphiti import Graphiti
+from graphiti_core.nodes import SagaNode
 
 pytest_plugins = ('pytest_asyncio',)
 
@@ -32,21 +34,19 @@ async def test_get_or_create_saga_refetch_preserves_episode_uuids():
     the returned node always carried first/last_episode_uuid as None and the
     caller's first-episode guard fired on every episode (#1755).
     """
-    driver = AsyncMock()
-    driver.execute_query.return_value = (
-        [
-            {
-                'uuid': 'saga-1',
-                'name': 'my-saga',
-                'group_id': 'g1',
-                'created_at': '2026-08-13T00:00:00+00:00',
-                'first_episode_uuid': 'ep-1',
-                'last_episode_uuid': 'ep-2',
-            }
-        ],
-        None,
-        None,
+    existing_saga = SagaNode(
+        uuid='saga-1',
+        name='my-saga',
+        group_id='g1',
+        created_at=datetime(2026, 8, 13),
+        first_episode_uuid='ep-1',
+        last_episode_uuid='ep-2',
     )
+    saga_node_ops = SimpleNamespace(
+        get_by_name=AsyncMock(return_value=existing_saga),
+        save=AsyncMock(),
+    )
+    driver = SimpleNamespace(saga_node_ops=saga_node_ops)
 
     graphiti = Graphiti.__new__(Graphiti)
     graphiti.driver = driver
@@ -56,14 +56,18 @@ async def test_get_or_create_saga_refetch_preserves_episode_uuids():
     assert saga.first_episode_uuid == 'ep-1'
     assert saga.last_episode_uuid == 'ep-2'
     # The existing-saga branch must not write anything back.
-    driver.execute_query.assert_awaited_once()
+    saga_node_ops.get_by_name.assert_awaited_once_with(driver, 'my-saga', 'g1')
+    saga_node_ops.save.assert_not_awaited()
 
 
 @pytest.mark.asyncio
 async def test_get_or_create_saga_creates_when_absent():
     """No matching saga row: a fresh node is minted and saved."""
-    driver = AsyncMock()
-    driver.execute_query.return_value = ([], None, None)
+    saga_node_ops = SimpleNamespace(
+        get_by_name=AsyncMock(return_value=None),
+        save=AsyncMock(),
+    )
+    driver = SimpleNamespace(saga_node_ops=saga_node_ops)
 
     graphiti = Graphiti.__new__(Graphiti)
     graphiti.driver = driver
@@ -73,3 +77,5 @@ async def test_get_or_create_saga_creates_when_absent():
     assert saga.name == 'new-saga'
     assert saga.first_episode_uuid is None
     assert saga.last_episode_uuid is None
+    saga_node_ops.get_by_name.assert_awaited_once_with(driver, 'new-saga', 'g1')
+    saga_node_ops.save.assert_awaited_once_with(driver, saga)
