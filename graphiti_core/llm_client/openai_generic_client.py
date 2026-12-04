@@ -145,7 +145,7 @@ class OpenAIGenericClient(LLMClient):
                 'max_tokens': max_tokens,
                 'response_format': self._build_response_format(response_model),  # type: ignore[arg-type]
             }
-            if model_name.startswith('gpt-6'):
+            if BaseOpenAIClient._is_reasoning_model(model_name):
                 request_kwargs['max_completion_tokens'] = request_kwargs.pop('max_tokens')
             if not BaseOpenAIClient._is_reasoning_model(model_name):
                 request_kwargs['temperature'] = self.temperature

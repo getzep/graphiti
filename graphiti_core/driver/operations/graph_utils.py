@@ -34,7 +34,6 @@ def label_propagation(projection: dict[str, list[Neighbor]]) -> list[list[str]]:
 
     while True:
         no_change = True
-        new_community_map: dict[str, int] = {}
 
         for uuid, neighbors in projection.items():
             curr_community = community_map[uuid]
@@ -53,15 +52,13 @@ def label_propagation(projection: dict[str, list[Neighbor]]) -> list[list[str]]:
             else:
                 new_community = max(community_candidate, curr_community)
 
-            new_community_map[uuid] = new_community
+            community_map[uuid] = new_community
 
             if new_community != curr_community:
                 no_change = False
 
         if no_change:
             break
-
-        community_map = new_community_map
 
     community_cluster_map: dict[int, list[str]] = defaultdict(list)
     for uuid, community in community_map.items():

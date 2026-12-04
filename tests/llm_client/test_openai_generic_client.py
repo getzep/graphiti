@@ -192,6 +192,32 @@ async def test_default_model_uses_gpt_6_request_options():
     assert call['extra_body'] == {'prompt_cache_options': {'mode': 'explicit'}}
 
 
+@pytest.mark.parametrize(
+    ('model_name', 'token_parameter'),
+    [
+        ('gpt-5-mini', 'max_completion_tokens'),
+        ('gpt-6-luna', 'max_completion_tokens'),
+        ('gpt-4.1-mini', 'max_tokens'),
+    ],
+)
+@pytest.mark.asyncio
+async def test_model_uses_supported_token_parameter(model_name, token_parameter):
+    completions = DummyChatCompletions()
+    client = OpenAIGenericClient(
+        config=LLMConfig(api_key='test', model=model_name),
+        client=DummyClient(completions),
+    )
+
+    await client.generate_response(_messages(), response_model=ResponseModel)
+
+    call = completions.create_calls[0]
+    other_token_parameter = (
+        'max_tokens' if token_parameter == 'max_completion_tokens' else 'max_completion_tokens'
+    )
+    assert token_parameter in call
+    assert other_token_parameter not in call
+
+
 @pytest.mark.asyncio
 async def test_local_model_keeps_the_existing_request_options():
     completions = DummyChatCompletions()
