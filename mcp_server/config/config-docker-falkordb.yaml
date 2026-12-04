@@ -2,7 +2,7 @@
 # This configuration is optimized for running with docker-compose-falkordb.yml
 
 server:
-  transport: "http"  # HTTP transport (SSE is deprecated)
+  transport: "http"  # HTTP transport
   host: "0.0.0.0"
   port: 8000
   

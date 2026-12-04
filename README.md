@@ -761,9 +761,9 @@ runtime = LLMRuntime(
 graphiti = Graphiti(graph_driver=driver, llm_runtime=runtime)
 ```
 
-Unspecified prompts keep the built-in defaults. Returning ``list[Message]`` from an override raises
-``TypeError`` — migrate with ``return ChatPrompt(system=..., user=...)``. Unicode handling is applied
-via ``ChatPrompt.as_messages()``. ``create_prompt_library(overrides)`` makes a
+Unspecified prompts keep the built-in defaults. Each override must return
+``ChatPrompt(system=..., user=...)``. Unicode handling is applied via
+``ChatPrompt.as_messages()``. ``create_prompt_library(overrides)`` makes a
 ``ChatPromptLibrary`` that you can pass as ``LLMRuntime(library=...)``.
 
 To route prompts across providers, add ``PromptRoutes``. An unrouted prompt uses the

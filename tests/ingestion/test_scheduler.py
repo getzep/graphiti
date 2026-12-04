@@ -221,10 +221,6 @@ async def test_mode_off_runs_serial_ingestion_and_makes_no_scheduler(monkeypatch
         await add_episode(graphiti)
     assert graphiti._concurrent_ingestor is None
 
-    # An object with no call of `__init__` has no configuration attribute.
-    del graphiti.concurrent_ingestion, graphiti._concurrent_ingestor
-    with pytest.raises(SerialPathRan):
-        await add_episode(graphiti)
     concurrent_call.assert_not_awaited()
 
 

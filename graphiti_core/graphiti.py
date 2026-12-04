@@ -188,8 +188,7 @@ def select_saga_summary_episodes(
     """Select a contiguous ingestion-time episode batch using a character budget.
 
     Packs oldest-first so last_summarized_at can advance through a backlog.
-    When the oldest episode alone exceeds the budget, truncate it rather than
-    skip, matching Go entity-summary behavior for a single oversized episode.
+    When the oldest episode alone exceeds the budget, truncate it rather than skip it.
     """
     selected: list[tuple[str, datetime | None, datetime]] = []
     selected_chars = 0
@@ -328,17 +327,8 @@ class Graphiti:
 
         Notes
         -----
-        This method establishes a connection to a graph database (Neo4j by default) using the provided
-        credentials. It also sets up the LLM runtime, either using the provided runtime
-        or by creating a default runtime with an OpenAIClient.
-
-        The default database name is defined during the driver’s construction. If a different database name
-        is required, it should be specified in the URI or set separately after
-        initialization.
-
-        The OpenAI API key is expected to be set in the environment variables.
-        Make sure to set the OPENAI_API_KEY environment variable before initializing
-        Graphiti if you're using the default OpenAIClient.
+        A ``graph_driver`` is required. If you do not provide an LLM runtime,
+        an embedder, or a cross-encoder, Graphiti creates the default OpenAI clients.
         """
 
         self.driver = graph_driver
@@ -459,21 +449,20 @@ class Graphiti:
             graphiti = Graphiti(graph_driver=graph_driver)
             await graphiti.close()
         """
-        concurrent_ingestion = getattr(self, 'concurrent_ingestion', None)
+        concurrent_ingestion = self.concurrent_ingestion
         if concurrent_ingestion is not None and concurrent_ingestion.state_store is not None:
             await concurrent_ingestion.state_store.close()
         await self.driver.close()
 
     def _concurrent_ingestion_enabled(self, group_id: str) -> bool:
         """Return True when a call for the graph must use concurrent ingestion."""
-        # An object that a test made with no call of `__init__` has no configuration.
-        config = getattr(self, 'concurrent_ingestion', None)
+        config = self.concurrent_ingestion
         if config is None:
             return False
         return config.enabled_for_group is None or config.enabled_for_group(group_id)
 
     def _get_concurrent_ingestor(self) -> 'ConcurrentIngestor':
-        ingestor = getattr(self, '_concurrent_ingestor', None)
+        ingestor = self._concurrent_ingestor
         if ingestor is None:
             from graphiti_core.ingestion.scheduler import ConcurrentIngestor
 
@@ -793,23 +782,14 @@ class Graphiti:
                 validate_shape=False,
             )
 
-        if identity_properties:
-            nodes, uuid_map, duplicates = await resolve_extracted_nodes(
-                self.clients,
-                extracted_nodes,
-                primary_episode,
-                previous_episodes,
-                entity_types,
-                identity_properties=identity_properties,
-            )
-        else:
-            nodes, uuid_map, duplicates = await resolve_extracted_nodes(
-                self.clients,
-                extracted_nodes,
-                primary_episode,
-                previous_episodes,
-                entity_types,
-            )
+        nodes, uuid_map, duplicates = await resolve_extracted_nodes(
+            self.clients,
+            extracted_nodes,
+            primary_episode,
+            previous_episodes,
+            entity_types,
+            identity_properties=identity_properties or None,
+        )
 
         return nodes, uuid_map, duplicates, node_episode_index_map
 
@@ -851,25 +831,15 @@ class Graphiti:
             return
 
         trace_kwargs: dict[str, Any] = {'trace': trace} if trace is not None else {}
-        if identity_properties:
-            resolved_nodes, materialized_uuid_map, _ = await resolve_extracted_nodes(
-                clients,
-                unresolved,
-                episode,
-                previous_episodes,
-                entity_types,
-                identity_properties=identity_properties,
-                **trace_kwargs,
-            )
-        else:
-            resolved_nodes, materialized_uuid_map, _ = await resolve_extracted_nodes(
-                clients,
-                unresolved,
-                episode,
-                previous_episodes,
-                entity_types,
-                **trace_kwargs,
-            )
+        resolved_nodes, materialized_uuid_map, _ = await resolve_extracted_nodes(
+            clients,
+            unresolved,
+            episode,
+            previous_episodes,
+            entity_types,
+            identity_properties=identity_properties or None,
+            **trace_kwargs,
+        )
         uuid_map.update(materialized_uuid_map)
 
         for resolved_node in resolved_nodes:
@@ -1191,22 +1161,13 @@ class Graphiti:
             previous_episodes: list[EpisodicNode],
         ):
             nodes = nodes_by_episode_unique[episode.uuid]
-            if identity_properties:
-                return await resolve_extracted_nodes(
-                    clients,
-                    nodes,
-                    episode,
-                    previous_episodes,
-                    entity_types,
-                    identity_properties=identity_properties,
-                    **trace_kwargs,
-                )
             return await resolve_extracted_nodes(
                 clients,
                 nodes,
                 episode,
                 previous_episodes,
                 entity_types,
+                identity_properties=identity_properties or None,
                 **trace_kwargs,
             )
 
@@ -1406,10 +1367,6 @@ class Graphiti:
         list[EpisodicNode]
             A list of the most recent EpisodicNode objects.
 
-        Notes
-        -----
-        The actual retrieval is performed by the `retrieve_episodes` function
-        from the `graphiti_core.utils` module, unless a saga is specified.
         """
         group_ids = require_group_ids(group_ids)
         if driver is None:
@@ -1484,6 +1441,10 @@ class Graphiti:
         previous_episode_uuids : list[str] | None
             Optional.  list of episode uuids to use as the previous episodes. If this is not provided,
             the most recent episodes by created_at date will be used.
+        edge_types : dict[str, type[BaseModel]] | None
+            Optional. A dictionary mapping edge type names to Pydantic models.
+        edge_type_map : dict[tuple[str, str], list[str]] | None
+            Optional. A mapping of (source_type, target_type) to allowed edge types.
         custom_extraction_instructions : str | None
             Optional. Custom extraction instructions string to be included in the extract entities and extract edges prompts.
             This allows for additional instructions or context to guide the extraction process.
@@ -1503,7 +1464,8 @@ class Graphiti:
 
         Returns
         -------
-        None
+        AddEpisodeResults
+            The episode and the nodes and edges that Graphiti added or updated.
 
         Notes
         -----
@@ -1519,7 +1481,7 @@ class Graphiti:
         Example using FastAPI background tasks:
             @app.post("/add_episode")
             async def add_episode_endpoint(episode_data: EpisodeData):
-                background_tasks.add_task(graphiti.add_episode, **episode_data.dict())
+                background_tasks.add_task(graphiti.add_episode, **episode_data.model_dump())
                 return {"message": "Episode processing started"}
         """
         start = time()
@@ -1644,7 +1606,7 @@ class Graphiti:
                     identity_properties=identity_properties,
                 )
 
-                # Extract and resolve edges in parallel with attribute extraction
+                # Extract and resolve edges before node attribute extraction
                 (
                     resolved_edges,
                     invalidated_edges,
@@ -1803,7 +1765,7 @@ class Graphiti:
         ``resolve_extracted_edges`` just like in ``add_episode``, and any invalidated
         edges are persisted alongside the newly resolved ones.
         """
-        if getattr(self, 'concurrent_ingestion', None) is not None:
+        if self.concurrent_ingestion is not None:
             concurrent_group_id, concurrent_driver, _ = self._resolve_request_scope(group_id)
             if self._concurrent_ingestion_enabled(concurrent_group_id):
                 await _validate_saga_scope(saga, concurrent_group_id, concurrent_driver)
@@ -2064,10 +2026,8 @@ class Graphiti:
         if driver is not self.driver:
             clients = self.clients.model_copy(update={'driver': driver})
         community_nodes, community_edges = await build_communities(
-            clients.driver,
-            clients.llm_client,
+            clients,
             group_ids,
-            clients=clients,
             max_coroutines=self.max_coroutines,
         )
 
@@ -2271,17 +2231,11 @@ class Graphiti:
             )
         except NodeNotFoundError:
             await _reject_uuid_in_another_group(self.driver, 'Entity', source_node.uuid, group_id)
-            if identity_properties:
-                resolved_source_nodes, _, _ = await resolve_extracted_nodes(
-                    self.clients,
-                    [source_node],
-                    identity_properties=identity_properties,
-                )
-            else:
-                resolved_source_nodes, _, _ = await resolve_extracted_nodes(
-                    self.clients,
-                    [source_node],
-                )
+            resolved_source_nodes, _, _ = await resolve_extracted_nodes(
+                self.clients,
+                [source_node],
+                identity_properties=identity_properties or None,
+            )
             resolved_source = resolved_source_nodes[0]
         if resolved_source.group_id != edge.group_id:
             raise NodeNotFoundError(source_node.uuid)
@@ -2292,17 +2246,11 @@ class Graphiti:
             )
         except NodeNotFoundError:
             await _reject_uuid_in_another_group(self.driver, 'Entity', target_node.uuid, group_id)
-            if identity_properties:
-                resolved_target_nodes, _, _ = await resolve_extracted_nodes(
-                    self.clients,
-                    [target_node],
-                    identity_properties=identity_properties,
-                )
-            else:
-                resolved_target_nodes, _, _ = await resolve_extracted_nodes(
-                    self.clients,
-                    [target_node],
-                )
+            resolved_target_nodes, _, _ = await resolve_extracted_nodes(
+                self.clients,
+                [target_node],
+                identity_properties=identity_properties or None,
+            )
             resolved_target = resolved_target_nodes[0]
         if resolved_target.group_id != edge.group_id:
             raise NodeNotFoundError(target_node.uuid)
@@ -2379,13 +2327,12 @@ class Graphiti:
             )
         )
         resolved_edge, invalidated_edges, _ = await resolve_extracted_edge(
-            self.llm_client,
+            self.clients,
             edge,
             related_edges,
             existing_edges,
             dedupe_episode,
             None,
-            clients=self.clients,
         )
 
         edges: list[EntityEdge] = [resolved_edge] + invalidated_edges
@@ -2491,14 +2438,13 @@ class Graphiti:
                         batch_start : batch_start + SUMMARY_REBUILD_BATCH_SIZE
                     ]
                     await _extract_entity_summaries_batch(
-                        clients.llm_client,
+                        clients,
                         [node],
                         episode_batch,
                         None,
                         None,
                         {},
                         skip_fact_appending=True,
-                        clients=clients,
                     )
                 node_ops = driver.entity_node_ops
                 await node_ops.load_embeddings(driver, node, node.group_id)

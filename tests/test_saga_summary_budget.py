@@ -99,6 +99,8 @@ class _FakeLLMClient:
 
 def _make_graphiti(operations, llm):
     graphiti = Graphiti.__new__(Graphiti)
+    graphiti.concurrent_ingestion = None
+    graphiti._concurrent_ingestor = None
 
     async def get_episodes_for_summary(_executor, _saga_uuid, _group_id, _since, _limit):
         return [

@@ -30,20 +30,8 @@ from .errors import EmptyResponseError, RateLimitError
 from .token_tracker import TokenUsageTracker
 
 
-def get_extraction_language_instruction(group_id: str | None = None) -> str:
-    """Returns instruction for language extraction behavior.
-
-    Override this function to customize language extraction:
-    - Return empty string to disable multilingual instructions
-    - Return custom instructions for specific language requirements
-    - Use group_id to provide different instructions per group/partition
-
-    Args:
-        group_id: Optional partition identifier for the graph
-
-    Returns:
-        str: Language instruction to append to system messages
-    """
+def get_extraction_language_instruction() -> str:
+    """Return the instruction for language extraction behavior."""
     return (
         '\n\nAny extracted information should be returned in the same language as it was written in. '
         'Only output non-English text when the user has written full sentences or phrases in that non-English language. '
@@ -208,7 +196,7 @@ class LLMClient(ABC):
             )
 
         # Add multilingual extraction instructions
-        messages[0].content += get_extraction_language_instruction(group_id)
+        messages[0].content += get_extraction_language_instruction()
 
         for message in messages:
             message.content = self._clean_input(message.content)

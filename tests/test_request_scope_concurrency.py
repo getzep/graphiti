@@ -139,6 +139,8 @@ def _make_graphiti(database: str = 'default_db') -> tuple[Graphiti, FakeDriver]:
         tracer=Mock(spec=Tracer),
     )
     graphiti = Graphiti.__new__(Graphiti)
+    graphiti.concurrent_ingestion = None
+    graphiti._concurrent_ingestor = None
     graphiti.driver = driver
     graphiti.clients = clients
     return graphiti, driver

@@ -346,7 +346,7 @@ uv run main.py --config config/config-docker-falkordb.yaml
 ### Available Command-Line Arguments
 
 - `--config`: Load configuration from a YAML file.
-- `--transport`: Select `http`, `stdio`, or `sse`.
+- `--transport`: Select `http` or `stdio`.
 - `--host`: Set the server host.
 - `--port`: Set the server port.
 - `--llm-provider`: Select `openai`, `azure_openai`, `anthropic`, `gemini`, or `groq`.

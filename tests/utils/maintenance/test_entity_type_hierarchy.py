@@ -269,7 +269,7 @@ async def test_summary_extraction_uses_the_most_specific_type(monkeypatch):
     entity_types = _entity_types()
 
     await node_operations._extract_entity_summaries_batch(
-        object(),
+        _clients(),
         [node],
         _episode(),
         [],

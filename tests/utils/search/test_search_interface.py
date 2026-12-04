@@ -222,6 +222,8 @@ def test_build_search_config_supports_edges_and_episodes_with_defaults():
 @pytest.mark.asyncio
 async def test_graphiti_search_builds_config_and_calls_low_level_search():
     client = Graphiti.__new__(Graphiti)
+    client.concurrent_ingestion = None
+    client._concurrent_ingestor = None
     client.clients = SimpleNamespace(driver=SimpleNamespace(provider=None))
     expected_results = SearchResults()
     search_filters = SearchFilters()
@@ -282,6 +284,8 @@ async def test_graphiti_search_builds_config_and_calls_low_level_search():
 @pytest.mark.asyncio
 async def test_graphiti_search_requires_group_ids():
     client = Graphiti.__new__(Graphiti)
+    client.concurrent_ingestion = None
+    client._concurrent_ingestor = None
     client.clients = SimpleNamespace(driver=SimpleNamespace(provider=None))
 
     with pytest.raises(TypeError):
@@ -300,6 +304,8 @@ async def test_graphiti_search_requires_group_ids():
 @pytest.mark.asyncio
 async def test_graphiti_search_accepts_a_single_scope_string():
     client = Graphiti.__new__(Graphiti)
+    client.concurrent_ingestion = None
+    client._concurrent_ingestor = None
     client.clients = SimpleNamespace(driver=SimpleNamespace(provider=None))
 
     with patch(
@@ -317,6 +323,8 @@ async def test_graphiti_search_accepts_a_single_scope_string():
 @pytest.mark.asyncio
 async def test_graphiti_search_routes_falkordb_group():
     client = Graphiti.__new__(Graphiti)
+    client.concurrent_ingestion = None
+    client._concurrent_ingestor = None
     scoped_driver = object()
     driver = SimpleNamespace(
         provider=GraphProvider.FALKORDB,

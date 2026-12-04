@@ -618,20 +618,19 @@ async def dedupe_edges_bulk(
     ] = await semaphore_gather(
         *[
             resolve_extracted_edge(
-                clients.llm_client,
+                clients,
                 edge,
                 candidates,
                 candidates,
                 episode,
                 edge_types,
-                clients=clients,
             )
             for episode, edge, candidates in dedupe_tuples
         ],
         max_coroutines=clients.max_coroutines,
     )
 
-    # For now we won't track edge invalidation
+    # add_episode_bulk does not invalidate edges.
     duplicate_pairs: list[tuple[str, str]] = []
     for i, (_, _, duplicates) in enumerate(bulk_edge_resolutions):
         episode, edge, candidates = dedupe_tuples[i]

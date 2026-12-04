@@ -1099,7 +1099,6 @@ async def extract_attributes_from_nodes(
     This path validates attributes against each entity type. The pre-resolution identity pass
     uses `extract_attributes_only_from_nodes` with `validate_shape=False`.
     """
-    llm_client = clients.llm_client
     embedder = clients.embedder
 
     # Pre-build edges lookup for O(E + N) instead of O(N * E)
@@ -1115,7 +1114,7 @@ async def extract_attributes_from_nodes(
 
     # Extract summaries in batch
     await _extract_entity_summaries_batch(
-        llm_client,
+        clients,
         nodes,
         episode,
         previous_episodes,
@@ -1124,7 +1123,6 @@ async def extract_attributes_from_nodes(
         skip_fact_appending=False,
         entity_types=entity_types,
         include_type_descriptions=False,
-        clients=clients,
         max_coroutines=getattr(clients, 'max_coroutines', None),
     )
 
@@ -1193,7 +1191,7 @@ async def _extract_entity_attributes(
 
 
 async def _extract_entity_summaries_batch(
-    llm_client: LLMClient,
+    clients: GraphitiClients,
     nodes: list[EntityNode],
     episode: EpisodicNode | list[EpisodicNode] | None,
     previous_episodes: list[EpisodicNode] | None,
@@ -1203,7 +1201,6 @@ async def _extract_entity_summaries_batch(
     skip_fact_appending: bool = False,
     entity_types: dict[str, type[BaseModel]] | None = None,
     include_type_descriptions: bool = True,
-    clients: GraphitiClients | None = None,
     max_coroutines: int | None = None,
 ) -> None:
     """Extract summaries for multiple entities in batched LLM calls.
@@ -1263,7 +1260,7 @@ async def _extract_entity_summaries_batch(
     await semaphore_gather(
         *[
             _process_summary_flight(
-                llm_client,
+                clients.llm_client,
                 flight,
                 episode,
                 previous_episodes,

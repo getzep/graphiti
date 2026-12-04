@@ -11,6 +11,8 @@ from graphiti_core.utils.datetime_utils import utc_now
 
 def _make_graphiti() -> Graphiti:
     graphiti = Graphiti.__new__(Graphiti)
+    graphiti.concurrent_ingestion = None
+    graphiti._concurrent_ingestor = None
     graphiti.clients = SimpleNamespace(
         driver=MagicMock(),
         llm_client=MagicMock(),
@@ -102,6 +104,7 @@ async def test_extract_and_resolve_edges_preserves_dedup_uuid_map(monkeypatch):
         _episode=None,
         _previous_episodes=None,
         _entity_types=None,
+        identity_properties=None,
     ):
         return list(extracted), {node.uuid: node.uuid for node in extracted}, []
 
@@ -191,6 +194,7 @@ async def test_materialized_endpoint_resolves_onto_existing_graph_node(monkeypat
         _episode=None,
         _previous_episodes=None,
         _entity_types=None,
+        identity_properties=None,
     ):
         resolve_calls.append(list(extracted))
         return (
@@ -278,6 +282,7 @@ async def test_materialized_endpoint_resolving_onto_source_drops_self_edge(monke
         _episode=None,
         _previous_episodes=None,
         _entity_types=None,
+        identity_properties=None,
     ):
         return [postgres], {node.uuid: postgres.uuid for node in extracted}, []
 

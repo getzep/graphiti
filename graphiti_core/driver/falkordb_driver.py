@@ -118,7 +118,6 @@ class FalkorDriverSession(GraphDriverSession):
             params = convert_datetimes_to_strings(params)
             params = _strip_nul_bytes(params)
             await self._query(str(query), params)
-        # Assuming `graph.query` is async (ideal); otherwise, wrap in executor
         return None
 
 

@@ -158,59 +158,13 @@ async def test_http_transport(base_url: str = 'http://localhost:8000'):
         return False
 
 
-async def test_sse_transport(base_url: str = 'http://localhost:8000'):
-    """Test MCP server with SSE transport."""
-
-    # Import the SSE client
-    try:
-        from mcp.client.sse import sse_client
-    except ImportError:
-        print('❌ SSE client not available in MCP SDK')
-        return False
-
-    test_group_id = f'test_sse_{int(time.time())}'
-
-    print('🚀 Testing MCP Server with SSE transport')
-    print(f'   Server URL: {base_url}/sse')
-    print(f'   Test Group: {test_group_id}')
-    print('=' * 60)
-
-    try:
-        # Connect to the server via SSE
-        print('\n🔌 Connecting to server...')
-        async with sse_client(f'{base_url}/sse') as (read_stream, write_stream):
-            session = ClientSession(read_stream, write_stream)
-            await session.initialize()
-            print('✅ Connected successfully')
-
-            # Run same tests as HTTP
-            print('\n📋 Test 1: Listing tools...')
-            try:
-                result = await session.list_tools()
-                tools = [tool.name for tool in result.tools]
-                print(f'   ✅ Found {len(tools)} tools')
-                for tool in tools[:3]:
-                    print(f'      - {tool}')
-            except Exception as e:
-                print(f'   ❌ Failed: {e}')
-                return False
-
-            print('\n' + '=' * 60)
-            print('✅ SSE transport test completed!')
-            return True
-
-    except Exception as e:
-        print(f'\n❌ SSE connection failed: {e}')
-        return False
-
-
 async def main():
     """Run integration tests."""
 
     # Check command line arguments
     if len(sys.argv) < 2:
         print('Usage: python test_http_integration.py <transport> [host] [port]')
-        print('  transport: http or sse')
+        print('  transport: http')
         print('  host: server host (default: localhost)')
         print('  port: server port (default: 8000)')
         sys.exit(1)
@@ -231,18 +185,13 @@ async def main():
         print(f'⚠️  Server not responding at {base_url}')
         print('Please start the server with one of these commands:')
         print(f'  uv run main.py --transport http --port {port}')
-        print(f'  uv run main.py --transport sse --port {port}')
         sys.exit(1)
 
-    # Run the appropriate test
-    if transport == 'http':
-        success = await test_http_transport(base_url)
-    elif transport == 'sse':
-        success = await test_sse_transport(base_url)
-    else:
+    if transport != 'http':
         print(f'❌ Unknown transport: {transport}')
         sys.exit(1)
 
+    success = await test_http_transport(base_url)
     sys.exit(0 if success else 1)
 
 
