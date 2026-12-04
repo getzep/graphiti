@@ -263,11 +263,13 @@ class Graphiti:
         """
         Initialize a Graphiti instance.
 
-        This constructor sets up a connection to a graph database and initializes
-        the LLM client for natural language processing tasks.
+        This constructor stores a ready graph driver and an optional LLM runtime.
+        It does not open a database connection.
 
         Parameters
         ----------
+        graph_driver : GraphDriver
+            A ready GraphDriver instance for database operations.
         embedder : EmbedderClient | None, optional
             An instance of EmbedderClient for embedding tasks.
             If not provided, a default OpenAIEmbedder will be initialized.
@@ -276,8 +278,6 @@ class Graphiti:
             If not provided, a default OpenAIRerankerClient will be initialized.
         store_raw_episode_content : bool, optional
             Whether to store the raw content of episodes. Defaults to True.
-        graph_driver : GraphDriver
-            An instance of GraphDriver for database operations.
         max_coroutines : int | None, optional
             The maximum number of concurrent operations allowed at each
             `semaphore_gather` call site across the Graphiti ingestion and search
@@ -327,8 +327,9 @@ class Graphiti:
 
         Notes
         -----
-        A ``graph_driver`` is required. If you do not provide an LLM runtime,
-        an embedder, or a cross-encoder, Graphiti creates the default OpenAI clients.
+        Graphiti stores the ready ``graph_driver``. Graphiti creates a default
+        ``llm_runtime``, ``embedder``, and ``cross_encoder`` when you do not provide
+        them. The constructor does not open a database connection.
         """
 
         self.driver = graph_driver
@@ -688,10 +689,9 @@ class Graphiti:
         context = _prompt_context(episodes_data)
 
         llm_response = await generate_prompt_response(
-            self.llm_client,
+            saga_clients,
             'summarize_sagas.summarize_saga',
             context,
-            clients=saga_clients,
             response_model=SagaSummary,
             max_tokens=SAGA_SUMMARY_MAX_TOKENS,
         )
@@ -2441,9 +2441,8 @@ class Graphiti:
                         clients,
                         [node],
                         episode_batch,
-                        None,
-                        None,
-                        {},
+                        previous_episodes=None,
+                        edges_by_node={},
                         skip_fact_appending=True,
                     )
                 node_ops = driver.entity_node_ops

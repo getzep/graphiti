@@ -108,6 +108,14 @@ Graphiti 1.0 removes these helpers and constants:
 - The `calculate_cosine_similarity` re-export from `graphiti_core.search.search_utils`. Import it from `graphiti_core.search.search_utils_helpers`.
 - The `batch_size` argument of `RelateSearchOperations.get_embeddings_for_nodes` and `RelateSearchOperations.get_embeddings_for_edges`.
 
+`LLMClient.generate_response` and its overrides no longer take `group_id`. Remove the argument from custom clients and calls.
+
+`GraphitiClients.complete_prompt` and `generate_prompt_response` no longer take `group_id`. Remove the argument from calls.
+
+`GLiNER2Client` always passes `model` to the wrapped client. The `generate_response` method of a wrapped custom client must accept a `model` argument.
+
+Pass `GraphitiClients` to `generate_prompt_response` and `resolve_prompt_messages`. The prompt helpers no longer use a default prompt library. `GeneratePromptResponseKwargs` has been removed.
+
 Remove imports and calls to these names. Use explicit group IDs instead of `get_default_group_id`. A change-set hook can raise any exception. The graph maintenance API has no replacement for `determine_entity_community`.
 
 No driver defines `fulltext_syntax`. `GraphDriverSession.provider` is removed.

@@ -60,14 +60,16 @@ def _make_clients():
         driver=driver,
         embedder=embedder,
         cross_encoder=cross_encoder,
-        llm_runtime=make_llm_runtime(llm_client),
+        llm_runtime=make_llm_runtime(llm_client, library=default_chat_prompt_library),
     )
 
     return clients, llm_generate
 
 
 def _clients_for(llm_client):
-    return GraphitiClients.model_construct(llm_runtime=make_llm_runtime(llm_client))
+    return GraphitiClients.model_construct(
+        llm_runtime=make_llm_runtime(llm_client, library=default_chat_prompt_library)
+    )
 
 
 def _make_episode(group_id: str = 'group'):
@@ -700,13 +702,13 @@ async def test_resolve_with_llm_candidate_attributes_cannot_overwrite_candidate_
     )
 
     await _resolve_with_llm(
-        llm_client,
         [extracted],
         indexes,
         state,
         episode=_make_episode(),
         previous_episodes=[],
         entity_types=None,
+        clients=_clients_for(llm_client),
     )
 
     # candidate_id must be the positional index (0), not the adversarial attribute (999)
@@ -748,13 +750,13 @@ async def test_resolve_with_llm_updates_unresolved(monkeypatch):
     llm_client.generate_response = AsyncMock(side_effect=fake_generate_response)
 
     await _resolve_with_llm(
-        llm_client,
         [extracted],
         indexes,
         state,
         episode=_make_episode(),
         previous_episodes=[],
         entity_types=None,
+        clients=_clients_for(llm_client),
     )
 
     assert state.resolved_nodes[0].uuid == candidate.uuid
@@ -800,13 +802,13 @@ async def test_resolve_with_llm_caps_completion_budget(
     )
 
     await _resolve_with_llm(
-        llm_client,
         [extracted],
         indexes,
         state,
         episode=_make_episode(),
         previous_episodes=[],
         entity_types=None,
+        clients=_clients_for(llm_client),
     )
 
     assert llm_client.generate_response.await_args.kwargs['max_tokens'] == expected_max_tokens
@@ -843,13 +845,13 @@ async def test_resolve_with_llm_promotes_generic_candidate_type(monkeypatch):
     )
 
     await _resolve_with_llm(
-        llm_client,
         [extracted],
         indexes,
         state,
         episode=_make_episode(),
         previous_episodes=[],
         entity_types=None,
+        clients=_clients_for(llm_client),
     )
 
     assert state.resolved_nodes[0].uuid == candidate.uuid
@@ -890,13 +892,13 @@ async def test_resolve_with_llm_ignores_out_of_range_relative_ids(monkeypatch, c
 
     with caplog.at_level(logging.WARNING):
         await _resolve_with_llm(
-            llm_client,
             [extracted],
             indexes,
             state,
             episode=_make_episode(),
             previous_episodes=[],
             entity_types=None,
+            clients=_clients_for(llm_client),
         )
 
     assert state.resolved_nodes[0] is None
@@ -939,13 +941,13 @@ async def test_resolve_with_llm_ignores_duplicate_relative_ids(monkeypatch):
     )
 
     await _resolve_with_llm(
-        llm_client,
         [extracted],
         indexes,
         state,
         episode=_make_episode(),
         previous_episodes=[],
         entity_types=None,
+        clients=_clients_for(llm_client),
     )
 
     assert state.resolved_nodes[0].uuid == candidate.uuid
@@ -983,13 +985,13 @@ async def test_resolve_with_llm_invalid_candidate_id_defaults_to_extracted(monke
     )
 
     await _resolve_with_llm(
-        llm_client,
         [extracted],
         indexes,
         state,
         episode=_make_episode(),
         previous_episodes=[],
         entity_types=None,
+        clients=_clients_for(llm_client),
     )
 
     assert state.resolved_nodes[0] == extracted
@@ -1014,79 +1016,12 @@ async def test_batch_summaries_short_summary_no_llm():
         [node],
         episode=episode,
         previous_episodes=[],
-        should_summarize_node=None,
         edges_by_node={},
     )
 
     # Short summary should be kept as-is without LLM call
     assert node.summary == 'Old summary'
     # LLM should NOT have been called (summary is short enough)
-    llm_client.generate_response.assert_not_awaited()
-
-
-@pytest.mark.asyncio
-async def test_batch_summaries_callback_skip_summary():
-    """Test that summary is NOT regenerated when callback returns False."""
-    llm_client = MagicMock()
-    llm_client.max_tokens = 32768
-    llm_client.generate_response = AsyncMock(
-        return_value={'summaries': [{'name': 'Test Node', 'summary': 'This should not be used'}]}
-    )
-
-    node = EntityNode(name='Test Node', group_id='group', labels=['Entity'], summary='Old summary')
-    episode = _make_episode()
-
-    # Callback that always returns False (skip summary generation)
-    async def skip_summary_filter(n: EntityNode) -> bool:
-        return False
-
-    await _extract_entity_summaries_batch(
-        _clients_for(llm_client),
-        [node],
-        episode=episode,
-        previous_episodes=[],
-        should_summarize_node=skip_summary_filter,
-        edges_by_node={},
-    )
-
-    # Summary should remain unchanged
-    assert node.summary == 'Old summary'
-    # LLM should NOT have been called for summary
-    llm_client.generate_response.assert_not_awaited()
-
-
-@pytest.mark.asyncio
-async def test_batch_summaries_selective_callback():
-    """Test callback that selectively skips summaries based on node properties."""
-    llm_client = MagicMock()
-    llm_client.max_tokens = 32768
-    llm_client.generate_response = AsyncMock(return_value={'summaries': []})
-
-    user_node = EntityNode(name='User', group_id='group', labels=['Entity', 'User'], summary='Old')
-    topic_node = EntityNode(
-        name='Topic', group_id='group', labels=['Entity', 'Topic'], summary='Old'
-    )
-
-    episode = _make_episode()
-
-    # Callback that skips User nodes but generates for others
-    async def selective_filter(n: EntityNode) -> bool:
-        return 'User' not in n.labels
-
-    await _extract_entity_summaries_batch(
-        _clients_for(llm_client),
-        [user_node, topic_node],
-        episode=episode,
-        previous_episodes=[],
-        should_summarize_node=selective_filter,
-        edges_by_node={},
-    )
-
-    # User summary should remain unchanged (callback returned False)
-    assert user_node.summary == 'Old'
-    # Topic summary should also remain unchanged (short summary optimization)
-    assert topic_node.summary == 'Old'
-    # LLM should NOT have been called (summaries are short enough)
     llm_client.generate_response.assert_not_awaited()
 
 
@@ -1163,7 +1098,6 @@ async def test_batch_summaries_calls_llm_for_long_summary():
         [node],
         episode=episode,
         previous_episodes=[],
-        should_summarize_node=None,
         edges_by_node=edges_by_node,
     )
 

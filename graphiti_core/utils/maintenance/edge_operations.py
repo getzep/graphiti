@@ -33,7 +33,6 @@ from graphiti_core.graphiti_types import (
     generate_prompt_response,
 )
 from graphiti_core.helpers import semaphore_gather
-from graphiti_core.llm_client import LLMClient
 from graphiti_core.llm_client.config import ModelSize
 from graphiti_core.nodes import CommunityNode, EntityNode, EpisodicNode
 from graphiti_core.prompts.dedupe_edges import EdgeDuplicate
@@ -170,7 +169,6 @@ async def extract_edges(
     initial_node_uuids = {node.uuid for node in nodes}
 
     extract_edges_max_tokens = 16384
-    llm_client = clients.llm_client
 
     prompt_edge_types = top_level_edge_types(edge_types)
     edge_types_context = build_edge_types_context(
@@ -222,13 +220,11 @@ async def extract_edges(
     }
 
     llm_response = await generate_prompt_response(
-        llm_client,
+        clients,
         'extract_edges.edge',
         context,
-        clients=clients,
         response_model=ExtractedEdges,
         max_tokens=extract_edges_max_tokens,
-        group_id=group_id or primary_episode.group_id,
     )
     all_edges_data = ExtractedEdges(**llm_response).edges
 
@@ -510,7 +506,6 @@ async def resolve_extracted_edges(
         - new_edges: Only edges that are new to the graph (not duplicates of existing edges)
     """
     driver = clients.driver
-    llm_client = clients.llm_client
     embedder = clients.embedder
 
     # Build entity hash table
@@ -621,7 +616,6 @@ async def resolve_extracted_edges(
         await semaphore_gather(
             *[
                 _dedupe_extracted_edge(
-                    llm_client,
                     extracted_edge,
                     related_edges,
                     existing_edges,
@@ -851,18 +845,16 @@ def resolve_edge_contradictions(
 
 
 async def _extract_edge_timestamps(
-    llm_client: LLMClient,
     edge: EntityEdge,
     episode: EpisodicNode | None,
     *,
-    clients: GraphitiClients | None = None,
+    clients: GraphitiClients,
 ) -> None:
     """Extract valid_at / invalid_at timestamps for an edge via a lightweight LLM call.
 
     Modifies the edge in place. Skips if the edge already has timestamps set
     (e.g., from the extraction prompt in the separate-extraction path) or if
     no reference time is available.
-    clients: optional bundle that selects prompt overrides and model routes.
     """
     if edge.valid_at is not None or edge.invalid_at is not None:
         return
@@ -879,10 +871,9 @@ async def _extract_edge_timestamps(
     }
     try:
         llm_response = await generate_prompt_response(
-            llm_client,
+            clients,
             'extract_edges.extract_timestamps',
             context,
-            clients=clients,
             response_model=EdgeTimestamps,
             model_size=ModelSize.small,
         )
@@ -910,7 +901,6 @@ async def resolve_extracted_edge(
     This wrapper resolves one edge and applies its temporal contradictions.
     """
     resolved_edge, duplicate_edges, candidates = await _dedupe_extracted_edge(
-        clients.llm_client,
         extracted_edge,
         related_edges,
         existing_edges,
@@ -942,12 +932,11 @@ class EdgeDecision:
 
 
 async def decide_edge_against_candidates(
-    llm_client: LLMClient,
     extracted_edge: EntityEdge,
     related_edges: list[EntityEdge],
     existing_edges: list[EntityEdge],
     *,
-    clients: GraphitiClients | None = None,
+    clients: GraphitiClients,
 ) -> EdgeDecision:
     """Decide if an edge is a duplicate of a candidate and which candidates it contradicts.
 
@@ -995,10 +984,9 @@ async def decide_edge_against_candidates(
         )
 
     llm_response = await generate_prompt_response(
-        llm_client,
+        clients,
         'dedupe_edges.resolve_edge',
         context,
-        clients=clients,
         response_model=EdgeDuplicate,
         model_size=ModelSize.small,
     )
@@ -1048,11 +1036,10 @@ async def decide_edge_against_candidates(
 
 
 async def _extract_edge_attributes(
-    llm_client: LLMClient,
     edge: EntityEdge,
     edge_model: type[BaseModel],
     episode: EpisodicNode,
-    clients: GraphitiClients | None,
+    clients: GraphitiClients,
 ) -> None:
     edge_attributes_context = {
         'fact': edge.fact,
@@ -1060,10 +1047,9 @@ async def _extract_edge_attributes(
         'existing_attributes': edge.attributes,
     }
     edge_attributes_response = await generate_prompt_response(
-        llm_client,
+        clients,
         'extract_edges.extract_attributes',
         edge_attributes_context,
-        clients=clients,
         response_model=edge_model,  # type: ignore
         model_size=ModelSize.small,
         attribute_extraction=True,
@@ -1081,14 +1067,13 @@ async def _extract_edge_attributes(
 
 
 async def _dedupe_extracted_edge(
-    llm_client: LLMClient,
     extracted_edge: EntityEdge,
     related_edges: list[EntityEdge],
     existing_edges: list[EntityEdge],
     episode: EpisodicNode,
     edge_type_candidates: dict[str, type[BaseModel]] | None = None,
     *,
-    clients: GraphitiClients | None = None,
+    clients: GraphitiClients,
 ) -> tuple[EntityEdge, list[EntityEdge], list[EntityEdge] | None]:
     """Deduplicate an extracted edge and gather the edges it might contradict.
 
@@ -1100,8 +1085,6 @@ async def _dedupe_extracted_edge(
 
     Parameters
     ----------
-    llm_client : LLMClient
-        Client used to invoke the LLM for deduplication and attribute extraction.
     extracted_edge : EntityEdge
         Newly extracted edge whose canonical representation is being resolved.
     related_edges : list[EntityEdge]
@@ -1112,14 +1095,11 @@ async def _dedupe_extracted_edge(
         Episode providing content context when extracting edge attributes.
     edge_type_candidates : dict[str, type[BaseModel]] | None
         Custom edge types permitted for the current source/target signature.
-    clients: optional bundle that selects prompt overrides and model routes.
-
     Returns
     -------
     tuple[EntityEdge, list[EntityEdge], list[EntityEdge]]
         The resolved edge, any duplicates, and edges to invalidate.
     """
-    resolver_kwargs = {'clients': clients} if clients is not None else {}
 
     def append_episode_provenance(resolved_edge: EntityEdge) -> None:
         for episode_uuid in [*extracted_edge.episodes, episode.uuid]:
@@ -1131,14 +1111,14 @@ async def _dedupe_extracted_edge(
         # Still extract custom attributes and timestamps even when no dedup needed
         edge_model = edge_type_candidates.get(extracted_edge.name) if edge_type_candidates else None
         if edge_model is not None and len(edge_model.model_fields) != 0:
-            await _extract_edge_attributes(llm_client, extracted_edge, edge_model, episode, clients)
+            await _extract_edge_attributes(extracted_edge, edge_model, episode, clients)
 
-        await _extract_edge_timestamps(llm_client, extracted_edge, episode, **resolver_kwargs)
+        await _extract_edge_timestamps(extracted_edge, episode, clients=clients)
 
         return extracted_edge, [], None
 
     decision = await decide_edge_against_candidates(
-        llm_client, extracted_edge, related_edges, existing_edges, clients=clients
+        extracted_edge, related_edges, existing_edges, clients=clients
     )
 
     # Fast path: the fact text and endpoints already exist verbatim, so reuse the matching edge.
@@ -1161,7 +1141,7 @@ async def _dedupe_extracted_edge(
     # AND the edge model exists for this node pair signature
     edge_model = edge_type_candidates.get(resolved_edge.name) if edge_type_candidates else None
     if edge_model is not None and len(edge_model.model_fields) != 0:
-        await _extract_edge_attributes(llm_client, resolved_edge, edge_model, episode, clients)
+        await _extract_edge_attributes(resolved_edge, edge_model, episode, clients)
     elif edge_type_candidates is not None:
         # Schema map was supplied but this relation has no model. Clear
         # attributes that belong to a prior schema. Do not wipe when the
@@ -1171,7 +1151,7 @@ async def _dedupe_extracted_edge(
 
     # Extract timestamps for new edges (duplicated edges retain their existing timestamps)
     if resolved_edge.uuid == extracted_edge.uuid:
-        await _extract_edge_timestamps(llm_client, resolved_edge, episode, **resolver_kwargs)
+        await _extract_edge_timestamps(resolved_edge, episode, clients=clients)
 
     end = time()
     logger.debug(

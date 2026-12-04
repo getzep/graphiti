@@ -118,7 +118,7 @@ async def test_mocked_ingestion_classifies_entity_and_edge_subtypes(monkeypatch)
         AsyncMock(return_value=SimpleNamespace(edges=[])),
     )
 
-    async def keep_extracted_edge(_client, extracted_edge, *_args, **_kwargs):
+    async def keep_extracted_edge(extracted_edge, *_args, **_kwargs):
         return extracted_edge, [], None
 
     monkeypatch.setattr(edge_operations, '_dedupe_extracted_edge', keep_extracted_edge)

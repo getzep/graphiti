@@ -274,9 +274,9 @@ async def test_saga_summary_budget_uses_routed_prompt(monkeypatch):
     monkeypatch.setattr('graphiti_core.graphiti.SAGA_SUMMARY_MAX_PROMPT_BYTES', 25_000)
     episodes = [('x' * 4_000, _dt(index), _dt(index)) for index in range(1, 6)]
 
-    legacy_llm = _FakeLLMClient()
-    legacy_graphiti = _make_graphiti(_FakeGraphOperations(episodes=episodes), legacy_llm)
-    legacy_saga = await legacy_graphiti.summarize_saga('saga-1', group_id='graph-1')
+    default_llm = _FakeLLMClient()
+    default_graphiti = _make_graphiti(_FakeGraphOperations(episodes=episodes), default_llm)
+    default_saga = await default_graphiti.summarize_saga('saga-1', group_id='graph-1')
 
     def padded_prompt(context: dict[str, Any]) -> ChatPrompt:
         return ChatPrompt(
@@ -293,8 +293,8 @@ async def test_saga_summary_budget_uses_routed_prompt(monkeypatch):
     )
     routed_saga = await routed_graphiti.summarize_saga('saga-1', group_id='graph-1')
 
-    assert routed_saga._summary_episodes_selected < legacy_saga._summary_episodes_selected
-    for llm in (legacy_llm, routed_llm):
+    assert routed_saga._summary_episodes_selected < default_saga._summary_episodes_selected
+    for llm in (default_llm, routed_llm):
         prompt_bytes = sum(len(message.content.encode('utf-8')) for message in llm.messages)
         assert prompt_bytes <= 25_000
     assert routed_llm.messages[0].content.startswith('P' * 100)

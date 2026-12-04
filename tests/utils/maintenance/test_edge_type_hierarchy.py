@@ -92,10 +92,9 @@ async def test_edge_classifier_selects_a_subtype_and_checks_endpoint_types(monke
 
     assert edge.name == 'WORKS_FOR'
     generate_prompt.assert_awaited_once()
-    args, kwargs = generate_prompt.await_args
+    args, _ = generate_prompt.await_args
     assert args[1] == 'classify_edge_subtype.classify'
     assert args[2]['source_entity_name'] == 'Mira'
-    assert kwargs['group_id'] == edge.group_id
 
 
 @pytest.mark.asyncio

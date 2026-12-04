@@ -1,5 +1,4 @@
 from datetime import UTC, datetime, timedelta
-from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
@@ -31,8 +30,16 @@ from graphiti_core.utils.maintenance.edge_operations import (
 from tests.llm_runtime_helpers import make_llm_runtime
 
 
-def _clients_for(llm_client):
-    return GraphitiClients.model_construct(llm_runtime=make_llm_runtime(llm_client))
+def _clients_for(llm_client=None, **kwargs):
+    if llm_client is None:
+        llm_client = kwargs.pop('llm_client', MagicMock())
+    return GraphitiClients.model_construct(
+        driver=kwargs.pop('driver', MagicMock()),
+        llm_runtime=make_llm_runtime(llm_client, library=default_chat_prompt_library),
+        embedder=kwargs.pop('embedder', MagicMock()),
+        cross_encoder=kwargs.pop('cross_encoder', MagicMock()),
+        tracer=kwargs.pop('tracer', MagicMock()),
+    )
 
 
 @pytest.fixture
@@ -335,7 +342,7 @@ async def test_resolve_extracted_edges_keeps_unknown_names(monkeypatch):
         }
     )
 
-    clients = SimpleNamespace(
+    clients = _clients_for(
         driver=MagicMock(),
         llm_client=llm_client,
         embedder=MagicMock(),
@@ -553,7 +560,7 @@ async def test_resolve_extracted_edges_applies_signature_before_dedupe(monkeypat
     llm_client.generate_response = AsyncMock(
         return_value={'duplicate_facts': [], 'contradicted_facts': []}
     )
-    clients = SimpleNamespace(
+    clients = _clients_for(
         driver=MagicMock(), llm_client=llm_client, embedder=MagicMock(), cross_encoder=MagicMock()
     )
 
@@ -682,7 +689,7 @@ async def test_resolve_parent_edge_with_stored_subtype_keeps_subtype_attributes(
             ]
         ),
     )
-    clients = SimpleNamespace(
+    clients = _clients_for(
         driver=MagicMock(),
         llm_client=MagicMock(),
         embedder=MagicMock(),
@@ -810,14 +817,13 @@ async def test_resolve_extracted_edges_fast_path_deduplication(monkeypatch):
     resolve_call_count = 0
 
     async def mock_resolve_extracted_edge(
-        llm_client,
         extracted_edge,
         related_edges,
         existing_edges,
         episode,
         edge_type_candidates=None,
         *,
-        clients=None,
+        clients,
     ):
         nonlocal resolve_call_count
         resolve_call_count += 1
@@ -835,7 +841,7 @@ async def test_resolve_extracted_edges_fast_path_deduplication(monkeypatch):
     monkeypatch.setattr(edge_ops, '_dedupe_extracted_edge', mock_resolve_extracted_edge)
 
     llm_client = MagicMock()
-    clients = SimpleNamespace(
+    clients = _clients_for(
         driver=MagicMock(),
         llm_client=llm_client,
         embedder=MagicMock(),
@@ -935,14 +941,13 @@ async def test_resolve_extracted_edges_fast_path_deduplicates_reverse_direction_
     resolve_call_count = 0
 
     async def mock_resolve_extracted_edge(
-        llm_client,
         extracted_edge,
         related_edges,
         existing_edges,
         episode,
         edge_type_candidates=None,
         *,
-        clients=None,
+        clients,
     ):
         nonlocal resolve_call_count
         resolve_call_count += 1
@@ -956,7 +961,7 @@ async def test_resolve_extracted_edges_fast_path_deduplicates_reverse_direction_
     monkeypatch.setattr(edge_ops, 'search', search_mock)
     monkeypatch.setattr(edge_ops, '_dedupe_extracted_edge', mock_resolve_extracted_edge)
 
-    clients = SimpleNamespace(
+    clients = _clients_for(
         driver=MagicMock(),
         llm_client=MagicMock(),
         embedder=MagicMock(),
@@ -1178,7 +1183,7 @@ async def test_extract_edges_keeps_self_edges(monkeypatch):
     mock_llm = MagicMock()
     mock_llm.generate_response = AsyncMock(return_value=llm_response)
 
-    clients = SimpleNamespace(
+    clients = _clients_for(
         driver=MagicMock(),
         llm_client=mock_llm,
         embedder=MagicMock(),
@@ -1242,7 +1247,7 @@ async def test_extract_edges_keeps_valid_edges_with_same_name_different_nodes(mo
     mock_llm = MagicMock()
     mock_llm.generate_response = AsyncMock(return_value=llm_response)
 
-    clients = SimpleNamespace(
+    clients = _clients_for(
         driver=MagicMock(),
         llm_client=mock_llm,
         embedder=MagicMock(),
@@ -1300,7 +1305,7 @@ async def test_extract_edges_materializes_missing_target_endpoint():
     mock_llm = MagicMock()
     mock_llm.generate_response = AsyncMock(return_value=llm_response)
 
-    clients = SimpleNamespace(
+    clients = _clients_for(
         driver=MagicMock(),
         llm_client=mock_llm,
         embedder=MagicMock(),
@@ -1368,7 +1373,7 @@ async def test_extract_edges_does_not_keep_orphans_when_edge_filtered():
 
     mock_llm = MagicMock()
     mock_llm.generate_response = AsyncMock(return_value=llm_response)
-    clients = SimpleNamespace(
+    clients = _clients_for(
         driver=MagicMock(),
         llm_client=mock_llm,
         embedder=MagicMock(),
@@ -1445,7 +1450,7 @@ async def test_extract_edges_strict_edge_types_filters_derived_relations():
 
     mock_llm = MagicMock()
     mock_llm.generate_response = AsyncMock(return_value=llm_response)
-    clients = SimpleNamespace(
+    clients = _clients_for(
         driver=MagicMock(),
         llm_client=mock_llm,
         embedder=MagicMock(),
@@ -1490,7 +1495,7 @@ async def test_extract_edges_with_empty_edge_type_map_keeps_default_signature(mo
 
     mock_llm = MagicMock()
     mock_llm.generate_response = AsyncMock(return_value=ExtractedEdges(edges=[]).model_dump())
-    clients = SimpleNamespace(
+    clients = _clients_for(
         driver=MagicMock(),
         llm_client=mock_llm,
         embedder=MagicMock(),
@@ -1499,9 +1504,9 @@ async def test_extract_edges_with_empty_edge_type_map_keeps_default_signature(mo
     prompt_context = {}
     generate_prompt_response = edge_ops.generate_prompt_response
 
-    async def capture_prompt_context(llm_client, prompt_name, context, **kwargs):
+    async def capture_prompt_context(clients, prompt_name, context, **kwargs):
         prompt_context.update(context)
-        return await generate_prompt_response(llm_client, prompt_name, context, **kwargs)
+        return await generate_prompt_response(clients, prompt_name, context, **kwargs)
 
     monkeypatch.setattr(edge_ops, 'generate_prompt_response', capture_prompt_context)
 
@@ -1728,7 +1733,7 @@ async def test_resolve_extracted_edges_dedupes_against_reverse_direction(monkeyp
     ]
 
     resolved_edges, invalidated_edges, new_edges = await resolve_extracted_edges(
-        clients=SimpleNamespace(
+        clients=_clients_for(
             driver=MagicMock(),
             llm_client=llm_client,
             embedder=MagicMock(),
@@ -1839,7 +1844,7 @@ async def test_resolve_extracted_edges_pair_scopes_duplicate_search(monkeypatch)
     ]
 
     resolved_edges, invalidated_edges, _ = await resolve_extracted_edges(
-        clients=SimpleNamespace(
+        clients=_clients_for(
             driver=MagicMock(),
             llm_client=MagicMock(),
             embedder=MagicMock(),
@@ -1876,13 +1881,13 @@ async def test_resolve_extracted_edges_uses_search_candidates(monkeypatch):
     seen_related: list[list[EntityEdge]] = []
 
     async def capture_resolve(
-        llm_client,
         extracted_edge,
         related_edges,
         existing_edges,
         episode,
         edge_type_candidates=None,
-        **kwargs,
+        *,
+        clients,
     ):
         seen_related.append(related_edges)
         return extracted_edge, [], None
@@ -1928,7 +1933,7 @@ async def test_resolve_extracted_edges_uses_search_candidates(monkeypatch):
     )
 
     await resolve_extracted_edges(
-        clients=SimpleNamespace(
+        clients=_clients_for(
             driver=MagicMock(),
             llm_client=MagicMock(),
             embedder=MagicMock(),
@@ -1998,7 +2003,7 @@ async def test_resolve_extracted_edges_reuses_fact_embedding_for_searches(monkey
     )
 
     await resolve_extracted_edges(
-        clients=SimpleNamespace(
+        clients=_clients_for(
             driver=MagicMock(),
             llm_client=llm_client,
             embedder=MagicMock(),
@@ -2051,7 +2056,7 @@ async def test_resolve_extracted_edge_retries_timestamps_for_untagged_pairwise(m
         episode=episode,
     )
 
-    helper.assert_awaited_once_with(llm_client, extracted_edge, episode, clients=clients)
+    helper.assert_awaited_once_with(extracted_edge, episode, clients=clients)
 
 
 @pytest.mark.asyncio
@@ -2088,7 +2093,7 @@ async def test_extract_edge_timestamps_prefers_edge_reference_time(monkeypatch):
         return_value={'valid_at': '2024-01-02T00:00:00Z', 'invalid_at': None}
     )
 
-    await edge_ops._extract_edge_timestamps(llm_client, edge, episode)
+    await edge_ops._extract_edge_timestamps(edge, episode, clients=_clients_for(llm_client))
 
     prompt.assert_called_once_with(
         {

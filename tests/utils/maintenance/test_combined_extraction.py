@@ -418,8 +418,6 @@ async def test_combined_extraction_pairwise_keeps_an_end_before_its_start():
 
 
 @pytest.mark.asyncio
-@pytest.mark.asyncio
-@pytest.mark.asyncio
 async def test_combined_extraction_renders_custom_instructions_after_fact_types():
     class Product(BaseModel):
         """A named product."""

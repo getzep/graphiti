@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run the Graphiti MCP server.
+"""This file is the entry point for the Graphiti MCP server.
 
 Usage:
     python main.py [args...]

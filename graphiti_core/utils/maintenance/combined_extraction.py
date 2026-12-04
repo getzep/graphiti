@@ -104,8 +104,6 @@ async def extract_nodes_and_edges(
     primary_episode = episodes[0]
 
     start = time()
-    llm_client = clients.llm_client
-
     # Build entity types context
     entity_types_context = _filter_entity_types_context(
         _build_entity_types_context(entity_types), excluded_entity_types
@@ -145,12 +143,10 @@ async def extract_nodes_and_edges(
 
     # Single LLM call for combined extraction
     llm_response = await generate_prompt_response(
-        llm_client,
+        clients,
         'extract_nodes_and_edges.extract_message',
         context,
-        clients=clients,
         response_model=CombinedExtraction,
-        group_id=primary_episode.group_id,
     )
     response_object = CombinedExtraction(**llm_response)
 
@@ -296,10 +292,9 @@ async def extract_nodes_and_edges(
                 try:
                     # Build the prompt again for each attempt because the LLM client edits messages.
                     ts_response = await generate_prompt_response(
-                        llm_client,
+                        clients,
                         'extract_edges.extract_timestamps_batch',
                         {'facts': facts_with_ref},
-                        clients=clients,
                         response_model=BatchEdgeTimestamps,
                         model_size=ModelSize.small,
                     )

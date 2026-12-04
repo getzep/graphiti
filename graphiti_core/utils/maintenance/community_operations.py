@@ -34,10 +34,9 @@ async def summarize_pair(
     }
 
     llm_response = await generate_prompt_response(
-        clients.llm_client,
+        clients,
         'summarize_nodes.summarize_pair',
         context,
-        clients=clients,
         response_model=Summary,
     )
 
@@ -56,10 +55,9 @@ async def generate_summary_description(
     }
 
     llm_response = await generate_prompt_response(
-        clients.llm_client,
+        clients,
         'summarize_nodes.summary_description',
         context,
-        clients=clients,
         response_model=SummaryDescription,
     )
 
