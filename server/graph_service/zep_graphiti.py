@@ -34,7 +34,6 @@ class ZepGraphiti(Graphiti):
             group_id=group_id,
             summary=summary,
         )
-        await new_node.generate_name_embedding(self.embedder)
         return await self.nodes.entity.save(new_node)
 
     async def get_entity_edge(self, uuid: str, group_id: str):
