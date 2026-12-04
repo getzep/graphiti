@@ -13,7 +13,6 @@ from graphiti_core.llm_client.openai_base_client import DEFAULT_MODEL
 from graphiti_core.llm_client.prompt_config import LLMTransport
 from graphiti_core.prompts import create_prompt_library, default_chat_prompt_library
 from graphiti_core.prompts.lib import (
-    BUILTIN_PROMPT_SPECS,
     PROMPT_GROUPS,
     validate_prompt_library,
 )
@@ -125,7 +124,6 @@ def _hand_built_complete_library():
             group_name: SimpleNamespace(**{fn_name: raw for fn_name in fn_names})
             for group_name, fn_names in PROMPT_GROUPS.items()
         },
-        specs=BUILTIN_PROMPT_SPECS,
     )
 
 
@@ -146,20 +144,8 @@ def test_runtime_rejects_library_missing_classify_entity_subtype():
             for group_name in PROMPT_GROUPS
             if group_name != 'classify_entity_subtype'
         },
-        specs=default_chat_prompt_library.specs,
     )
     with pytest.raises(ValueError, match='Prompt library missing group: classify_entity_subtype'):
-        _runtime(incomplete)  # type: ignore[arg-type]
-
-
-def test_runtime_rejects_library_missing_specs():
-    incomplete = SimpleNamespace(
-        **{
-            group_name: getattr(default_chat_prompt_library, group_name)
-            for group_name in PROMPT_GROUPS
-        }
-    )
-    with pytest.raises(ValueError, match='Prompt library missing specs'):
         _runtime(incomplete)  # type: ignore[arg-type]
 
 
@@ -170,7 +156,6 @@ def test_runtime_rejects_complete_library_missing_group():
             for group_name in PROMPT_GROUPS
             if group_name != 'extract_nodes'
         },
-        specs=default_chat_prompt_library.specs,
     )
     with pytest.raises(ValueError, match='Prompt library missing group: extract_nodes'):
         _runtime(incomplete)  # type: ignore[arg-type]
