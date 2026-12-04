@@ -176,7 +176,6 @@ class _RelateTransaction(Transaction):
 class RelateDriver(GraphDriver):
     provider = GraphProvider.RELATE
     default_group_id: str = ''
-    fulltext_syntax: str = ''
 
     def __init__(
         self,

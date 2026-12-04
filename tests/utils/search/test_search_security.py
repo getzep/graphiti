@@ -98,7 +98,7 @@ async def test_shared_search_rejects_invalid_group_ids():
         )
 
 
-def test_falkordb_fulltext_query_escapes_default_group_id():
+def test_falkordb_fulltext_query_escapes_underscore_group_id():
     built = build_falkor_fulltext_query('hello', ['_'])
     assert '@group_id:"\\_"' in built
     assert '@group_id:"_"' not in built
