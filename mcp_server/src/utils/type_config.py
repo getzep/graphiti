@@ -73,6 +73,22 @@ def _doc_only_model(name: str, description: str) -> type[BaseModel]:
     return model
 
 
+def _build_types(
+    configs: list[EntityTypeConfig] | list[EdgeTypeConfig] | None,
+    registry: dict[str, type[BaseModel]],
+) -> dict[str, type[BaseModel]] | None:
+    if not configs:
+        return None
+
+    result: dict[str, type[BaseModel]] = {}
+    for cfg in configs:
+        registered = registry.get(cfg.name)
+        result[cfg.name] = (
+            registered if registered is not None else _doc_only_model(cfg.name, cfg.description)
+        )
+    return result
+
+
 def build_entity_types(
     entity_type_configs: list[EntityTypeConfig] | None,
 ) -> dict[str, type[BaseModel]] | None:
@@ -83,16 +99,7 @@ def build_entity_types(
     built from the configured description. Returns ``None`` when no entity types
     are configured, preserving graphiti-core's default extraction behavior.
     """
-    if not entity_type_configs:
-        return None
-
-    result: dict[str, type[BaseModel]] = {}
-    for cfg in entity_type_configs:
-        registered = ENTITY_TYPES.get(cfg.name)
-        result[cfg.name] = (
-            registered if registered is not None else _doc_only_model(cfg.name, cfg.description)
-        )
-    return result
+    return _build_types(entity_type_configs, ENTITY_TYPES)
 
 
 def build_edge_types(
@@ -103,16 +110,7 @@ def build_edge_types(
     Mirrors :func:`build_entity_types`, preferring models registered in
     ``EDGE_TYPES``. Returns ``None`` when no edge types are configured.
     """
-    if not edge_type_configs:
-        return None
-
-    result: dict[str, type[BaseModel]] = {}
-    for cfg in edge_type_configs:
-        registered = EDGE_TYPES.get(cfg.name)
-        result[cfg.name] = (
-            registered if registered is not None else _doc_only_model(cfg.name, cfg.description)
-        )
-    return result
+    return _build_types(edge_type_configs, EDGE_TYPES)
 
 
 def build_edge_type_map(

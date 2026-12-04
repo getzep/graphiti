@@ -567,7 +567,6 @@ class DatabaseDriverFactory:
                 username = username or parsed.username or falkor_config.username
 
                 return {
-                    'driver': 'falkordb',
                     'host': host,
                     'port': port,
                     'username': username,

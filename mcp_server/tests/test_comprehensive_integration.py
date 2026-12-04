@@ -616,53 +616,6 @@ class TestDatabaseBackends:
         pass  # Placeholder for database-specific tests
 
 
-def generate_test_report(client: GraphitiTestClient) -> str:
-    """Generate a comprehensive test report from metrics."""
-    if not client.metrics:
-        return 'No metrics collected'
-
-    report = []
-    report.append('\n' + '=' * 60)
-    report.append('GRAPHITI MCP TEST REPORT')
-    report.append('=' * 60)
-
-    # Summary statistics
-    total_ops = len(client.metrics)
-    successful_ops = sum(1 for m in client.metrics if m.success)
-    avg_duration = sum(m.duration for m in client.metrics) / total_ops
-
-    report.append(f'\nTotal Operations: {total_ops}')
-    report.append(f'Successful: {successful_ops} ({successful_ops / total_ops * 100:.1f}%)')
-    report.append(f'Average Duration: {avg_duration:.2f}s')
-
-    # Operation breakdown
-    report.append('\nOperation Breakdown:')
-    operation_stats = {}
-    for metric in client.metrics:
-        if metric.operation not in operation_stats:
-            operation_stats[metric.operation] = {'count': 0, 'success': 0, 'total_duration': 0}
-        stats = operation_stats[metric.operation]
-        stats['count'] += 1
-        stats['success'] += 1 if metric.success else 0
-        stats['total_duration'] += metric.duration
-
-    for op, stats in sorted(operation_stats.items()):
-        avg_dur = stats['total_duration'] / stats['count']
-        success_rate = stats['success'] / stats['count'] * 100
-        report.append(
-            f'  {op}: {stats["count"]} calls, {success_rate:.0f}% success, {avg_dur:.2f}s avg'
-        )
-
-    # Slowest operations
-    slowest = sorted(client.metrics, key=lambda m: m.duration, reverse=True)[:5]
-    report.append('\nSlowest Operations:')
-    for metric in slowest:
-        report.append(f'  {metric.operation}: {metric.duration:.2f}s')
-
-    report.append('=' * 60)
-    return '\n'.join(report)
-
-
 if __name__ == '__main__':
     # Run tests with pytest
     pytest.main([__file__, '-v', '--asyncio-mode=auto'])
