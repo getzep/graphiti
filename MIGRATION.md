@@ -129,3 +129,21 @@ Remove `batch_size` from `save_bulk` and `load_embeddings_bulk`. Keep `batch_siz
 `extract_nodes_and_edges` no longer accepts `timeline`. Remove `default_max_length` from `cap_string_attributes` and `apply_capped_attributes`. The public `extract_attributes_from_nodes` function no longer accepts `should_summarize_node`, `skip_fact_appending`, or `include_type_descriptions`. Call `to_prompt_json(data)` with one argument.
 
 `edge_similarity_search` no longer accepts `source_node_uuid` or `target_node_uuid`. Set `SearchFilters.edge_source_node_uuids` and `SearchFilters.edge_target_node_uuids` instead.
+
+## MCP server and REST server groups
+
+The MCP server and the REST server do not use a default group. Each tool and each route that reads or changes graph data needs an explicit group.
+
+MCP server:
+
+- The `graphiti.group_id` config key, the `--group-id` option, and the `GRAPHITI_GROUP_ID` environment variable have been removed. Put the group in each tool call.
+- `add_memory`, `add_triplet`, `get_entity_edge`, `delete_entity_edge`, `delete_episode`, `get_episode_entities`, and `summarize_saga` need `group_id`.
+- `search_nodes`, `search_memory_facts`, `get_episodes`, `build_communities`, and `clear_graph` need `group_ids`. A single string is accepted as one group.
+- A call without the group fails validation. An empty group or an empty list returns an error.
+
+REST server:
+
+- `GET /entity-edge/{uuid}`, `DELETE /entity-edge/{uuid}`, and `DELETE /episode/{uuid}` need the `group_id` query parameter, for example `DELETE /episode/<uuid>?group_id=my-group`.
+- `POST /search` needs a `group_ids` list with at least one group ID.
+- `POST /clear` continues to clear the whole database on Neo4j. On FalkorDB, `POST /clear` clears only the configured graph (`FALKORDB_DATABASE`). Each group has a separate FalkorDB graph, so use `DELETE /group/{group_id}` to delete the data of a group.
+- `DELETE /group/{group_id}` deletes only the data that has this group ID. On FalkorDB, it does not delete data from Graphiti 0.x that is still in the configured graph. Move that data to its group graph before you upgrade.

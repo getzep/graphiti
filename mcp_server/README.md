@@ -265,7 +265,6 @@ The config files support `${VAR_NAME}` and `${VAR_NAME:default}` expansion. Set 
 - `AZURE_OPENAI_API_KEY`: Sets the Azure OpenAI API key.
 - `AZURE_OPENAI_ENDPOINT`: Sets the Azure OpenAI endpoint.
 - `AZURE_OPENAI_EMBEDDINGS_ENDPOINT`: Sets the Azure OpenAI embeddings endpoint.
-- `GRAPHITI_GROUP_ID`: Sets the default graph group ID.
 - `SEMAPHORE_LIMIT`: Sets episode processing concurrency. See [Concurrency and LLM Provider 429 Rate Limit Errors](#concurrency-and-llm-provider-429-rate-limit-errors).
 
 Set these variables in a `.env` file in the project directory.
@@ -355,7 +354,6 @@ uv run main.py --config config/config-docker-falkordb.yaml
 - `--model`: Set the LLM model name.
 - `--temperature`: Set the LLM temperature.
 - `--embedder-model`: Set the embedding model name.
-- `--group-id`: Set the default graph group ID.
 - `--destroy-graph`: Clear Graphiti graphs on startup when this flag is set.
 
 ### Concurrency and LLM Provider 429 Rate Limit Errors
@@ -573,37 +571,30 @@ For HTTP transport (default), you can use this configuration:
 The Graphiti MCP server exposes the following tools:
 
 - `add_memory`: Add an episode to the knowledge graph (supports text, JSON, and message formats).
-  Supports the bi-temporal `reference_time`, `excluded_entity_types`, `custom_extraction_instructions`,
-  `previous_episode_uuids` and `saga` / `saga_previous_episode_uuid`.
-- `add_triplet`: Add a single fact (source entity -> fact -> target entity) directly, bypassing extraction.
-- `search_nodes`: Search the knowledge graph for relevant entities; supports `entity_types` and `center_node_uuid`.
+  Requires `group_id`. Supports the bi-temporal `reference_time`, `excluded_entity_types`,
+  `custom_extraction_instructions`, `previous_episode_uuids`, and `saga` / `saga_previous_episode_uuid`.
+- `add_triplet`: Add a single fact (source entity -> fact -> target entity) to the required `group_id`.
+  This tool bypasses extraction.
+- `search_nodes`: Search the knowledge graph for entities in required `group_ids`; supports
+  `entity_types` and `center_node_uuid`.
 - `search_memory_facts`: Search for relevant facts (edges); supports `edge_types`, `center_node_uuid`,
-  and `valid_at` / `invalid_at` date-range filters.
-- `summarize_saga`: Generate or refresh the running summary of a saga's episodes.
-  Accepts an optional `group_id`; defaults to the configured group. The tool returns an error
-  when the saga is not in that group.
-- `build_communities`: Detect entity communities and produce higher-level community summaries.
+  required `group_ids`, and `valid_at_after`, `valid_at_before`, `invalid_at_after`, and
+  `invalid_at_before` date filters.
+- `summarize_saga`: Generate or refresh the running summary of a saga's episodes. Requires `group_id`.
+- `build_communities`: Detect entity communities and produce higher-level community summaries for
+  required `group_ids`.
 - `get_episode_entities`: Trace provenance — the entities and facts created by specific episode UUIDs.
-  Accepts an optional `group_id`; defaults to the configured group. If one of the episode UUIDs is
-  not in that group, the tool returns an error for the whole request. If no group is configured and
-  the caller does not give `group_id`, the tool does not check the group of the episode UUIDs.
-- `delete_entity_edge`: Delete an entity edge from the knowledge graph.
-  Accepts an optional `group_id`; defaults to the configured group. If the edge UUID is not in
-  that group, the tool returns an error and does not delete the edge.
+  Requires `group_id`; the tool returns an error if an episode is not in that group.
+- `delete_entity_edge`: Delete an entity edge from the knowledge graph. Requires `group_id`.
 - `delete_episode`: Delete an episode and cascade-delete the entities/facts it solely created.
-  Accepts an optional `group_id`; defaults to the configured group. If an episode UUID is not in
-  that group, the tool returns an error and does not read or delete data. If no group is configured
-  and the caller does not give `group_id`, the tool does not check the group of the episode UUID.
-- `get_entity_edge`: Get an entity edge by its UUID. Accepts an optional `group_id`; defaults to
-  the configured group. If the edge UUID is not in that group, the tool returns an error and
-  does not return the fact.
-- `get_episodes`: Get the most recent episodes for one or more groups (`group_ids`).
-- `clear_graph`: Clear all data from the knowledge graph for the given group(s).
+  Requires `group_id`; the tool returns an error if the episode is not in that group.
+- `get_entity_edge`: Get an entity edge by its UUID. Requires `group_id`.
+- `get_episodes`: Get the most recent episodes for required `group_ids`.
+- `clear_graph`: Clear all data from the knowledge graph for required `group_ids`.
 - `get_status`: Get the status of the Graphiti MCP server and database connection.
 
-On FalkorDB, each `group_id` is stored in its own graph. Pass the same `group_id` that you used with
-`add_memory` when you read, delete, or clear data for that group. Without a `group_id`, tools use the
-server's configured default group.
+Every tool that reads or changes graph data requires `group_id` or `group_ids`. Pass the same group
+that you used with `add_memory` when you read, delete, or clear data. The server has no default group.
 
 Custom entity types and edge (fact) types — including which edge types may connect which entity types —
 can be configured under the `graphiti` section of `config/config.yaml`. See the `entity_types`,
@@ -620,6 +611,7 @@ add_memory(
     episode_body='{"company": {"name": "Acme"}}',
     source="json",
     source_description="CRM data",
+    group_id="customer-records",
 )
 ```
 
@@ -630,10 +622,10 @@ To integrate the Graphiti MCP Server with the Cursor IDE, follow these steps:
 1. Run the Graphiti MCP server using the default HTTP transport:
 
 ```bash
-uv run main.py --group-id <your_group_id>
+uv run main.py
 ```
 
-Hint: specify a `group_id` to namespace graph data. If you do not specify a `group_id`, the server will use "main" as the group_id.
+Pass an explicit `group_id` or `group_ids` to each tool that reads or changes graph data.
 
 or
 
