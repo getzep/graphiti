@@ -625,6 +625,7 @@ async def search_memory_facts(
             query=query,
             limit=max_facts,
             scope='edges',
+            reranker='node_distance' if center_node_uuid else 'rrf',
             center_node_uuid=center_node_uuid,
             search_filters=search_filter,
         )

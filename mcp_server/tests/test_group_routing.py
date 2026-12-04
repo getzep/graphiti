@@ -208,6 +208,33 @@ async def test_get_episode_entities_forwards_the_group(monkeypatch):
     assert calls == [(['episode'], 'group-a')]
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ('center_node_uuid', 'expected_reranker'),
+    [(None, 'rrf'), ('center-node', 'node_distance')],
+)
+async def test_search_memory_facts_uses_center_node_reranker(
+    center_node_uuid, expected_reranker, monkeypatch
+):
+    calls = []
+
+    async def search(**kwargs):
+        calls.append(kwargs)
+        return SimpleNamespace(edges=[])
+
+    monkeypatch.setattr(
+        server, 'graphiti_service', FakeGraphitiService(SimpleNamespace(search=search))
+    )
+
+    await server.search_memory_facts(
+        query='query',
+        group_ids=['group-a'],
+        center_node_uuid=center_node_uuid,
+    )
+
+    assert calls[0]['reranker'] == expected_reranker
+
+
 async def _async_result(calls, call, result):
     calls.append(call)
     return result
