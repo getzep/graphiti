@@ -200,9 +200,7 @@ def test_group_filter_guard_includes_edge_group_deletes() -> None:
 @pytest.mark.asyncio
 async def test_relate_retrieve_episodes_passes_filters_to_episode_operations() -> None:
     retrieve_episodes = AsyncMock(return_value=[])
-    driver = SimpleNamespace(
-        episode_node_ops=SimpleNamespace(retrieve_episodes=retrieve_episodes)
-    )
+    driver = SimpleNamespace(episode_node_ops=SimpleNamespace(retrieve_episodes=retrieve_episodes))
     reference_time = datetime(2025, 1, 1, tzinfo=UTC)
 
     result = await RelateGraphMaintenanceOperations().retrieve_episodes(
