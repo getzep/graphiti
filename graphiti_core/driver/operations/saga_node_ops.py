@@ -15,8 +15,11 @@ limitations under the License.
 """
 
 from abc import ABC, abstractmethod
+from datetime import datetime
+from typing import Any
 
 from graphiti_core.driver.query_executor import QueryExecutor, Transaction
+from graphiti_core.helpers import parse_db_date
 from graphiti_core.nodes import SagaNode
 
 
@@ -88,3 +91,99 @@ class SagaNodeOperations(ABC):
         limit: int | None = None,
         uuid_cursor: str | None = None,
     ) -> list[SagaNode]: ...
+
+    async def get_by_name(
+        self,
+        executor: QueryExecutor,
+        name: str,
+        group_id: str,
+    ) -> SagaNode | None:
+        records, _, _ = await executor.execute_query(
+            """
+            MATCH (s:Saga {name: $name, group_id: $group_id})
+            RETURN s.uuid AS uuid, s.name AS name, s.group_id AS group_id, s.created_at AS created_at,
+                   s.first_episode_uuid AS first_episode_uuid, s.last_episode_uuid AS last_episode_uuid
+            """,
+            name=name,
+            group_id=group_id,
+            routing_='r',
+        )
+
+        if records:
+            record = records[0]
+            return SagaNode(
+                uuid=record['uuid'],
+                name=record['name'],
+                group_id=record['group_id'],
+                created_at=parse_db_date(record['created_at']),  # type: ignore
+                first_episode_uuid=record['first_episode_uuid'],
+                last_episode_uuid=record['last_episode_uuid'],
+            )
+
+        return None
+
+    async def get_previous_episode_uuid(
+        self,
+        executor: QueryExecutor,
+        saga_uuid: str,
+        current_episode_uuid: str,
+        group_id: str,
+    ) -> str | None:
+        records, _, _ = await executor.execute_query(
+            """
+            MATCH (s:Saga {uuid: $saga_uuid, group_id: $group_id})
+                  -[:HAS_EPISODE]->(e:Episodic {group_id: $group_id})
+            WHERE e.uuid <> $current_episode_uuid
+            RETURN e.uuid AS uuid
+            ORDER BY e.valid_at DESC, e.created_at DESC
+            LIMIT 1
+            """,
+            saga_uuid=saga_uuid,
+            current_episode_uuid=current_episode_uuid,
+            group_id=group_id,
+            routing_='r',
+        )
+        if records:
+            return records[0]['uuid']
+        return None
+
+    async def get_episodes_for_summary(
+        self,
+        executor: QueryExecutor,
+        saga_uuid: str,
+        group_id: str,
+        since: datetime | None,
+        limit: int,
+    ) -> list[dict[str, Any]]:
+        if since is not None:
+            records, _, _ = await executor.execute_query(
+                """
+                MATCH (s:Saga {uuid: $saga_uuid, group_id: $group_id})
+                      -[:HAS_EPISODE]->(e:Episodic {group_id: $group_id})
+                WHERE e.group_id = s.group_id AND e.created_at IS NOT NULL AND e.created_at > $since
+                RETURN e.content AS content, e.valid_at AS valid_at, e.created_at AS created_at
+                ORDER BY e.created_at ASC, e.valid_at ASC
+                LIMIT $limit
+                """,
+                saga_uuid=saga_uuid,
+                group_id=group_id,
+                since=since,
+                limit=limit,
+                routing_='r',
+            )
+        else:
+            records, _, _ = await executor.execute_query(
+                """
+                MATCH (s:Saga {uuid: $saga_uuid, group_id: $group_id})
+                      -[:HAS_EPISODE]->(e:Episodic {group_id: $group_id})
+                WHERE e.group_id = s.group_id AND e.created_at IS NOT NULL
+                RETURN e.content AS content, e.valid_at AS valid_at, e.created_at AS created_at
+                ORDER BY e.created_at ASC, e.valid_at ASC
+                LIMIT $limit
+                """,
+                saga_uuid=saga_uuid,
+                group_id=group_id,
+                limit=limit,
+                routing_='r',
+            )
+        return records

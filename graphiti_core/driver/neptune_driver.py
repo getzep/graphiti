@@ -18,7 +18,6 @@ import asyncio
 import datetime
 import logging
 import re
-from collections.abc import Coroutine
 from typing import Any
 
 import boto3
@@ -297,12 +296,8 @@ class NeptuneDriver(GraphDriver):
     async def close(self) -> None:
         return self.client.client.close()
 
-    def delete_all_indexes(self) -> Coroutine[Any, Any, Any]:
-        return self.delete_all_indexes_impl()
-
-    async def delete_all_indexes_impl(self) -> Coroutine[Any, Any, Any]:
-        # No matter what happens above, always return True
-        return self.delete_aoss_indices()
+    async def delete_all_indexes(self) -> None:
+        await self._graph_ops.delete_all_indexes(self)
 
     async def create_aoss_indices(self):
         for index in aoss_indices:
@@ -321,10 +316,7 @@ class NeptuneDriver(GraphDriver):
                 client.indices.delete(index=index_name)
 
     async def build_indices_and_constraints(self, delete_existing: bool = False):
-        # Neptune uses OpenSearch (AOSS) for indexing
-        if delete_existing:
-            await self.delete_aoss_indices()
-        await self.create_aoss_indices()
+        await self._graph_ops.build_indices_and_constraints(self, delete_existing=delete_existing)
 
     def run_aoss_query(self, name: str, query_text: str, limit: int = 10) -> dict[str, Any]:
         for index in aoss_indices:

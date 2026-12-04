@@ -100,17 +100,13 @@ class _FakeLLMClient:
 def _make_graphiti(operations, llm):
     graphiti = Graphiti.__new__(Graphiti)
 
-    async def execute_query(_query, **_kwargs):
-        records = [
+    async def get_episodes_for_summary(_executor, _saga_uuid, _group_id, _since, _limit):
+        return [
             {'content': content, 'valid_at': valid_at, 'created_at': created_at}
             for content, valid_at, created_at in operations.episodes
         ]
-        return records, None, None
 
-    driver = SimpleNamespace(
-        execute_query=AsyncMock(side_effect=execute_query),
-    )
-    driver._database = 'graph-1'
+    driver = SimpleNamespace()
 
     async def get_saga_by_uuid(executor, uuid, _group_id):
         return await operations.saga_node_get_by_uuid(SagaNode, executor, uuid)
@@ -121,6 +117,7 @@ def _make_graphiti(operations, llm):
     driver.saga_node_ops = SimpleNamespace(
         get_by_uuid=AsyncMock(side_effect=get_saga_by_uuid),
         save=AsyncMock(side_effect=save_saga),
+        get_episodes_for_summary=AsyncMock(side_effect=get_episodes_for_summary),
     )
     graphiti.driver = driver
     graphiti.llm_runtime = make_llm_runtime(llm)

@@ -95,14 +95,24 @@ class GraphMaintenanceOperations:
     ) -> None:
         raise NotImplementedError
 
+    async def get_group_ids_by_uuid(
+        self,
+        executor: QueryExecutor,
+        label: str,
+        uuid: str,
+    ) -> list[str]:
+        records, _, _ = await executor.execute_query(
+            f'MATCH (n:{label} {{uuid: $uuid}}) RETURN DISTINCT n.group_id AS group_id',
+            uuid=uuid,
+        )
+        return [record['group_id'] for record in records]
+
     async def get_community_clusters(
         self,
         driver: GraphDriver,
         group_ids: list[str] | None,
         max_coroutines: int | None = None,
     ) -> list[list[EntityNode]]:
-        from graphiti_core.driver.operation_utils import require_entity_node_ops
-
         community_clusters: list[list[EntityNode]] = []
 
         if group_ids is None:
@@ -121,7 +131,7 @@ class GraphMaintenanceOperations:
 
         for group_id in group_ids:
             projection: dict[str, list[Neighbor]] = {}
-            nodes = await require_entity_node_ops(driver).get_by_group_ids(driver, [group_id])
+            nodes = await driver.entity_node_ops.get_by_group_ids(driver, [group_id])
             for node in nodes:
                 match_query = """
                     MATCH (n:Entity {group_id: $group_id, uuid: $uuid})-[e:RELATES_TO]-(m: Entity {group_id: $group_id})
@@ -149,9 +159,7 @@ class GraphMaintenanceOperations:
                 list(
                     await semaphore_gather(
                         *[
-                            require_entity_node_ops(driver).get_by_uuids(
-                                driver, cluster, group_id=group_id
-                            )
+                            driver.entity_node_ops.get_by_uuids(driver, cluster, group_id=group_id)
                             for cluster in cluster_uuids
                         ],
                         max_coroutines=max_coroutines,
@@ -350,6 +358,3 @@ class GraphMaintenanceOperations:
     ) -> None:
         query = get_entity_edge_update_bulk_query(driver.provider)
         await tx.run(query, entity_edges=edges)
-
-
-DEFAULT_GRAPH_OPERATIONS = GraphMaintenanceOperations()

@@ -17,13 +17,6 @@ limitations under the License.
 from typing import Any
 
 from graphiti_core.driver.driver import GraphDriver
-from graphiti_core.driver.operation_utils import (
-    require_community_edge_ops,
-    require_entity_edge_ops,
-    require_episodic_edge_ops,
-    require_has_episode_edge_ops,
-    require_next_episode_edge_ops,
-)
 from graphiti_core.driver.operations.community_edge_ops import CommunityEdgeOperations
 from graphiti_core.driver.operations.entity_edge_ops import EntityEdgeOperations
 from graphiti_core.driver.operations.episodic_edge_ops import EpisodicEdgeOperations
@@ -462,9 +455,7 @@ class NextEpisodeEdgeNamespace:
 class EdgeNamespace:
     """Namespace for all edge operations. Accessed as ``graphiti.edges``.
 
-    Sub-namespaces are set only when the driver provides the corresponding
-    operations implementation.  Accessing an unset attribute raises
-    ``NotImplementedError`` with a clear message.
+    Each edge operation has a sub-namespace.
     """
 
     entity: EntityEdgeNamespace
@@ -473,33 +464,13 @@ class EdgeNamespace:
     has_episode: HasEpisodeEdgeNamespace
     next_episode: NextEpisodeEdgeNamespace
 
-    _driver_name: str
-
     def __init__(self, driver: GraphDriver, embedder: EmbedderClient):
         self._driver = driver
-        self._driver_name = type(driver).__name__
-
-        entity_edge_ops = driver.entity_edge_ops
-        if entity_edge_ops is not None:
-            self.entity = EntityEdgeNamespace(driver, require_entity_edge_ops(driver), embedder)
-
-        episodic_edge_ops = driver.episodic_edge_ops
-        if episodic_edge_ops is not None:
-            self.episodic = EpisodicEdgeNamespace(driver, require_episodic_edge_ops(driver))
-
-        community_edge_ops = driver.community_edge_ops
-        if community_edge_ops is not None:
-            self.community = CommunityEdgeNamespace(driver, require_community_edge_ops(driver))
-
-        has_episode_edge_ops = driver.has_episode_edge_ops
-        if has_episode_edge_ops is not None:
-            self.has_episode = HasEpisodeEdgeNamespace(driver, require_has_episode_edge_ops(driver))
-
-        next_episode_edge_ops = driver.next_episode_edge_ops
-        if next_episode_edge_ops is not None:
-            self.next_episode = NextEpisodeEdgeNamespace(
-                driver, require_next_episode_edge_ops(driver)
-            )
+        self.entity = EntityEdgeNamespace(driver, driver.entity_edge_ops, embedder)
+        self.episodic = EpisodicEdgeNamespace(driver, driver.episodic_edge_ops)
+        self.community = CommunityEdgeNamespace(driver, driver.community_edge_ops)
+        self.has_episode = HasEpisodeEdgeNamespace(driver, driver.has_episode_edge_ops)
+        self.next_episode = NextEpisodeEdgeNamespace(driver, driver.next_episode_edge_ops)
 
     async def save(self, edge: Edge, tx: Transaction | None = None) -> Edge:
         require_group_id(edge.group_id)
@@ -567,12 +538,5 @@ class EdgeNamespace:
         await self.entity.delete_by_uuids(uuids, group_id)
         await self.episodic.delete_by_uuids(uuids, group_id)
         await self.community.delete_by_uuids(uuids, group_id)
-        if 'has_episode' in self.__dict__:
-            await self.has_episode.delete_by_uuids(uuids, group_id)
-        if 'next_episode' in self.__dict__:
-            await self.next_episode.delete_by_uuids(uuids, group_id)
-
-    def __getattr__(self, name: str) -> object:
-        if name in ('entity', 'episodic', 'community', 'has_episode', 'next_episode'):
-            raise NotImplementedError(f'{self._driver_name} does not implement {name}_edge_ops')
-        raise AttributeError(f"'{type(self).__name__}' object has no attribute '{name}'")
+        await self.has_episode.delete_by_uuids(uuids, group_id)
+        await self.next_episode.delete_by_uuids(uuids, group_id)

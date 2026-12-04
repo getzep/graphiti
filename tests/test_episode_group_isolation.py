@@ -28,6 +28,8 @@ import graphiti_core.graphiti as graphiti_module
 from graphiti_core.driver.driver import GraphProvider
 from graphiti_core.driver.neo4j.operations.entity_edge_ops import Neo4jEntityEdgeOperations
 from graphiti_core.driver.neo4j.operations.episode_node_ops import Neo4jEpisodeNodeOperations
+from graphiti_core.driver.neo4j.operations.graph_ops import Neo4jGraphMaintenanceOperations
+from graphiti_core.driver.neo4j.operations.saga_node_ops import Neo4jSagaNodeOperations
 from graphiti_core.driver.operations.episode_node_ops import (
     get_episode_by_uuid,
     get_episodes_by_uuids,
@@ -89,9 +91,8 @@ class StubDriver:
         self.entity_node_ops = Mock()
         self.entity_node_ops.get_by_uuid = AsyncMock()
         self.entity_node_ops.delete_by_uuids = AsyncMock()
-        self.saga_node_ops = Mock()
-        self.saga_node_ops.get_by_uuid = AsyncMock()
-        self.saga_node_ops.save = AsyncMock()
+        self.saga_node_ops = Neo4jSagaNodeOperations()
+        self.graph_ops = Neo4jGraphMaintenanceOperations()
         self.records = records or []
         self.calls: list[tuple[str, dict[str, Any]]] = []
 

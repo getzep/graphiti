@@ -21,7 +21,7 @@ from time import time
 import numpy as np
 from numpy.typing import NDArray
 
-from graphiti_core.driver.driver import GraphDriver, GraphProvider
+from graphiti_core.driver.driver import GraphDriver
 from graphiti_core.edges import EntityEdge
 from graphiti_core.helpers import (
     normalize_l2,
@@ -249,20 +249,10 @@ async def node_distance_reranker(
     filtered_uuids = list(filter(lambda node_uuid: node_uuid != center_node_uuid, node_uuids))
     scores: dict[str, float] = {center_node_uuid: 0.0}
 
-    query = """
-    UNWIND $node_uuids AS node_uuid
-    MATCH (center:Entity {uuid: $center_uuid})-[:RELATES_TO]-(n:Entity {uuid: node_uuid})
-    RETURN 1 AS score, node_uuid AS uuid
-    """
     # Find direct neighbors of the center node
-    results, header, _ = await driver.execute_query(
-        query,
-        node_uuids=filtered_uuids,
-        center_uuid=center_node_uuid,
-        routing_='r',
+    results = await driver.search_ops.get_node_distance_records(
+        driver, filtered_uuids, center_node_uuid
     )
-    if driver.provider == GraphProvider.FALKORDB:
-        results = [dict(zip(header, row, strict=True)) for row in results]
 
     for result in results:
         uuid = result['uuid']
@@ -294,15 +284,7 @@ async def episode_mentions_reranker(
     scores: dict[str, float] = {}
 
     # Count episode mentions for each node
-    results, _, _ = await driver.execute_query(
-        """
-        UNWIND $node_uuids AS node_uuid
-        MATCH (episode:Episodic)-[r:MENTIONS]->(n:Entity {uuid: node_uuid})
-        RETURN count(*) AS score, n.uuid AS uuid
-        """,
-        node_uuids=sorted_uuids,
-        routing_='r',
-    )
+    results = await driver.search_ops.get_episode_mention_counts(driver, sorted_uuids)
 
     for result in results:
         scores[result['uuid']] = result['score']
@@ -374,36 +356,7 @@ async def get_embeddings_for_nodes(
 async def get_embeddings_for_communities(
     driver: GraphDriver, communities: list[CommunityNode]
 ) -> dict[str, list[float]]:
-    if driver.provider == GraphProvider.NEPTUNE:
-        query = """
-        MATCH (c:Community)
-        WHERE c.uuid IN $community_uuids
-        RETURN DISTINCT
-            c.uuid AS uuid,
-            split(c.name_embedding, ",") AS name_embedding
-        """
-    else:
-        query = """
-        MATCH (c:Community)
-        WHERE c.uuid IN $community_uuids
-        RETURN DISTINCT
-            c.uuid AS uuid,
-            c.name_embedding AS name_embedding
-        """
-    results, _, _ = await driver.execute_query(
-        query,
-        community_uuids=[community.uuid for community in communities],
-        routing_='r',
-    )
-
-    embeddings_dict: dict[str, list[float]] = {}
-    for result in results:
-        uuid: str = result.get('uuid')
-        embedding: list[float] = result.get('name_embedding')
-        if uuid is not None and embedding is not None:
-            embeddings_dict[uuid] = embedding
-
-    return embeddings_dict
+    return await driver.search_ops.get_embeddings_for_communities(driver, communities)
 
 
 async def get_embeddings_for_edges(

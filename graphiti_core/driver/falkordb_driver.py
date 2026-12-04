@@ -64,7 +64,6 @@ from graphiti_core.driver.operations.has_episode_edge_ops import HasEpisodeEdgeO
 from graphiti_core.driver.operations.next_episode_edge_ops import NextEpisodeEdgeOperations
 from graphiti_core.driver.operations.saga_node_ops import SagaNodeOperations
 from graphiti_core.driver.operations.search_ops import SearchOperations
-from graphiti_core.graph_queries import get_fulltext_indices, get_range_indices
 from graphiti_core.utils.datetime_utils import convert_datetimes_to_strings
 
 logger = logging.getLogger(__name__)
@@ -287,51 +286,15 @@ class FalkorDriver(GraphDriver):
             await self.client.connection.close()
 
     async def delete_all_indexes(self) -> None:
-        result = await self.execute_query('CALL db.indexes()')
-        if not result:
-            return
-
-        records, _, _ = result
-        drop_tasks = []
-
-        for record in records:
-            label = record['label']
-            entity_type = record['entitytype']
-
-            for field_name, index_type in record['types'].items():
-                if 'RANGE' in index_type:
-                    drop_tasks.append(self.execute_query(f'DROP INDEX ON :{label}({field_name})'))
-                elif 'FULLTEXT' in index_type:
-                    if entity_type == 'NODE':
-                        drop_tasks.append(
-                            self.execute_query(
-                                f'DROP FULLTEXT INDEX FOR (n:{label}) ON (n.{field_name})'
-                            )
-                        )
-                    elif entity_type == 'RELATIONSHIP':
-                        drop_tasks.append(
-                            self.execute_query(
-                                f'DROP FULLTEXT INDEX FOR ()-[e:{label}]-() ON (e.{field_name})'
-                            )
-                        )
-
-        if drop_tasks:
-            await asyncio.gather(*drop_tasks)
+        await self._graph_ops.delete_all_indexes(self)
 
     async def build_indices_and_constraints(self, delete_existing=False):
-        if delete_existing:
-            await self.delete_all_indexes()
-        range_indices = get_range_indices(self.provider)
-        fulltext_indices = get_fulltext_indices(self.provider)
-        # Keep range indexes first; FalkorDB 6.x range lookups fail if fulltext indexes cover a property first.
-        index_queries = range_indices + fulltext_indices
-        for query in index_queries:
-            await self.execute_query(query)
+        await self._graph_ops.build_indices_and_constraints(self, delete_existing=delete_existing)
 
     def clone(self, database: str) -> 'GraphDriver':
         """
-        Returns a shallow copy of this driver with a different default database.
-        Reuses the same connection (e.g. FalkorDB, Neo4j).
+        Return a shallow copy that uses a different FalkorDB graph.
+        The clone reuses the same FalkorDB connection.
         """
         if database == self._database:
             cloned = self

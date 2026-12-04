@@ -14,11 +14,6 @@ See the License for the specific language governing permissions and
 limitations under the License.
 """
 
-from graphiti_core.driver.operation_utils import (
-    require_entity_edge_ops,
-    require_entity_node_ops,
-    require_episode_node_ops,
-)
 from graphiti_core.edges import EntityEdge
 from graphiti_core.errors import EdgeNotFoundError, NodeNotFoundError
 from graphiti_core.graphiti_types import GraphitiClients
@@ -78,7 +73,7 @@ class GraphReader:
         if not uuids:
             return []
         try:
-            return await require_entity_node_ops(self.clients.driver).get_by_uuids(
+            return await self.clients.driver.entity_node_ops.get_by_uuids(
                 self.clients.driver, uuids, group_id=group_id
             )
         except NodeNotFoundError:
@@ -88,7 +83,7 @@ class GraphReader:
         """Return the current state of the episode nodes that exist."""
         if not uuids:
             return []
-        return await require_episode_node_ops(self.clients.driver).get_by_uuids(
+        return await self.clients.driver.episode_node_ops.get_by_uuids(
             self.clients.driver, uuids, group_id=group_id
         )
 
@@ -97,7 +92,7 @@ class GraphReader:
         if not uuids:
             return []
         try:
-            return await require_entity_edge_ops(self.clients.driver).get_by_uuids(
+            return await self.clients.driver.entity_edge_ops.get_by_uuids(
                 self.clients.driver, uuids, group_id=group_id
             )
         except EdgeNotFoundError:

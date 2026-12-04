@@ -19,6 +19,28 @@ The Relate driver now uses the arguments that the caller gives for these operati
 - `entity_node_ops.get_by_attribute_values` uses the labels that the caller gives. Before 1.0, Relate ignored the labels. Thus the identity-property lookup during ingestion found nodes of all entity types.
 - `entity_node_ops.load_embeddings`, `community_node_ops.load_name_embedding`, and `entity_edge_ops.load_embeddings` use the `group_id` that the caller gives. Before 1.0, Relate used the `group_id` of the node or the edge.
 
+## Driver operations
+
+`GraphDriver` now requires all node, edge, search, and graph operation properties. A custom driver must implement each property.
+
+The `graphiti_core.driver.operation_utils` module and these functions have been removed:
+
+- `require_entity_node_ops`
+- `require_community_node_ops`
+- `require_entity_edge_ops`
+- `require_episodic_edge_ops`
+- `require_community_edge_ops`
+- `require_episode_node_ops`
+- `require_has_episode_edge_ops`
+- `require_next_episode_edge_ops`
+- `require_saga_node_ops`
+
+Use the matching property on the driver, such as `driver.entity_node_ops`.
+
+The `DEFAULT_SEARCH_OPERATIONS` and `DEFAULT_GRAPH_OPERATIONS` objects have been removed. Each driver must provide its own `search_ops` and `graph_ops` properties.
+
+`execute_write_with_timeout` has been removed. Call `await driver.execute_write(func, *args, timeout=...)` to set a write timeout.
+
 ## Community updates during ingestion
 
 `Graphiti.add_episode` no longer accepts `update_communities`. The `update_community`, `determine_entity_community`, `label_propagation`, and `Neighbor` names in `graphiti_core.utils.maintenance.community_operations` have been removed. `label_propagation` and `Neighbor` are still available in `graphiti_core.driver.operations.graph_utils`. To update the communities, call `build_communities` after the ingestion:

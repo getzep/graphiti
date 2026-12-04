@@ -46,7 +46,6 @@ from graphiti_core.ingestion.phases import commit_unit, enrich_unit  # noqa: E40
 from graphiti_core.nodes import EntityNode, EpisodeType  # noqa: E402
 from graphiti_core.utils.bulk_utils import (  # noqa: E402
     add_nodes_and_edges_bulk,
-    execute_write_with_timeout,
     update_entity_edges_tx,
     update_entity_nodes_tx,
 )
@@ -230,11 +229,11 @@ async def test_update_queries_do_not_create_a_deleted_record(graphiti):
     # An update changes a record that exists.
     stored_edge.episodes = ['ep-x']
     stored_nodes[0].summary = 'changed'
-    await execute_write_with_timeout(
-        driver, 30.0, update_entity_edges_tx, [stored_edge], embedder, driver=driver
+    await driver.execute_write(
+        update_entity_edges_tx, [stored_edge], embedder, timeout=30.0, driver=driver
     )
-    await execute_write_with_timeout(
-        driver, 30.0, update_entity_nodes_tx, [stored_nodes[0]], embedder, driver=driver
+    await driver.execute_write(
+        update_entity_nodes_tx, [stored_nodes[0]], embedder, timeout=30.0, driver=driver
     )
     assert (await driver.entity_edge_ops.get_by_uuids(driver, ['e0']))[0].episodes == ['ep-x']
     assert (await driver.entity_node_ops.get_by_uuids(driver, ['s1']))[0].summary == 'changed'
@@ -242,11 +241,11 @@ async def test_update_queries_do_not_create_a_deleted_record(graphiti):
     # After a delete, the same update writes nothing.
     await driver.entity_edge_ops.delete(driver, stored_edge)
     await driver.entity_node_ops.delete(driver, stored_nodes[1])
-    await execute_write_with_timeout(
-        driver, 30.0, update_entity_edges_tx, [stored_edge], embedder, driver=driver
+    await driver.execute_write(
+        update_entity_edges_tx, [stored_edge], embedder, timeout=30.0, driver=driver
     )
-    await execute_write_with_timeout(
-        driver, 30.0, update_entity_nodes_tx, [stored_nodes[1]], embedder, driver=driver
+    await driver.execute_write(
+        update_entity_nodes_tx, [stored_nodes[1]], embedder, timeout=30.0, driver=driver
     )
     reader = GraphReader(graphiti.clients)
     assert await reader.edges_by_uuids(['e0']) == []
