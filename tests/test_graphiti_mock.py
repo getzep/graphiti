@@ -1931,9 +1931,6 @@ async def test_community_similarity_search(
 @pytest.mark.asyncio
 @pytest.mark.asyncio
 async def test_node_distance_reranker(graph_driver, mock_embedder):
-    if graph_driver.provider == GraphProvider.FALKORDB:
-        pytest.skip('Skipping as tests fail on Falkordb')
-
     # Create entity nodes
     entity_node_1 = EntityNode(
         name='test_entity_1',
@@ -1977,7 +1974,7 @@ async def test_node_distance_reranker(graph_driver, mock_embedder):
     # Test reranker
     reranked_uuids, reranked_scores = await node_distance_reranker(
         graph_driver,
-        [entity_node_2.uuid, entity_node_3.uuid],
+        [entity_node_3.uuid, entity_node_2.uuid],
         entity_node_1.uuid,
     )
     uuid_to_name = {
