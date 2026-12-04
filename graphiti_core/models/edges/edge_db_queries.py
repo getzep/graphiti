@@ -36,7 +36,7 @@ EPISODIC_EDGE_SAVE_BULK = """
             e.group_id = edge.group_id,
             e.created_at = edge.created_at
         RETURN e.uuid AS uuid
-"""
+    """
 
 
 SIMPLE_EDGE_RETURN = """
