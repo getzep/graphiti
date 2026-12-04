@@ -182,13 +182,11 @@ class GraphDriver(QueryExecutor, ABC):
 
     @property
     @abstractmethod
-    def search_ops(self) -> SearchOperations:
-        ...
+    def search_ops(self) -> SearchOperations: ...
 
     @property
     @abstractmethod
-    def graph_ops(self) -> GraphMaintenanceOperations:
-        ...
+    def graph_ops(self) -> GraphMaintenanceOperations: ...
 
 
 class _SessionTransaction(Transaction):

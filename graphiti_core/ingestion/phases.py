@@ -1330,9 +1330,7 @@ async def _write_saga_links(
     if saga_node.first_episode_uuid is None:
         saga_node.first_episode_uuid = links[0].episode_uuid
     saga_node.last_episode_uuid = links[-1].episode_uuid
-    await asyncio.wait_for(
-        driver.saga_node_ops.save(driver, saga_node), await write_budget()
-    )
+    await asyncio.wait_for(driver.saga_node_ops.save(driver, saga_node), await write_budget())
 
 
 async def apply_change_set(

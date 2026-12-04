@@ -22,6 +22,8 @@ async def get_community_clusters(
     max_coroutines: int | None = None,
 ) -> list[list[EntityNode]]:
     return await driver.graph_ops.get_community_clusters(driver, group_ids, max_coroutines)
+
+
 async def summarize_pair(
     llm_client: LLMClient,
     summary_pair: tuple[str, str],
