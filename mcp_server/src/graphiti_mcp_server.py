@@ -1334,9 +1334,7 @@ async def run_mcp_server():
 
         await mcp.run_streamable_http_async(host=mcp_config.host, port=mcp_config.port)
     else:
-        raise ValueError(
-            f'Unsupported transport: {mcp_config.transport}. Use "stdio" or "http"'
-        )
+        raise ValueError(f'Unsupported transport: {mcp_config.transport}. Use "stdio" or "http"')
 
 
 def main():

@@ -99,6 +99,7 @@ PROMPT_GROUPS: dict[str, tuple[str, ...]] = {
     'summarize_sagas': ('summarize_saga',),
 }
 
+
 def _builtin_specs() -> dict[str, PromptSpec]:
     """Fixed prompt_name → response_model registry. Schemas are not overridable."""
     return {
@@ -210,13 +211,11 @@ class ChatPromptLibrary(ABC):
 
     @property
     @abstractmethod
-    def classify_entity_subtype(self) -> EntitySubtypePrompts:
-        ...
+    def classify_entity_subtype(self) -> EntitySubtypePrompts: ...
 
     @property
     @abstractmethod
-    def classify_edge_subtype(self) -> EdgeSubtypePrompts:
-        ...
+    def classify_edge_subtype(self) -> EdgeSubtypePrompts: ...
 
     @property
     @abstractmethod
