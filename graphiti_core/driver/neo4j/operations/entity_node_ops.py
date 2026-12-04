@@ -65,7 +65,6 @@ class Neo4jEntityNodeOperations(EntityNodeOperations):
         executor: QueryExecutor,
         nodes: list[EntityNode],
         tx: Transaction | None = None,
-        batch_size: int = 100,
     ) -> None:
         prepared: list[dict[str, Any]] = []
         for node in nodes:
@@ -161,7 +160,6 @@ class Neo4jEntityNodeOperations(EntityNodeOperations):
         uuids: list[str],
         group_id: str,
     ) -> list[EntityNode]:
-        _ = group_id
         query = """
             MATCH (n:Entity)
             WHERE n.uuid IN $uuids AND n.group_id = $group_id
@@ -236,7 +234,6 @@ class Neo4jEntityNodeOperations(EntityNodeOperations):
         executor: QueryExecutor,
         nodes: list[EntityNode],
         group_id: str,
-        batch_size: int = 100,
     ) -> None:
         uuids = [n.uuid for n in nodes]
         query = """

@@ -24,7 +24,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from graphiti_core.errors import ChangeSetRejected, NodeNotFoundError, UnitExpiredError
+from graphiti_core.errors import NodeNotFoundError, UnitExpiredError
 from graphiti_core.ingestion.change_set import (
     AddEpisodesToEdge,
     ChangeSet,
@@ -48,6 +48,11 @@ from tests.ingestion.ingestion_fixtures import (
     make_edge,
     make_node,
 )
+
+
+class HookRejected(Exception):
+    pass
+
 
 TYPED = pytest.mark.parametrize('typed', [False, True], ids=['untyped', 'typed'])
 
@@ -728,7 +733,7 @@ async def test_c7a_new_saga_is_written_in_the_apply_and_not_before(monkeypatch):
 
 async def test_c7a_rejected_unit_leaves_no_saga_node(monkeypatch):
     async def reject(change_set: ChangeSet) -> ChangeSet:
-        raise ChangeSetRejected('policy')
+        raise HookRejected('policy')
 
     h = Harness(monkeypatch, before_commit_write=reject)
     h.graphiti._find_saga = AsyncMock(return_value=None)
@@ -739,7 +744,7 @@ async def test_c7a_rejected_unit_leaves_no_saga_node(monkeypatch):
     unit = await h.admit('u1')
     change_set = await h.analyze(unit)
 
-    with pytest.raises(ChangeSetRejected):
+    with pytest.raises(HookRejected):
         await h.commit(unit, change_set, saga='thread')
 
     assert saved == []
@@ -846,13 +851,13 @@ async def test_c7b_hook_output_is_the_stored_final_change_set(monkeypatch):
 async def test_c7b_hook_can_reject_the_change_set(monkeypatch):
     async def reject(change_set: ChangeSet) -> ChangeSet:
         if change_set.unit_id == 'u1':
-            raise ChangeSetRejected('not permitted')
+            raise HookRejected('not permitted')
         return change_set
 
     h = Harness(monkeypatch, before_commit_write=reject)
     unit_1 = await h.admit('u1')
     change_set_1 = await h.analyze(unit_1, create_nodes=[make_node('a1', 'Acme')])
-    with pytest.raises(ChangeSetRejected):
+    with pytest.raises(HookRejected):
         await h.commit(unit_1, change_set_1)
 
     assert h.store._groups[GROUP].units[unit_1.seq].status == STATUS_FAILED

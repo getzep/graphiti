@@ -297,9 +297,6 @@ class NeptuneDriver(GraphDriver):
     async def close(self) -> None:
         return self.client.client.close()
 
-    async def _delete_all_data(self) -> Any:
-        return await self.execute_query('MATCH (n) DETACH DELETE n')
-
     def delete_all_indexes(self) -> Coroutine[Any, Any, Any]:
         return self.delete_all_indexes_impl()
 

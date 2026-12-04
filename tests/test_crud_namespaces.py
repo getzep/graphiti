@@ -101,9 +101,9 @@ async def test_community_edge_save_bulk_validates_and_passes_tx():
     )
     tx = Mock()
 
-    await namespace.save_bulk([edge], tx=tx, batch_size=25)
+    await namespace.save_bulk([edge], tx=tx)
 
-    operations.save_bulk.assert_awaited_once_with(driver, [edge], tx=tx, batch_size=25)
+    operations.save_bulk.assert_awaited_once_with(driver, [edge], tx=tx)
     invalid_edge = edge.model_copy(update={'group_id': ''})
     with pytest.raises(GroupIdValidationError):
         await namespace.save_bulk([invalid_edge])

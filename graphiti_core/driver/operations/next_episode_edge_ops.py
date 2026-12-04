@@ -35,7 +35,6 @@ class NextEpisodeEdgeOperations(ABC):
         executor: QueryExecutor,
         edges: list[NextEpisodeEdge],
         tx: Transaction | None = None,
-        batch_size: int = 100,
     ) -> None: ...
 
     @abstractmethod

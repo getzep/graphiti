@@ -200,27 +200,6 @@ async def get_edge_count(driver: GraphDriver, uuids: list[str]) -> int:
     return sum(int(result['count']) for result in results)
 
 
-async def print_graph(graph_driver: GraphDriver):
-    nodes, _, _ = await graph_driver.execute_query(
-        """
-        MATCH (n)
-        RETURN n.uuid, n.name
-        """,
-    )
-    print('Nodes:')
-    for node in nodes:
-        print('  ', node)
-    edges, _, _ = await graph_driver.execute_query(
-        """
-        MATCH (n)-[e]->(m)
-        RETURN n.name, e.uuid, m.name
-        """,
-    )
-    print('Edges:')
-    for edge in edges:
-        print('  ', edge)
-
-
 def assert_datetimes_equal(left, right):
     """Compare datetimes after normalizing naive values to UTC.
 

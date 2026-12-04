@@ -83,8 +83,6 @@ def _strip_nul_bytes(value: Any) -> Any:
 
 
 class FalkorDriverSession(GraphDriverSession):
-    provider = GraphProvider.FALKORDB
-
     def __init__(self, graph: FalkorGraph):
         self.graph = graph
         # A time limit in milliseconds for each query of the session. The server applies
@@ -128,7 +126,6 @@ class FalkorDriverSession(GraphDriverSession):
 class FalkorDriver(GraphDriver):
     provider = GraphProvider.FALKORDB
     default_group_id: str = '_'
-    fulltext_syntax: str = '@'  # FalkorDB uses a redisearch-like syntax for fulltext queries
 
     def __init__(
         self,

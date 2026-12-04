@@ -35,7 +35,6 @@ class EntityEdgeOperations(ABC):
         executor: QueryExecutor,
         edges: list[EntityEdge],
         tx: Transaction | None = None,
-        batch_size: int = 100,
     ) -> None: ...
 
     @abstractmethod
@@ -121,5 +120,4 @@ class EntityEdgeOperations(ABC):
         executor: QueryExecutor,
         edges: list[EntityEdge],
         group_id: str,
-        batch_size: int = 100,
     ) -> None: ...

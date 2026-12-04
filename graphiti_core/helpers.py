@@ -25,7 +25,6 @@ from neo4j import time as neo4j_time
 from numpy._typing import NDArray
 from pydantic import BaseModel
 
-from graphiti_core.driver.driver import GraphProvider
 from graphiti_core.errors import GroupIdValidationError, NodeLabelValidationError
 
 SAFE_CYPHER_IDENTIFIER_PATTERN = re.compile(r'^[A-Za-z_][A-Za-z0-9_]*$')
@@ -33,7 +32,6 @@ SAFE_CYPHER_IDENTIFIER_PATTERN = re.compile(r'^[A-Za-z_][A-Za-z0-9_]*$')
 # Default cap on the number of coroutines that can run concurrently inside
 # `semaphore_gather`. Callers should pass `max_coroutines` to override it.
 DEFAULT_SEMAPHORE_LIMIT = 20
-DEFAULT_PAGE_LIMIT = 20
 
 
 def parse_db_date(input_date: neo4j_time.DateTime | str | None) -> datetime | None:
@@ -44,17 +42,6 @@ def parse_db_date(input_date: neo4j_time.DateTime | str | None) -> datetime | No
         return datetime.fromisoformat(input_date)
 
     return input_date
-
-
-def get_default_group_id(provider: GraphProvider) -> str:
-    """
-    This function differentiates the default group id based on the database type.
-    For most databases, the default group id is an empty string, while there are database types that require a specific default group id.
-    """
-    if provider == GraphProvider.FALKORDB:
-        return '_'
-    else:
-        return ''
 
 
 def default_edge_type_map(

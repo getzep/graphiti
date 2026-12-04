@@ -77,30 +77,24 @@ class RelateSearchOperations(SearchOperations):
         self,
         driver: Any,
         nodes: list[EntityNode],
-        batch_size: int = 100,
     ) -> dict[str, list[float]]:
         nodes_by_group: dict[str, list[Any]] = {}
         for node in nodes:
             nodes_by_group.setdefault(node.group_id, []).append(node)
         for group_id, group_nodes in nodes_by_group.items():
-            await driver.entity_node_ops.load_embeddings_bulk(
-                driver, group_nodes, group_id, batch_size
-            )
+            await driver.entity_node_ops.load_embeddings_bulk(driver, group_nodes, group_id)
         return {node.uuid: node.name_embedding for node in nodes if node.name_embedding}
 
     async def get_embeddings_for_edges(
         self,
         driver: Any,
         edges: list[EntityEdge],
-        batch_size: int = 100,
     ) -> dict[str, list[float]]:
         edges_by_group: dict[str, list[Any]] = {}
         for edge in edges:
             edges_by_group.setdefault(edge.group_id, []).append(edge)
         for group_id, group_edges in edges_by_group.items():
-            await driver.entity_edge_ops.load_embeddings_bulk(
-                driver, group_edges, group_id, batch_size
-            )
+            await driver.entity_edge_ops.load_embeddings_bulk(driver, group_edges, group_id)
         return {edge.uuid: edge.fact_embedding for edge in edges if edge.fact_embedding}
 
     # --- Node search ---
@@ -311,8 +305,6 @@ class RelateSearchOperations(SearchOperations):
         self,
         driver: GraphDriver,
         search_vector: list[float],
-        source_node_uuid: str | None,
-        target_node_uuid: str | None,
         search_filter: SearchFilters,
         group_ids: list[str] | None = None,
         limit: int = 10,
@@ -325,14 +317,6 @@ class RelateSearchOperations(SearchOperations):
         if group_ids is not None:
             filter_queries.append('e.group_id IN $group_ids')
             filter_params['group_ids'] = group_ids
-
-            if source_node_uuid is not None:
-                filter_params['source_uuid'] = source_node_uuid
-                filter_queries.append('n.uuid = $source_uuid')
-
-            if target_node_uuid is not None:
-                filter_params['target_uuid'] = target_node_uuid
-                filter_queries.append('m.uuid = $target_uuid')
 
         filter_query = ''
         if filter_queries:
@@ -416,7 +400,6 @@ class RelateSearchOperations(SearchOperations):
         records, _, _ = await driver.execute_query(
             cypher,
             bfs_origin_node_uuids=bfs_origin_node_uuids,
-            depth=clamped_depth,
             limit=limit,
             **filter_params,
         )
@@ -429,7 +412,6 @@ class RelateSearchOperations(SearchOperations):
         self,
         driver: GraphDriver,
         query: str,
-        _search_filter: SearchFilters,  # noqa: ARG002
         group_ids: list[str] | None = None,
         limit: int = 10,
     ) -> list[EpisodicNode]:

@@ -93,7 +93,6 @@ class SimpleEdgeOperations(Generic[EdgeT]):
         executor: QueryExecutor,
         edges: list[EdgeT],
         tx: Transaction | None = None,
-        batch_size: int = 100,  # noqa: ARG002
     ) -> None:
         for edge in edges:
             await self.save(executor, edge, tx=tx)

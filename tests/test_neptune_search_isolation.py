@@ -39,7 +39,6 @@ from graphiti_core.search.search_utils import (
 class StubNeptuneDriver:
     provider = GraphProvider.NEPTUNE
     search_ops = SearchOperations()
-    fulltext_syntax = ''
 
     def __init__(self):
         self.calls: list[tuple[str, dict[str, Any]]] = []
@@ -75,7 +74,7 @@ async def test_fulltext_search_filters_group_ids(search_kind: str, group_filter:
     if search_kind == 'node':
         await node_fulltext_search(driver, 'query', SearchFilters(), group_ids=group_ids)  # type: ignore[arg-type]
     elif search_kind == 'episode':
-        await episode_fulltext_search(driver, 'query', SearchFilters(), group_ids=group_ids)  # type: ignore[arg-type]
+        await episode_fulltext_search(driver, 'query', group_ids=group_ids)  # type: ignore[arg-type]
     else:
         await community_fulltext_search(driver, 'query', group_ids=group_ids)  # type: ignore[arg-type]
 
@@ -96,9 +95,7 @@ async def test_fulltext_search_filters_group_ids(search_kind: str, group_filter:
         ('community', 'comm.group_id IN $group_ids'),
     ],
 )
-async def test_search_operations_fulltext_filters_group_ids(
-    search_kind: str, group_filter: str
-):
+async def test_search_operations_fulltext_filters_group_ids(search_kind: str, group_filter: str):
     driver = StubNeptuneDriver()
     search_ops = SearchOperations()
     group_ids = ['group-a']
@@ -114,12 +111,13 @@ async def test_search_operations_fulltext_filters_group_ids(
         await search_ops.episode_fulltext_search(
             driver,  # type: ignore[arg-type]
             'query',
-            SearchFilters(),
             group_ids=group_ids,  # type: ignore[arg-type]
         )
     else:
         await search_ops.community_fulltext_search(
-            driver, 'query', group_ids=group_ids  # type: ignore[arg-type]
+            driver,
+            'query',
+            group_ids=group_ids,  # type: ignore[arg-type]
         )
 
     query, params = driver.calls[0]

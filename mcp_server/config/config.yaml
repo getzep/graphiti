@@ -56,7 +56,6 @@ embedder:
       
     voyage:
       api_key: ${VOYAGE_API_KEY}
-      model: "voyage-3"
 
 database:
   provider: "falkordb"  # Default: falkordb. Options: neo4j, falkordb

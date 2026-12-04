@@ -52,11 +52,8 @@ class OpenAIClient(BaseOpenAIClient):
         """
         super().__init__(config, max_tokens, reasoning, verbosity)
 
-        if config is None:
-            config = LLMConfig()
-
         if client is None:
-            self.client = AsyncOpenAI(api_key=config.api_key, base_url=config.base_url)
+            self.client = AsyncOpenAI(api_key=self.config.api_key, base_url=self.config.base_url)
         else:
             self.client = client
 
@@ -111,8 +108,6 @@ class OpenAIClient(BaseOpenAIClient):
         temperature: float | None,
         max_tokens: int,
         response_model: type[BaseModel] | None = None,
-        reasoning: str | None = None,
-        verbosity: str | None = None,
     ):
         """Create a regular completion with JSON format."""
         # Reasoning models (GPT-5+ and o3) reject temperature.

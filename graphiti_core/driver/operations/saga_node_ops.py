@@ -35,7 +35,6 @@ class SagaNodeOperations(ABC):
         executor: QueryExecutor,
         nodes: list[SagaNode],
         tx: Transaction | None = None,
-        batch_size: int = 100,
     ) -> None: ...
 
     @abstractmethod

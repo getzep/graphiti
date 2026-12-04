@@ -25,9 +25,6 @@ from uuid import uuid4
 
 from pydantic import BaseModel, ConfigDict, Field, PrivateAttr, field_validator
 
-from graphiti_core.driver.driver import (
-    GraphProvider,
-)
 from graphiti_core.embedder import EmbedderClient
 from graphiti_core.helpers import (
     parse_db_date,
@@ -198,7 +195,7 @@ def get_episodic_node_from_record(record: Any) -> EpisodicNode:
     )
 
 
-def get_entity_node_from_record(record: Any, provider: GraphProvider) -> EntityNode:
+def get_entity_node_from_record(record: Any) -> EntityNode:
     attributes = record['attributes']
     attributes.pop('uuid', None)
     attributes.pop('name', None)

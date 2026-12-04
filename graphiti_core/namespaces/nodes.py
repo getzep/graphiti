@@ -104,11 +104,10 @@ class EntityNodeNamespace:
         self,
         nodes: list[EntityNode],
         tx: Transaction | None = None,
-        batch_size: int = 100,
     ) -> None:
         for node in nodes:
             require_group_id(node.group_id)
-        await self._ops.save_bulk(self._driver, nodes, tx=tx, batch_size=batch_size)
+        await self._ops.save_bulk(self._driver, nodes, tx=tx)
 
     async def delete(
         self,
@@ -190,10 +189,9 @@ class EntityNodeNamespace:
         self,
         nodes: list[EntityNode],
         group_id: str,
-        batch_size: int = 100,
     ) -> None:
         require_group_id(group_id)
-        await self._ops.load_embeddings_bulk(self._driver, nodes, group_id, batch_size)
+        await self._ops.load_embeddings_bulk(self._driver, nodes, group_id)
 
 
 @route_grouped_namespace
@@ -235,11 +233,10 @@ class EpisodeNodeNamespace:
         self,
         nodes: list[EpisodicNode],
         tx: Transaction | None = None,
-        batch_size: int = 100,
     ) -> None:
         for node in nodes:
             require_group_id(node.group_id)
-        await self._ops.save_bulk(self._driver, nodes, tx=tx, batch_size=batch_size)
+        await self._ops.save_bulk(self._driver, nodes, tx=tx)
 
     async def delete(
         self,
@@ -357,11 +354,10 @@ class CommunityNodeNamespace:
         self,
         nodes: list[CommunityNode],
         tx: Transaction | None = None,
-        batch_size: int = 100,
     ) -> None:
         for node in nodes:
             require_group_id(node.group_id)
-        await self._ops.save_bulk(self._driver, nodes, tx=tx, batch_size=batch_size)
+        await self._ops.save_bulk(self._driver, nodes, tx=tx)
 
     async def delete(
         self,
@@ -434,11 +430,10 @@ class SagaNodeNamespace:
         self,
         nodes: list[SagaNode],
         tx: Transaction | None = None,
-        batch_size: int = 100,
     ) -> None:
         for node in nodes:
             require_group_id(node.group_id)
-        await self._ops.save_bulk(self._driver, nodes, tx=tx, batch_size=batch_size)
+        await self._ops.save_bulk(self._driver, nodes, tx=tx)
 
     async def delete(
         self,

@@ -50,11 +50,7 @@ def fulltext_query(query: str, group_ids: list[str] | None, driver: GraphDriver)
 
     if driver.provider == GraphProvider.FALKORDB:
         return driver.build_fulltext_query(query, group_ids, MAX_QUERY_LENGTH)
-    group_ids_filter_list = (
-        [driver.fulltext_syntax + f'group_id:"{g}"' for g in group_ids]
-        if group_ids is not None
-        else []
-    )
+    group_ids_filter_list = [f'group_id:"{g}"' for g in group_ids] if group_ids is not None else []
     # Parenthesize the OR'd group clauses: Lucene's classic parser binds AND to its
     # neighbours, so `A OR B AND (q)` would only require the last group.
     group_ids_filter = (

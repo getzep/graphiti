@@ -98,11 +98,10 @@ class EntityEdgeNamespace:
         self,
         edges: list[EntityEdge],
         tx: Transaction | None = None,
-        batch_size: int = 100,
     ) -> None:
         for edge in edges:
             require_group_id(edge.group_id)
-        await self._ops.save_bulk(self._driver, edges, tx=tx, batch_size=batch_size)
+        await self._ops.save_bulk(self._driver, edges, tx=tx)
 
     async def delete(
         self,
@@ -180,10 +179,9 @@ class EntityEdgeNamespace:
         self,
         edges: list[EntityEdge],
         group_id: str,
-        batch_size: int = 100,
     ) -> None:
         require_group_id(group_id)
-        await self._ops.load_embeddings_bulk(self._driver, edges, group_id, batch_size)
+        await self._ops.load_embeddings_bulk(self._driver, edges, group_id)
 
 
 @route_grouped_namespace
@@ -207,9 +205,8 @@ class EpisodicEdgeNamespace:
         self,
         edges: list[EpisodicEdge],
         tx: Transaction | None = None,
-        batch_size: int = 100,
     ) -> None:
-        await self._ops.save_bulk(self._driver, edges, tx=tx, batch_size=batch_size)
+        await self._ops.save_bulk(self._driver, edges, tx=tx)
 
     async def delete(
         self,
@@ -275,11 +272,10 @@ class CommunityEdgeNamespace:
         self,
         edges: list[CommunityEdge],
         tx: Transaction | None = None,
-        batch_size: int = 100,
     ) -> None:
         for edge in edges:
             require_group_id(edge.group_id)
-        await self._ops.save_bulk(self._driver, edges, tx=tx, batch_size=batch_size)
+        await self._ops.save_bulk(self._driver, edges, tx=tx)
 
     async def delete(
         self,
@@ -345,11 +341,10 @@ class HasEpisodeEdgeNamespace:
         self,
         edges: list[HasEpisodeEdge],
         tx: Transaction | None = None,
-        batch_size: int = 100,
     ) -> None:
         for edge in edges:
             require_group_id(edge.group_id)
-        await self._ops.save_bulk(self._driver, edges, tx=tx, batch_size=batch_size)
+        await self._ops.save_bulk(self._driver, edges, tx=tx)
 
     async def delete(
         self,
@@ -415,11 +410,10 @@ class NextEpisodeEdgeNamespace:
         self,
         edges: list[NextEpisodeEdge],
         tx: Transaction | None = None,
-        batch_size: int = 100,
     ) -> None:
         for edge in edges:
             require_group_id(edge.group_id)
-        await self._ops.save_bulk(self._driver, edges, tx=tx, batch_size=batch_size)
+        await self._ops.save_bulk(self._driver, edges, tx=tx)
 
     async def delete(
         self,

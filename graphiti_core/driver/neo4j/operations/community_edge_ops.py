@@ -69,7 +69,6 @@ class Neo4jCommunityEdgeOperations(CommunityEdgeOperations):
         executor: QueryExecutor,
         edges: list[CommunityEdge],
         tx: Transaction | None = None,
-        batch_size: int = 100,  # noqa: ARG002
     ) -> None:
         for edge in edges:
             await self.save(executor, edge, tx=tx)

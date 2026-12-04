@@ -16,7 +16,6 @@ limitations under the License.
 
 from __future__ import annotations
 
-from collections import defaultdict
 from datetime import datetime
 from typing import TYPE_CHECKING, LiteralString
 
@@ -185,59 +184,6 @@ class GraphMaintenanceOperations:
                 """
             )
 
-    async def determine_entity_community(
-        self,
-        driver: GraphDriver,
-        entity: EntityNode,
-    ) -> tuple[CommunityNode | None, bool]:
-        records, _, _ = await driver.execute_query(
-            """
-            MATCH (c:Community)-[:HAS_MEMBER]->(n:Entity {uuid: $entity_uuid})
-            RETURN
-            """
-            + COMMUNITY_NODE_RETURN,
-            entity_uuid=entity.uuid,
-        )
-
-        if len(records) > 0:
-            return get_community_node_from_record(records[0]), False
-
-        match_query = """
-            MATCH (c:Community)-[:HAS_MEMBER]->(m:Entity)-[:RELATES_TO]-(n:Entity {uuid: $entity_uuid})
-        """
-        records, _, _ = await driver.execute_query(
-            match_query
-            + """
-            RETURN
-            """
-            + COMMUNITY_NODE_RETURN,
-            entity_uuid=entity.uuid,
-        )
-
-        communities: list[CommunityNode] = [
-            get_community_node_from_record(record) for record in records
-        ]
-
-        community_map: dict[str, int] = defaultdict(int)
-        for community in communities:
-            community_map[community.uuid] += 1
-
-        community_uuid = None
-        max_count = 0
-        for uuid, count in community_map.items():
-            if count > max_count:
-                community_uuid = uuid
-                max_count = count
-
-        if max_count == 0:
-            return None, False
-
-        for community in communities:
-            if community.uuid == community_uuid:
-                return community, True
-
-        return None, False
-
     async def get_mentioned_nodes(
         self,
         driver: GraphDriver,
@@ -256,7 +202,7 @@ class GraphMaintenanceOperations:
             routing_='r',
         )
 
-        nodes = [get_entity_node_from_record(record, driver.provider) for record in records]
+        nodes = [get_entity_node_from_record(record) for record in records]
 
         return nodes
 

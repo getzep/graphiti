@@ -297,8 +297,6 @@ async def edge_search(
                 edge_similarity_search(
                     driver,
                     query_vector,
-                    None,
-                    None,
                     search_filter,
                     group_ids,
                     2 * limit,
@@ -706,7 +704,7 @@ async def episode_search(
             search_results: list[list[EpisodicNode]] = list(
                 await semaphore_gather(
                     *[
-                        episode_fulltext_search(driver, query, search_filter, group_ids, 2 * limit),
+                        episode_fulltext_search(driver, query, group_ids, 2 * limit),
                     ],
                     max_coroutines=max_coroutines,
                 )

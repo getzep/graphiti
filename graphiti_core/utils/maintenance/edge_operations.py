@@ -18,11 +18,10 @@ import logging
 from dataclasses import dataclass, field
 from datetime import datetime
 from time import time
-from typing import TYPE_CHECKING, LiteralString
+from typing import TYPE_CHECKING
 
 from pydantic import BaseModel
 
-from graphiti_core.driver.driver import GraphDriver, GraphProvider
 from graphiti_core.driver.operation_utils import require_entity_node_ops
 from graphiti_core.edges import (
     CommunityEdge,
@@ -302,12 +301,8 @@ async def extract_edges(
         invalid_at_datetime = None
 
         # Names already validated / rewritten to canonical node names above
-        source_node = name_to_node.get(normalize_string_exact(edge_data.source_entity_name))
-        target_node = name_to_node.get(normalize_string_exact(edge_data.target_entity_name))
-
-        if source_node is None or target_node is None:
-            logger.warning('Could not find source or target node for extracted edge')
-            continue
+        source_node = name_to_node[normalize_string_exact(edge_data.source_entity_name)]
+        target_node = name_to_node[normalize_string_exact(edge_data.target_entity_name)]
 
         source_node_uuid = source_node.uuid
         target_node_uuid = target_node.uuid
@@ -1188,57 +1183,3 @@ async def _dedupe_extracted_edge(
     )
 
     return resolved_edge, decision.duplicates, invalidation_candidates
-
-
-async def filter_existing_duplicate_of_edges(
-    driver: GraphDriver, duplicates_node_tuples: list[tuple[EntityNode, EntityNode]]
-) -> list[tuple[EntityNode, EntityNode]]:
-    if not duplicates_node_tuples:
-        return []
-
-    duplicate_nodes_map = {
-        (source.uuid, target.uuid): (source, target) for source, target in duplicates_node_tuples
-    }
-
-    if driver.provider == GraphProvider.NEPTUNE:
-        query: LiteralString = """
-            UNWIND $duplicate_node_uuids AS duplicate_tuple
-            MATCH (n:Entity {uuid: duplicate_tuple.source})-[r:RELATES_TO {name: 'IS_DUPLICATE_OF'}]->(m:Entity {uuid: duplicate_tuple.target})
-            RETURN DISTINCT
-                n.uuid AS source_uuid,
-                m.uuid AS target_uuid
-        """
-
-        duplicate_nodes = [
-            {'source': source.uuid, 'target': target.uuid}
-            for source, target in duplicates_node_tuples
-        ]
-
-        records, _, _ = await driver.execute_query(
-            query,
-            duplicate_node_uuids=duplicate_nodes,
-            routing_='r',
-        )
-    else:
-        query: LiteralString = """
-            UNWIND $duplicate_node_uuids AS duplicate_tuple
-            MATCH (n:Entity {uuid: duplicate_tuple[0]})-[r:RELATES_TO {name: 'IS_DUPLICATE_OF'}]->(m:Entity {uuid: duplicate_tuple[1]})
-            RETURN DISTINCT
-                n.uuid AS source_uuid,
-                m.uuid AS target_uuid
-        """
-        duplicate_node_uuids = list(duplicate_nodes_map.keys())
-
-        records, _, _ = await driver.execute_query(
-            query,
-            duplicate_node_uuids=duplicate_node_uuids,
-            routing_='r',
-        )
-
-    # Remove duplicates that already have the IS_DUPLICATE_OF edge
-    for record in records:
-        duplicate_tuple = (record.get('source_uuid'), record.get('target_uuid'))
-        if duplicate_nodes_map.get(duplicate_tuple):
-            duplicate_nodes_map.pop(duplicate_tuple)
-
-    return list(duplicate_nodes_map.values())

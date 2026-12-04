@@ -82,7 +82,6 @@ class EpisodeNodeOperations(ABC):
         executor: QueryExecutor,
         nodes: list[EpisodicNode],
         tx: Transaction | None = None,
-        batch_size: int = 100,
     ) -> None: ...
 
     @abstractmethod

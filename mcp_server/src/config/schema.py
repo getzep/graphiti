@@ -121,7 +121,6 @@ class VoyageProviderConfig(BaseModel):
     """Voyage AI provider configuration."""
 
     api_key: str | None = None
-    model: str = 'voyage-4'
 
 
 class LLMProvidersConfig(BaseModel):

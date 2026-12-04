@@ -97,7 +97,6 @@ class EpisodicEdgeOperationsBase(EpisodicEdgeOperations):
         executor: QueryExecutor,
         edges: list[EpisodicEdge],
         tx: Transaction | None = None,
-        batch_size: int = 100,  # noqa: ARG002
     ) -> None:
         if not edges and self._skip_empty_bulk_save:
             return

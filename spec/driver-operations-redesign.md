@@ -627,10 +627,6 @@ class GraphMaintenanceOperations(ABC):
     async def remove_communities(self, executor: QueryExecutor) -> None: ...
 
     @abstractmethod
-    async def determine_entity_community(self, executor: QueryExecutor,
-                                          entity: EntityNode) -> None: ...
-
-    @abstractmethod
     async def get_mentioned_nodes(self, executor: QueryExecutor,
                                    episodes: list[EpisodicNode]) -> list[EntityNode]: ...
 

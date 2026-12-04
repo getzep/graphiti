@@ -108,7 +108,6 @@ class SearchOperations:
                 records, _, _ = await driver.execute_query(
                     query,
                     ids=input_ids,
-                    query=fuzzy_query,
                     limit=limit,
                     routing_='r',
                     **filter_params,
@@ -117,9 +116,7 @@ class SearchOperations:
                 return []
         else:
             query = (
-                get_nodes_query(
-                    'node_name_and_summary', '$query', provider=driver.provider
-                )
+                get_nodes_query('node_name_and_summary', '$query', provider=driver.provider)
                 + yield_query
                 + filter_query
                 + """
@@ -139,10 +136,9 @@ class SearchOperations:
                 **filter_params,
             )
 
-        nodes = [get_entity_node_from_record(record, driver.provider) for record in records]
+        nodes = [get_entity_node_from_record(record) for record in records]
 
         return nodes
-
 
     async def node_similarity_search(
         self,
@@ -177,12 +173,10 @@ class SearchOperations:
             RETURN DISTINCT id(n) as id, n.name_embedding as embedding
             """
             )
-            resp, header, _ = await driver.execute_query(
+            resp, _, _ = await driver.execute_query(
                 query,
                 params=filter_params,
-                search_vector=search_vector,
                 limit=limit,
-                min_score=min_score,
                 routing_='r',
             )
 
@@ -211,12 +205,10 @@ class SearchOperations:
                     LIMIT $limit
                 """
                 )
-                records, header, _ = await driver.execute_query(
+                records, _, _ = await driver.execute_query(
                     query,
                     ids=input_ids,
-                    search_vector=search_vector,
                     limit=limit,
-                    min_score=min_score,
                     routing_='r',
                     **filter_params,
                 )
@@ -230,7 +222,9 @@ class SearchOperations:
                 + filter_query
                 + """
             WITH n, """
-                + get_vector_cosine_func_query('n.name_embedding', search_vector_var, driver.provider)
+                + get_vector_cosine_func_query(
+                    'n.name_embedding', search_vector_var, driver.provider
+                )
                 + """ AS score
             WHERE score > $min_score
             RETURN
@@ -251,10 +245,9 @@ class SearchOperations:
                 **filter_params,
             )
 
-        nodes = [get_entity_node_from_record(record, driver.provider) for record in records]
+        nodes = [get_entity_node_from_record(record) for record in records]
 
         return nodes
-
 
     async def node_bfs_search(
         self,
@@ -289,8 +282,7 @@ class SearchOperations:
         AND n.group_id = origin.group_id
         """
             if driver.provider == GraphProvider.NEPTUNE
-            else
-            f"""
+            else f"""
         UNWIND $bfs_origin_node_uuids AS origin_uuid
         MATCH (origin {{uuid: origin_uuid}})-[:RELATES_TO|MENTIONS*1..{bfs_max_depth}]->(n:Entity)
         WHERE n.group_id = origin.group_id
@@ -313,10 +305,9 @@ class SearchOperations:
             **filter_params,
         )
 
-        nodes = [get_entity_node_from_record(record, driver.provider) for record in records]
+        nodes = [get_entity_node_from_record(record) for record in records]
 
         return nodes
-
 
     async def edge_fulltext_search(
         self,
@@ -385,7 +376,6 @@ class SearchOperations:
 
                 records, _, _ = await driver.execute_query(
                     query,
-                    query=fuzzy_query,
                     ids=input_ids,
                     limit=limit,
                     routing_='r',
@@ -417,17 +407,14 @@ class SearchOperations:
                 **filter_params,
             )
 
-        edges = [get_entity_edge_from_record(record, driver.provider) for record in records]
+        edges = [get_entity_edge_from_record(record) for record in records]
 
         return edges
-
 
     async def edge_similarity_search(
         self,
         driver: GraphDriver,
         search_vector: list[float],
-        source_node_uuid: str | None,
-        target_node_uuid: str | None,
         search_filter: SearchFilters,
         group_ids: list[str] | None = None,
         limit: int = RELEVANT_SCHEMA_LIMIT,
@@ -443,14 +430,6 @@ class SearchOperations:
         if group_ids is not None:
             filter_queries.append('e.group_id IN $group_ids')
             filter_params['group_ids'] = group_ids
-
-            if source_node_uuid is not None:
-                filter_params['source_uuid'] = source_node_uuid
-                filter_queries.append('n.uuid = $source_uuid')
-
-            if target_node_uuid is not None:
-                filter_params['target_uuid'] = target_node_uuid
-                filter_queries.append('m.uuid = $target_uuid')
 
         filter_query = ''
         if filter_queries:
@@ -468,11 +447,9 @@ class SearchOperations:
             RETURN DISTINCT id(e) as id, e.fact_embedding as embedding
             """
             )
-            resp, header, _ = await driver.execute_query(
+            resp, _, _ = await driver.execute_query(
                 query,
-                search_vector=search_vector,
                 limit=limit,
-                min_score=min_score,
                 routing_='r',
                 **filter_params,
             )
@@ -512,9 +489,7 @@ class SearchOperations:
                 records, _, _ = await driver.execute_query(
                     query,
                     ids=input_ids,
-                    search_vector=search_vector,
                     limit=limit,
-                    min_score=min_score,
                     routing_='r',
                     **filter_params,
                 )
@@ -526,7 +501,9 @@ class SearchOperations:
                 + filter_query
                 + """
             WITH DISTINCT e, n, m, """
-                + get_vector_cosine_func_query('e.fact_embedding', search_vector_var, driver.provider)
+                + get_vector_cosine_func_query(
+                    'e.fact_embedding', search_vector_var, driver.provider
+                )
                 + """ AS score
             WHERE score > $min_score
             RETURN
@@ -547,10 +524,9 @@ class SearchOperations:
                 **filter_params,
             )
 
-        edges = [get_entity_edge_from_record(record, driver.provider) for record in records]
+        edges = [get_entity_edge_from_record(record) for record in records]
 
         return edges
-
 
     async def edge_bfs_search(
         self,
@@ -617,22 +593,19 @@ class SearchOperations:
         records, _, _ = await driver.execute_query(
             query,
             bfs_origin_node_uuids=bfs_origin_node_uuids,
-            depth=bfs_max_depth,
             limit=limit,
             routing_='r',
             **filter_params,
         )
 
-        edges = [get_entity_edge_from_record(record, driver.provider) for record in records]
+        edges = [get_entity_edge_from_record(record) for record in records]
 
         return edges
-
 
     async def episode_fulltext_search(
         self,
         driver: GraphDriver,
         query: str,
-        _search_filter: SearchFilters,
         group_ids: list[str] | None = None,
         limit=RELEVANT_SCHEMA_LIMIT,
     ) -> list[EpisodicNode]:
@@ -679,7 +652,6 @@ class SearchOperations:
                 records, _, _ = await driver.execute_query(
                     query,
                     ids=input_ids,
-                    query=fuzzy_query,
                     limit=limit,
                     routing_='r',
                     **filter_params,
@@ -712,7 +684,6 @@ class SearchOperations:
         episodes = [get_episodic_node_from_record(record) for record in records]
 
         return episodes
-
 
     async def community_fulltext_search(
         self,
@@ -764,7 +735,6 @@ class SearchOperations:
                 records, _, _ = await driver.execute_query(
                     query,
                     ids=input_ids,
-                    query=fuzzy_query,
                     limit=limit,
                     routing_='r',
                     **filter_params,
@@ -797,7 +767,6 @@ class SearchOperations:
 
         return communities
 
-
     async def community_similarity_search(
         self,
         driver: GraphDriver,
@@ -823,11 +792,9 @@ class SearchOperations:
             RETURN DISTINCT id(n) as id, n.name_embedding as embedding
             """
             )
-            resp, header, _ = await driver.execute_query(
+            resp, _, _ = await driver.execute_query(
                 query,
-                search_vector=search_vector,
                 limit=limit,
-                min_score=min_score,
                 routing_='r',
                 **query_params,
             )
@@ -858,12 +825,10 @@ class SearchOperations:
                     ORDER BY i.score DESC
                     LIMIT $limit
                 """
-                records, header, _ = await driver.execute_query(
+                records, _, _ = await driver.execute_query(
                     query,
                     ids=input_ids,
-                    search_vector=search_vector,
                     limit=limit,
-                    min_score=min_score,
                     routing_='r',
                     **query_params,
                 )
@@ -880,7 +845,9 @@ class SearchOperations:
                 + """
             WITH c,
             """
-                + get_vector_cosine_func_query('c.name_embedding', search_vector_var, driver.provider)
+                + get_vector_cosine_func_query(
+                    'c.name_embedding', search_vector_var, driver.provider
+                )
                 + """ AS score
             WHERE score > $min_score
             RETURN

@@ -24,6 +24,7 @@ from graphiti_core.driver.neptune.operations.entity_edge_ops import NeptuneEntit
 from graphiti_core.driver.neptune.operations.entity_node_ops import NeptuneEntityNodeOperations
 from graphiti_core.driver.neptune.operations.episode_node_ops import NeptuneEpisodeNodeOperations
 from graphiti_core.driver.neptune.operations.episodic_edge_ops import NeptuneEpisodicEdgeOperations
+from graphiti_core.driver.neptune.operations.graph_ops import NeptuneGraphMaintenanceOperations
 from graphiti_core.driver.neptune.operations.has_episode_edge_ops import (
     NeptuneHasEpisodeEdgeOperations,
 )
@@ -42,4 +43,5 @@ __all__ = [
     'NeptuneCommunityEdgeOperations',
     'NeptuneHasEpisodeEdgeOperations',
     'NeptuneNextEpisodeEdgeOperations',
+    'NeptuneGraphMaintenanceOperations',
 ]

@@ -39,7 +39,6 @@ Only stable releases are built automatically (pre-release versions are skipped).
    - `OPENAI_API_KEY`: Required API key.
    - `OPENAI_BASE_URL`: Optional OpenAI-compatible API URL.
    - `MODEL_NAME`: Optional LLM model name.
-   - `EMBEDDING_MODEL_NAME`: Optional embedding model name.
    - `NEO4J_URI`: Optional Neo4j connection URI.
    - `NEO4J_USER`: Optional Neo4j username.
    - `NEO4J_PASSWORD`: Optional Neo4j password.
