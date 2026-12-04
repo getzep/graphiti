@@ -502,7 +502,7 @@ the read and the save of one apply loses its change.
 
 **C7b. Host hook.** If `before_commit_write` is set, the commit calls it with
 the change set. The hook returns the change set to write. The hook can raise
-`ChangeSetRejected`. The unit then fails and releases its position.
+any exception. The unit then fails and releases its position.
 
 **C7c. Make the final change set durable.** `save_final(group_id, seq, fence,
 payload)`. This call is before the first graph write of the commit. After this call the unit
@@ -1027,8 +1027,7 @@ parameter. `AddEpisodeResults.nodes` has the nodes after enrichment.
 commit changed.
 
 Errors, in `graphiti_core/errors.py`, each a subclass of `GraphitiError`:
-`UnitExpiredError`, `UnitInProgressError`, `StaleCommitError`,
-`ChangeSetRejected`.
+`UnitExpiredError`, `UnitInProgressError`, and `StaleCommitError`.
 
 ## 11. Opt-in and limited test
 
@@ -1322,8 +1321,8 @@ database.
 - Write time limit: a unit with less than `write_margin_seconds` to its local
   deadline writes nothing and raises `UnitExpiredError`. On Neo4j, the write
   call gets the remaining time as its transaction timeout.
-- Hooks: a change by `before_commit_write` is in the write.
-  `ChangeSetRejected` fails the unit and releases its position.
+- Hooks: a change by `before_commit_write` is in the write. Any exception
+  from the hook fails the unit and releases its position.
 - Flag: with `concurrent_ingestion=None`, `add_episode` does not import or
   call the scheduler. With `enabled_for_group` that returns `False`, the same
   is true.

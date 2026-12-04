@@ -643,15 +643,7 @@ async def _semantic_candidate_search(
 
 
 async def _embed_queries(clients: GraphitiClients, queries: list[str]) -> list[list[float]]:
-    try:
-        query_vectors = await clients.embedder.create_batch(queries)
-    except NotImplementedError:
-        query_vectors = list(
-            await semaphore_gather(
-                *[clients.embedder.create(input_data=[query]) for query in queries],
-                max_coroutines=getattr(clients, 'max_coroutines', None),
-            )
-        )
+    query_vectors = await clients.embedder.create_batch(queries)
 
     if len(query_vectors) != len(queries):
         raise ValueError(
@@ -1101,10 +1093,7 @@ async def extract_attributes_from_nodes(
     episode: EpisodicNode | list[EpisodicNode] | None = None,
     previous_episodes: list[EpisodicNode] | None = None,
     entity_types: dict[str, type[BaseModel]] | None = None,
-    should_summarize_node: NodeSummaryFilter | None = None,
     edges: list[EntityEdge] | None = None,
-    skip_fact_appending: bool = False,
-    include_type_descriptions: bool = False,
 ) -> list[EntityNode]:
     """Extract attributes, summaries, and embeddings for resolved nodes.
 
@@ -1131,11 +1120,11 @@ async def extract_attributes_from_nodes(
         nodes,
         episode,
         previous_episodes,
-        should_summarize_node,
+        None,
         edges_by_node,
-        skip_fact_appending=skip_fact_appending,
+        skip_fact_appending=False,
         entity_types=entity_types,
-        include_type_descriptions=include_type_descriptions,
+        include_type_descriptions=False,
         clients=clients,
         max_coroutines=getattr(clients, 'max_coroutines', None),
     )

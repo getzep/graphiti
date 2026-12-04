@@ -368,7 +368,6 @@ async def admit_episode(
     source: EpisodeType = EpisodeType.message,
     uuid: str | None = None,
     previous_episode_uuids: list[str] | None = None,
-    wait: WaitFn | None = None,
 ) -> AdmittedUnit:
     """Admit one episode: get its sequence number and make the episode node visible.
 
@@ -381,11 +380,10 @@ async def admit_episode(
     then writes nothing, and it calls no store method that changes state.
     """
     group_id, driver, clients = graphiti._resolve_request_scope(group_id)
-    wait = wait or _default_wait(config)
 
     with graphiti.tracer.start_span('ingest.admit') as span:
         start = time.time()
-        admission = await _begin_admit(store, config, group_id, unit_id, wait)
+        admission = await _begin_admit(store, config, group_id, unit_id, _default_wait(config))
         seq = admission.seq
         admitted_at = time.time()
         try:
@@ -470,7 +468,6 @@ async def admit_bulk(
     unit_id: str,
     group_id: str,
     bulk_episodes: list[RawEpisode],
-    wait: WaitFn | None = None,
 ) -> AdmittedUnit:
     """Admit one bulk call as one unit with one sequence number.
 
@@ -481,11 +478,10 @@ async def admit_bulk(
     then writes nothing, and it calls no store method that changes state.
     """
     group_id, driver, clients = graphiti._resolve_request_scope(group_id)
-    wait = wait or _default_wait(config)
 
     with graphiti.tracer.start_span('ingest.admit') as span:
         start = time.time()
-        admission = await _begin_admit(store, config, group_id, unit_id, wait)
+        admission = await _begin_admit(store, config, group_id, unit_id, _default_wait(config))
         seq = admission.seq
         admitted_at = time.time()
         try:
@@ -1312,9 +1308,6 @@ async def _write_saga_links(
             # The saga is new. Its node is the first saga write. A second apply reads
             # the node that the first apply wrote.
             await asyncio.wait_for(saga_ops.save(driver, saga_node), await write_budget())
-    else:
-        if saga_node.group_id != change_set.group_id:
-            raise NodeNotFoundError(change_set.saga_node.uuid)
     for link in links:
         if link.previous_episode_uuid is not None and link.next_episode_edge_uuid is not None:
             next_episode_edge = NextEpisodeEdge(
@@ -1567,15 +1560,6 @@ async def _build_saga_links(
         # Serial ingestion uses the object of the caller and saves it after the edges.
         if saga.group_id != unit.group_id:
             raise ValueError(f'saga {saga.uuid} does not belong to group {unit.group_id}')
-        try:
-            stored_saga = await require_saga_node_ops(driver).get_by_uuid(
-                driver, saga.uuid, unit.group_id
-            )
-        except NodeNotFoundError:
-            pass
-        else:
-            if stored_saga.group_id != unit.group_id:
-                raise NodeNotFoundError(saga.uuid)
         saga_node = saga.model_copy()
     if previous_episode_uuid is None and not create_saga:
         previous_episode_uuid = await graphiti._saga_get_previous_episode_uuid(

@@ -1087,48 +1087,6 @@ async def test_batch_summaries_selective_callback():
 
 
 @pytest.mark.asyncio
-async def test_extract_attributes_from_nodes_with_callback():
-    """Test that callback is properly passed through extract_attributes_from_nodes."""
-    clients, _ = _make_clients()
-    clients.llm_client.generate_response = AsyncMock(return_value={'summaries': []})
-    clients.embedder.create = AsyncMock(return_value=[0.1, 0.2, 0.3])
-    clients.embedder.create_batch = AsyncMock(return_value=[[0.1, 0.2, 0.3], [0.4, 0.5, 0.6]])
-
-    node1 = EntityNode(name='Node1', group_id='group', labels=['Entity', 'User'], summary='Old1')
-    node2 = EntityNode(name='Node2', group_id='group', labels=['Entity', 'Topic'], summary='Old2')
-
-    episode = _make_episode()
-
-    call_tracker = []
-
-    # Callback that tracks which nodes it's called with
-    async def tracking_filter(n: EntityNode) -> bool:
-        call_tracker.append(n.name)
-        return 'User' not in n.labels
-
-    results = await extract_attributes_from_nodes(
-        clients,
-        [node1, node2],
-        episode=episode,
-        previous_episodes=[],
-        entity_types=None,
-        should_summarize_node=tracking_filter,
-    )
-
-    # Callback should have been called for both nodes
-    assert len(call_tracker) == 2
-    assert 'Node1' in call_tracker
-    assert 'Node2' in call_tracker
-
-    # Both nodes should keep old summaries (short summary optimization skips LLM)
-    node1_result = next(n for n in results if n.name == 'Node1')
-    node2_result = next(n for n in results if n.name == 'Node2')
-
-    assert node1_result.summary == 'Old1'
-    assert node2_result.summary == 'Old2'
-
-
-@pytest.mark.asyncio
 async def test_extract_attributes_from_nodes_keeps_initial_nulls_from_response():
     class Patient(BaseModel):
         first_name: str | None = None
@@ -1152,16 +1110,12 @@ async def test_extract_attributes_from_nodes_keeps_initial_nulls_from_response()
         summary='Existing summary',
     )
 
-    async def skip_summary(_node: EntityNode) -> bool:
-        return False
-
     results = await extract_attributes_from_nodes(
         clients,
         [node],
         episode=_make_episode(),
         previous_episodes=[],
         entity_types={'Patient': Patient},
-        should_summarize_node=skip_summary,
     )
 
     assert results[0].attributes == {

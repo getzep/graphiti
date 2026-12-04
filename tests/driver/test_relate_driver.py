@@ -154,8 +154,6 @@ async def test_provider_identity_and_operations(driver: RelateDriver):
     assert GraphProvider.RELATE.value == 'relate'
     assert driver.provider == GraphProvider.RELATE
     assert driver.default_group_id == ''
-    assert driver.fulltext_syntax == ''
-
     assert isinstance(driver.entity_node_ops, EntityNodeOperations)
     assert isinstance(driver.episode_node_ops, EpisodeNodeOperations)
     assert isinstance(driver.community_node_ops, CommunityNodeOperations)
@@ -693,7 +691,7 @@ async def test_search_ops_and_bfs_depth_clamping(driver: RelateDriver):
     assert [e.uuid for e in ft_edges] == ['s-edge']
 
     ft_eps = await driver.search_ops.episode_fulltext_search(
-        driver, 'Relate', filters, group_ids=['g-search']
+        driver, 'Relate', group_ids=['g-search']
     )
     assert [e.uuid for e in ft_eps] == ['s-ep']
 
@@ -707,8 +705,12 @@ async def test_search_ops_and_bfs_depth_clamping(driver: RelateDriver):
     )
     assert [n.uuid for n in sim_nodes] == ['s-1']
 
+    edge_filters = SearchFilters(
+        edge_source_node_uuids=['s-1'],
+        edge_target_node_uuids=['s-2'],
+    )
     sim_edges = await driver.search_ops.edge_similarity_search(
-        driver, [1.0, 0.0, 0.0], 's-1', 's-2', filters, group_ids=['g-search'], min_score=0.5
+        driver, [1.0, 0.0, 0.0], edge_filters, group_ids=['g-search'], min_score=0.5
     )
     assert [e.uuid for e in sim_edges] == ['s-edge']
 
@@ -747,6 +749,7 @@ async def test_search_ops_and_bfs_depth_clamping(driver: RelateDriver):
         e.uuid
         for e in await utils_edge_bfs_search(driver, ['s-1'], 600, filters, group_ids=['g-search'])
     ] == ['s-edge']
+
 
 async def test_transactions_sessions_and_file_persistence(tmp_path: Path):
     db_path = tmp_path / 'graphiti_relate_store'

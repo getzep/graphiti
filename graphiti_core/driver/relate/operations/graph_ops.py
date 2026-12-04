@@ -250,7 +250,7 @@ class RelateGraphMaintenanceOperations(GraphMaintenanceOperations):
     ) -> None:
         await driver.episode_node_ops.save_bulk_records(driver, episodes, tx)
         await driver.entity_node_ops.save_bulk_records(driver, nodes, tx)
-        await driver.episodic_edge_ops.save_bulk(driver, episodic_edges, tx, 100)
+        await driver.episodic_edge_ops.save_bulk(driver, episodic_edges, tx)
         await driver.entity_edge_ops.save_bulk_records(driver, edges, tx)
 
     async def update_entity_nodes_bulk(

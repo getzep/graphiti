@@ -58,7 +58,6 @@ class RelateSagaNodeOperations(SagaNodeOperations):
         executor: QueryExecutor,
         nodes: list[SagaNode],
         tx: Transaction | None = None,
-        batch_size: int = 100,  # noqa: ARG002
     ) -> None:
         for node in nodes:
             await self.save(executor, node, tx=tx)

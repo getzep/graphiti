@@ -72,7 +72,6 @@ class RelateEntityEdgeOperations(EntityEdgeOperations):
         executor: QueryExecutor,
         edges: list[EntityEdge],
         tx: Transaction | None = None,
-        batch_size: int = 100,  # noqa: ARG002
     ) -> None:
         if not edges:
             return
@@ -316,7 +315,6 @@ class RelateEntityEdgeOperations(EntityEdgeOperations):
         executor: QueryExecutor,
         edges: list[EntityEdge],
         group_id: str,
-        batch_size: int = 100,  # noqa: ARG002
     ) -> None:
         if not edges:
             return

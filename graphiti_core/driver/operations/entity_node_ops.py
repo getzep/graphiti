@@ -50,7 +50,6 @@ class EntityNodeOperations(ABC):
         executor: QueryExecutor,
         nodes: list[EntityNode],
         tx: Transaction | None = None,
-        batch_size: int = 100,
     ) -> None: ...
 
     @abstractmethod
@@ -136,7 +135,7 @@ class EntityNodeOperations(ABC):
             + get_entity_node_return_query(provider),
             **parameters,
         )
-        return [get_entity_node_from_record(record, provider) for record in records]
+        return [get_entity_node_from_record(record) for record in records]
 
     async def get_by_attribute_values(
         self,
@@ -182,7 +181,7 @@ class EntityNodeOperations(ABC):
             parameters['routing_'] = 'r'
 
         records, _, _ = await executor.execute_query(query, **parameters)
-        return [get_entity_node_from_record(record, provider) for record in records]
+        return [get_entity_node_from_record(record) for record in records]
 
     @abstractmethod
     async def load_embeddings(
@@ -198,5 +197,4 @@ class EntityNodeOperations(ABC):
         executor: QueryExecutor,
         nodes: list[EntityNode],
         group_id: str,
-        batch_size: int = 100,
     ) -> None: ...

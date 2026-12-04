@@ -38,7 +38,7 @@ from graphiti_core.utils.maintenance.node_operations import (
     _filter_entity_types_context,
 )
 from graphiti_core.utils.maintenance.temporal_edge_utils import apply_extracted_timestamps
-from graphiti_core.utils.text_utils import concatenate_episodes, concatenate_timeline
+from graphiti_core.utils.text_utils import concatenate_episodes
 
 logger = logging.getLogger(__name__)
 
@@ -66,7 +66,6 @@ async def extract_nodes_and_edges(
     edge_types: dict[str, type[BaseModel]] | None = None,
     strict_edge_types: bool = False,
     custom_extraction_instructions: str | None = None,
-    timeline: list[EpisodicNode] | None = None,
 ) -> tuple[list[EntityNode], list[EntityEdge], dict[str, list[int]]]:
     """Extract entity nodes and relationship facts in a single LLM call.
 
@@ -94,9 +93,6 @@ async def extract_nodes_and_edges(
         Whether to discard edges that do not use one of the provided edge_types.
     custom_extraction_instructions : str | None
         Additional extraction instructions.
-    timeline : list[EpisodicNode] | None
-        Ordered span containing the episodes plus interleaved context-only turns.
-        When None, the episodes render alone.
 
     Returns
     -------
@@ -133,9 +129,7 @@ async def extract_nodes_and_edges(
 
     # Build context for the combined prompt
     context = {
-        'episode_content': (
-            concatenate_timeline(episodes, timeline) if timeline else concatenate_episodes(episodes)
-        ),
+        'episode_content': concatenate_episodes(episodes),
         'previous_episodes': [
             {
                 'content': ep.content,

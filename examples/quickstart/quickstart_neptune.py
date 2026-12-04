@@ -75,8 +75,8 @@ async def main():
 
     try:
         # Initialize the graph database with graphiti's indices. This only needs to be done once.
-        await driver.delete_aoss_indices()
-        await driver._delete_all_data()
+        await driver.delete_all_indexes()
+        await driver.graph_ops.clear_data(driver)
         await graphiti.build_indices_and_constraints()
 
         #################################################

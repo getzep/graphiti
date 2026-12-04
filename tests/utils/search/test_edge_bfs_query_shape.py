@@ -31,7 +31,6 @@ class RecordingDriver:
 
     provider = GraphProvider.NEO4J
     search_ops = SearchOperations()
-    fulltext_syntax = ''
 
     def __init__(self):
         self.cypher_query = ''

@@ -50,3 +50,27 @@ Graphiti continues to read its environment variables, for example `OPENAI_API_KE
 ## OpenAI client defaults
 
 `OpenAIGenericClient` and `OpenAIRerankerClient` use `gpt-6-luna` as their default model. Set `LLMConfig(model=...)` to use another model.
+
+## Removed helpers and parameters
+
+Graphiti 1.0 removes these helpers and constants:
+
+- `DEFAULT_PAGE_LIMIT`, `get_default_group_id`, and `SAGA_SUMMARY_MAX_EPISODE_BYTES`.
+- `EdgesNotFoundError`, `GroupsEdgesNotFoundError`, and `GroupsNodesNotFoundError`.
+- `ChangeSetRejected` and `GraphMaintenanceOperations.determine_entity_community`.
+- `get_saga_node_save_bulk_query`, `filter_existing_duplicate_of_edges`, and `concatenate_timeline`.
+- `hybrid_node_search`, `get_relevant_nodes`, `get_relevant_edges`, and `get_edge_invalidation_candidates`.
+
+Remove imports and calls to these names. Use explicit group IDs instead of `get_default_group_id`. A change-set hook can raise any exception. The graph maintenance API has no replacement for `determine_entity_community`.
+
+The base driver and the FalkorDB driver no longer define `fulltext_syntax`. The Relate driver retains its driver-specific attribute. `GraphDriverSession.provider` is removed.
+
+Neptune no longer defines `_delete_all_data`. Call `driver.graph_ops.clear_data(driver)` to clear data.
+
+The Relate driver accepts one query string in `RelateDriverSession.run` and `RelateDriver.execute_query`. The Relate session no longer defines `query_timeout_ms`. Remove `provider` from calls to `get_entity_node_from_record` and `get_entity_edge_from_record`.
+
+Remove `batch_size` from `save_bulk` and `load_embeddings_bulk`. Keep `batch_size` on delete methods. Remove `search_filter` from `episode_fulltext_search`. Remove `wait` from `admit_episode` and `admit_bulk`.
+
+`extract_nodes_and_edges` no longer accepts `timeline`. Remove `default_max_length` from `cap_string_attributes` and `apply_capped_attributes`. The public `extract_attributes_from_nodes` function no longer accepts `should_summarize_node`, `skip_fact_appending`, or `include_type_descriptions`. Call `to_prompt_json(data)` with one argument.
+
+`edge_similarity_search` no longer accepts `source_node_uuid` or `target_node_uuid`. Set `SearchFilters.edge_source_node_uuids` and `SearchFilters.edge_target_node_uuids` instead.

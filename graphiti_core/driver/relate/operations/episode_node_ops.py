@@ -68,7 +68,6 @@ class RelateEpisodeNodeOperations(EpisodeNodeOperations):
         executor: QueryExecutor,
         nodes: list[EpisodicNode],
         tx: Transaction | None = None,
-        batch_size: int = 100,  # noqa: ARG002
     ) -> None:
         if not nodes:
             return

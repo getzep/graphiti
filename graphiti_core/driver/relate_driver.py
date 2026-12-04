@@ -92,15 +92,7 @@ def _prepare_param_value(value: Any) -> Any:
 def _extract_params(kwargs: Mapping[str, Any]) -> dict[str, Any]:
     raw = dict(kwargs)
     raw.pop('routing_', None)
-    raw.pop('database_', None)
-    nested_params = raw.pop('params', None)
-
-    merged: dict[str, Any] = {}
-    if isinstance(nested_params, Mapping):
-        merged.update(nested_params)
-    merged.update(raw)
-
-    return {key: _prepare_param_value(value) for key, value in merged.items()}
+    return {key: _prepare_param_value(value) for key, value in raw.items()}
 
 
 def _convert_result_value(value: Any) -> Any:
@@ -141,12 +133,9 @@ def _format_query_result(result: QueryResult) -> tuple[list[dict[str, Any]], lis
 
 
 class RelateDriverSession(GraphDriverSession):
-    provider = GraphProvider.RELATE
-
     def __init__(self, driver: RelateDriver):
         self._driver = driver
         self._active_tx: RelateTransaction | None = None
-        self.query_timeout_ms: int | None = None
 
     async def __aenter__(self) -> RelateDriverSession:
         return self
@@ -167,25 +156,10 @@ class RelateDriverSession(GraphDriverSession):
             finally:
                 self._active_tx = None
 
-    async def run(self, query: str | list[Any], **kwargs: Any) -> Any:
-        if isinstance(query, list):
-            last_result: Any = ([], [], None)
-            for item in query:
-                if isinstance(item, tuple):
-                    cypher, params = item
-                else:
-                    cypher, params = str(item), kwargs
-                if self._active_tx is not None:
-                    last_result = await self._driver._execute_in_tx(
-                        self._active_tx, str(cypher), params
-                    )
-                else:
-                    last_result = await self._driver.execute_query(str(cypher), **params)
-            return last_result
-
+    async def run(self, query: str, **kwargs: Any) -> Any:
         if self._active_tx is not None:
-            return await self._driver._execute_in_tx(self._active_tx, str(query), kwargs)
-        return await self._driver.execute_query(str(query), **kwargs)
+            return await self._driver._execute_in_tx(self._active_tx, query, kwargs)
+        return await self._driver.execute_query(query, **kwargs)
 
 
 class _RelateTransaction(Transaction):
@@ -334,19 +308,9 @@ class RelateDriver(GraphDriver):
 
     async def execute_query(
         self,
-        cypher_query_: str | list[Any],
+        cypher_query_: str,
         **kwargs: Any,
     ) -> tuple[list[dict[str, Any]], list[str], None]:
-        if isinstance(cypher_query_, list):
-            last_result: tuple[list[dict[str, Any]], list[str], None] = ([], [], None)
-            for item in cypher_query_:
-                if isinstance(item, tuple):
-                    cypher, params = item
-                else:
-                    cypher, params = str(item), kwargs
-                last_result = await self.execute_query(str(cypher), **params)
-            return last_result
-
         store = await self._ensure_store()
         translated = translate_relate_query(cypher_query_)
         params = _extract_params(kwargs)

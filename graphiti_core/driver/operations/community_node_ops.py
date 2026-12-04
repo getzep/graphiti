@@ -35,7 +35,6 @@ class CommunityNodeOperations(ABC):
         executor: QueryExecutor,
         nodes: list[CommunityNode],
         tx: Transaction | None = None,
-        batch_size: int = 100,
     ) -> None: ...
 
     @abstractmethod

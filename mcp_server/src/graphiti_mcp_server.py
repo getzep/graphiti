@@ -10,6 +10,7 @@ import logging
 import os
 import sys
 from datetime import UTC, datetime
+from importlib.metadata import version
 from pathlib import Path
 from typing import Any, Optional
 from uuid import uuid4
@@ -220,18 +221,12 @@ def _client_for_group(client: Graphiti, group_id: str) -> Graphiti:
     return scoped
 
 
-# Global client for backward compatibility
-graphiti_client: Graphiti | None = None
-semaphore: asyncio.Semaphore
-
-
 class GraphitiService:
     """Graphiti service using the unified configuration system."""
 
     def __init__(self, config: GraphitiConfig, semaphore_limit: int = 10):
         self.config = config
         self.semaphore_limit = semaphore_limit
-        self.semaphore = asyncio.Semaphore(semaphore_limit)
         self.client: Graphiti | None = None
         self.entity_types: dict[str, type[BaseModel]] | None = None
         self.edge_types: dict[str, type[BaseModel]] | None = None
@@ -1186,7 +1181,7 @@ async def health_check(request) -> JSONResponse:
 
 async def initialize_server() -> ServerConfig:
     """Parse CLI arguments and initialize the Graphiti server configuration."""
-    global config, graphiti_service, queue_service, graphiti_client, semaphore
+    global config, graphiti_service, queue_service
 
     parser = argparse.ArgumentParser(
         description='Run the Graphiti MCP server with YAML configuration support'
@@ -1282,19 +1277,8 @@ async def initialize_server() -> ServerConfig:
     logger.info(f'  - Transport: {config.server.transport}')
 
     # Log graphiti-core version
-    try:
-        import graphiti_core
-
-        graphiti_version = getattr(graphiti_core, '__version__', 'unknown')
-        logger.info(f'  - Graphiti Core: {graphiti_version}')
-    except Exception:
-        # Check for Docker-stored version file
-        version_file = Path('/app/.graphiti-core-version')
-        if version_file.exists():
-            graphiti_version = version_file.read_text().strip()
-            logger.info(f'  - Graphiti Core: {graphiti_version}')
-        else:
-            logger.info('  - Graphiti Core: version unavailable')
+    graphiti_version = version('graphiti-core')
+    logger.info(f'  - Graphiti Core: {graphiti_version}')
 
     # Handle graph destruction if requested
     if hasattr(config, 'destroy_graph') and config.destroy_graph:
@@ -1310,12 +1294,9 @@ async def initialize_server() -> ServerConfig:
     queue_service = QueueService()
     await graphiti_service.initialize()
 
-    # Set global client for backward compatibility
-    graphiti_client = await graphiti_service.get_client()
-    semaphore = graphiti_service.semaphore
-
     # Initialize queue service with the client
-    queue_service.initialize(graphiti_client)
+    client = await graphiti_service.get_client()
+    queue_service.initialize(client)
 
     # Return MCP configuration for transport
     return config.server

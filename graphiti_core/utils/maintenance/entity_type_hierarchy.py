@@ -173,11 +173,7 @@ async def classify_entity_subtypes(
                     extra={'node_uuid': node.uuid, 'exception_type': type(exc).__name__},
                 )
                 return
-            subtype_index = (
-                result.get('subtype_index')
-                if isinstance(result, dict)
-                else getattr(result, 'subtype_index', 0)
-            )
+            subtype_index = result.get('subtype_index')
             if not isinstance(subtype_index, int) or not 1 <= subtype_index <= len(candidates):
                 return
             current = candidates[subtype_index - 1]

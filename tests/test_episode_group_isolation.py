@@ -494,7 +494,7 @@ async def test_relate_node_embedding_load_partitions_candidates_by_group():
     ]
     calls = []
 
-    async def load_embeddings(driver, group_nodes, group_id, batch_size):
+    async def load_embeddings(driver, group_nodes, group_id):
         calls.append((group_id, group_nodes))
         for node in group_nodes:
             node.name_embedding = [1.0]
@@ -533,7 +533,7 @@ async def test_relate_edge_embedding_load_partitions_candidates_by_group():
     ]
     calls = []
 
-    async def load_embeddings(driver, group_edges, group_id, batch_size):
+    async def load_embeddings(driver, group_edges, group_id):
         calls.append((group_id, group_edges))
         for edge in group_edges:
             edge.fact_embedding = [1.0]

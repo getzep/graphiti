@@ -6,7 +6,7 @@ from graphiti_core import Graphiti  # type: ignore
 from graphiti_core.driver.driver import GraphDriver  # type: ignore
 from graphiti_core.driver.neo4j_driver import Neo4jDriver  # type: ignore
 from graphiti_core.edges import EntityEdge  # type: ignore
-from graphiti_core.errors import EdgeNotFoundError, GroupsEdgesNotFoundError, NodeNotFoundError
+from graphiti_core.errors import EdgeNotFoundError, NodeNotFoundError
 from graphiti_core.llm_client import (  # type: ignore
     LLMConfig,
     LLMRuntime,
@@ -49,11 +49,7 @@ class ZepGraphiti(Graphiti):
             raise HTTPException(status_code=404, detail=e.message) from e
 
     async def delete_group(self, group_id: str):
-        try:
-            edges = await EntityEdge.get_by_group_ids(self.driver, [group_id])
-        except GroupsEdgesNotFoundError:
-            logger.warning(f'No edges found for group {group_id}')
-            edges = []
+        edges = await EntityEdge.get_by_group_ids(self.driver, [group_id])
 
         nodes = await EntityNode.get_by_group_ids(self.driver, [group_id])
 

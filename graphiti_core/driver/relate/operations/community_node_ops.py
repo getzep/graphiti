@@ -59,7 +59,6 @@ class RelateCommunityNodeOperations(CommunityNodeOperations):
         executor: QueryExecutor,
         nodes: list[CommunityNode],
         tx: Transaction | None = None,
-        batch_size: int = 100,  # noqa: ARG002
     ) -> None:
         for node in nodes:
             await self.save(executor, node, tx=tx)

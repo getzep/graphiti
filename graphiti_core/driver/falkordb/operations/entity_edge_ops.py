@@ -69,7 +69,6 @@ class FalkorEntityEdgeOperations(EntityEdgeOperations):
         executor: QueryExecutor,
         edges: list[EntityEdge],
         tx: Transaction | None = None,
-        batch_size: int = 100,  # noqa: ARG002
     ) -> None:
         prepared: list[dict[str, Any]] = []
         for edge in edges:
@@ -303,7 +302,6 @@ class FalkorEntityEdgeOperations(EntityEdgeOperations):
         executor: QueryExecutor,
         edges: list[EntityEdge],
         group_id: str,
-        batch_size: int = 100,  # noqa: ARG002
     ) -> None:
         uuids = [e.uuid for e in edges]
         query = """

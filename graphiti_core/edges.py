@@ -23,7 +23,6 @@ from uuid import uuid4
 
 from pydantic import BaseModel, Field
 
-from graphiti_core.driver.driver import GraphProvider
 from graphiti_core.embedder import EmbedderClient
 from graphiti_core.helpers import parse_db_date
 from graphiti_core.nodes import Node
@@ -111,17 +110,7 @@ class NextEpisodeEdge(Edge):
 
 
 # Edge helpers
-def get_episodic_edge_from_record(record: Any) -> EpisodicEdge:
-    return EpisodicEdge(
-        uuid=record['uuid'],
-        group_id=record['group_id'],
-        source_node_uuid=record['source_node_uuid'],
-        target_node_uuid=record['target_node_uuid'],
-        created_at=parse_db_date(record['created_at']),  # type: ignore
-    )
-
-
-def get_entity_edge_from_record(record: Any, provider: GraphProvider) -> EntityEdge:
+def get_entity_edge_from_record(record: Any) -> EntityEdge:
     episodes = record['episodes']
     attributes = record['attributes']
     attributes.pop('uuid', None)
@@ -156,36 +145,6 @@ def get_entity_edge_from_record(record: Any, provider: GraphProvider) -> EntityE
     )
 
     return edge
-
-
-def get_community_edge_from_record(record: Any):
-    return CommunityEdge(
-        uuid=record['uuid'],
-        group_id=record['group_id'],
-        source_node_uuid=record['source_node_uuid'],
-        target_node_uuid=record['target_node_uuid'],
-        created_at=parse_db_date(record['created_at']),  # type: ignore
-    )
-
-
-def get_has_episode_edge_from_record(record: Any) -> HasEpisodeEdge:
-    return HasEpisodeEdge(
-        uuid=record['uuid'],
-        group_id=record['group_id'],
-        source_node_uuid=record['source_node_uuid'],
-        target_node_uuid=record['target_node_uuid'],
-        created_at=parse_db_date(record['created_at']),  # type: ignore
-    )
-
-
-def get_next_episode_edge_from_record(record: Any) -> NextEpisodeEdge:
-    return NextEpisodeEdge(
-        uuid=record['uuid'],
-        group_id=record['group_id'],
-        source_node_uuid=record['source_node_uuid'],
-        target_node_uuid=record['target_node_uuid'],
-        created_at=parse_db_date(record['created_at']),  # type: ignore
-    )
 
 
 async def create_entity_edge_embeddings(embedder: EmbedderClient, edges: list[EntityEdge]):

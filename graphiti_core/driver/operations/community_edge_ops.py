@@ -35,7 +35,6 @@ class CommunityEdgeOperations(ABC):
         executor: QueryExecutor,
         edges: list[CommunityEdge],
         tx: Transaction | None = None,
-        batch_size: int = 100,
     ) -> None: ...
 
     @abstractmethod

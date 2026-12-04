@@ -20,7 +20,7 @@ from graphiti_core.driver.operation_utils import (
     require_episode_node_ops,
 )
 from graphiti_core.edges import EntityEdge
-from graphiti_core.errors import EdgeNotFoundError, EdgesNotFoundError, NodeNotFoundError
+from graphiti_core.errors import EdgeNotFoundError, NodeNotFoundError
 from graphiti_core.graphiti_types import GraphitiClients
 from graphiti_core.nodes import EntityNode, EpisodicNode
 from graphiti_core.utils.maintenance.edge_operations import gather_edge_candidates
@@ -100,5 +100,5 @@ class GraphReader:
             return await require_entity_edge_ops(self.clients.driver).get_by_uuids(
                 self.clients.driver, uuids, group_id=group_id
             )
-        except (EdgeNotFoundError, EdgesNotFoundError):
+        except EdgeNotFoundError:
             return []

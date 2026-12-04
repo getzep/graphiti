@@ -72,7 +72,6 @@ class NeptuneCommunityNodeOperations(CommunityNodeOperations):
         executor: QueryExecutor,
         nodes: list[CommunityNode],
         tx: Transaction | None = None,
-        batch_size: int = 100,
     ) -> None:
         # Community nodes saved individually since bulk query not in existing codebase
         for node in nodes:

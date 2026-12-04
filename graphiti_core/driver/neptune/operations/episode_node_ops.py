@@ -68,7 +68,6 @@ class NeptuneEpisodeNodeOperations(EpisodeNodeOperations):
         executor: QueryExecutor,
         nodes: list[EpisodicNode],
         tx: Transaction | None = None,
-        batch_size: int = 100,
     ) -> None:
         episodes = []
         for node in nodes:

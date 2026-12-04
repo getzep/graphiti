@@ -49,8 +49,6 @@ class GraphProvider(Enum):
 
 
 class GraphDriverSession(ABC):
-    provider: GraphProvider
-
     async def __aenter__(self):
         return self
 
@@ -73,9 +71,6 @@ class GraphDriverSession(ABC):
 
 class GraphDriver(QueryExecutor, ABC):
     provider: GraphProvider
-    fulltext_syntax: str = (
-        ''  # Neo4j (default) syntax does not require a prefix for fulltext queries
-    )
     _database: str
     default_group_id: str = ''
 

@@ -67,19 +67,7 @@ async def main():
         llm_runtime=llm_runtime,
     )
     messages = get_wizard_of_oz_messages()
-    print(messages)
-    print(len(messages))
     now = datetime.now(UTC)
-    # episodes: list[BulkEpisode] = [
-    #     BulkEpisode(
-    #         name=f'Chapter {i + 1}',
-    #         content=chapter['content'],
-    #         source_description='Wizard of Oz Transcript',
-    #         episode_type='string',
-    #         reference_time=now + timedelta(seconds=i * 10),
-    #     )
-    #     for i, chapter in enumerate(messages[0:50])
-    # ]
 
     # await clear_data(client.driver)
     # await client.build_indices_and_constraints()
