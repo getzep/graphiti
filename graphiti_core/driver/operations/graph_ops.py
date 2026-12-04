@@ -26,9 +26,9 @@ from graphiti_core.driver.query_executor import QueryExecutor
 from graphiti_core.edges import EpisodicEdge
 from graphiti_core.helpers import semaphore_gather
 from graphiti_core.models.edges.edge_db_queries import (
+    EPISODIC_EDGE_SAVE_BULK,
     get_entity_edge_save_bulk_query,
     get_entity_edge_update_bulk_query,
-    get_episodic_edge_save_bulk_query,
 )
 from graphiti_core.models.nodes.node_db_queries import (
     COMMUNITY_NODE_RETURN,
@@ -331,7 +331,7 @@ class GraphMaintenanceOperations:
             nodes=nodes,
         )
         await tx.run(
-            get_episodic_edge_save_bulk_query(driver.provider),
+            EPISODIC_EDGE_SAVE_BULK,
             episodic_edges=[edge.model_dump() for edge in episodic_edges],
         )
         await tx.run(

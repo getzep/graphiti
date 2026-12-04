@@ -20,15 +20,15 @@ import logging
 from typing import Any, Generic, TypeVar
 
 from graphiti_core.driver.driver import GraphDriver, GraphProvider
+from graphiti_core.driver.operations.query_runner import _run
 from graphiti_core.driver.query_executor import QueryExecutor, Transaction
 from graphiti_core.edges import HasEpisodeEdge, NextEpisodeEdge
 from graphiti_core.errors import EdgeNotFoundError
 from graphiti_core.helpers import parse_db_date
 from graphiti_core.models.edges.edge_db_queries import (
-    HAS_EPISODE_EDGE_RETURN,
     HAS_EPISODE_EDGE_SAVE,
-    NEXT_EPISODE_EDGE_RETURN,
     NEXT_EPISODE_EDGE_SAVE,
+    SIMPLE_EDGE_RETURN,
 )
 
 logger = logging.getLogger(__name__)
@@ -48,17 +48,6 @@ class SimpleEdgeOperations(Generic[EdgeT]):
     route_reads = False
     route_falkordb_groups = False
     skip_empty_uuids = False
-
-    async def _run(
-        self,
-        executor: QueryExecutor,
-        tx: Transaction | None,
-        query: str,
-        **params: Any,
-    ) -> Any:
-        if tx is not None:
-            return await tx.run(query, **params)
-        return await executor.execute_query(query, **params)
 
     def _edge_from_record(self, record: Any) -> EdgeT:
         return self.edge_type(
@@ -85,7 +74,7 @@ class SimpleEdgeOperations(Generic[EdgeT]):
             'group_id': edge.group_id,
             'created_at': edge.created_at,
         }
-        await self._run(executor, tx, self.save_query, **params)
+        await _run(executor, tx, self.save_query, **params)
         logger.debug(f'Saved Edge to Graph: {edge.uuid}')
 
     async def save_bulk(
@@ -107,7 +96,7 @@ class SimpleEdgeOperations(Generic[EdgeT]):
             MATCH (n:{self.source_label})-[e:{self.relationship_type} {{uuid: $uuid, group_id: $group_id}}]->(m:{self.target_label})
             DELETE e
         """
-        await self._run(executor, tx, query, uuid=edge.uuid, group_id=edge.group_id)
+        await _run(executor, tx, query, uuid=edge.uuid, group_id=edge.group_id)
         logger.debug(f'Deleted Edge: {edge.uuid}')
 
     async def delete_by_uuids(
@@ -124,7 +113,7 @@ class SimpleEdgeOperations(Generic[EdgeT]):
             WHERE e.uuid IN $uuids AND e.group_id = $group_id
             DELETE e
         """
-        await self._run(executor, tx, query, uuids=uuids, group_id=group_id)
+        await _run(executor, tx, query, uuids=uuids, group_id=group_id)
 
     async def delete_by_group_id(
         self,
@@ -138,7 +127,7 @@ class SimpleEdgeOperations(Generic[EdgeT]):
             WHERE r.group_id = $group_id
             DELETE r
         """
-        await self._run(executor, tx, query, group_id=group_id)
+        await _run(executor, tx, query, group_id=group_id)
 
     async def get_by_uuid(self, executor: QueryExecutor, uuid: str, group_id: str) -> EdgeT:
         query = (
@@ -247,7 +236,7 @@ class HasEpisodeEdgeOperationsBase(SimpleEdgeOperations[HasEpisodeEdge]):
     source_param = 'saga_uuid'
     target_param = 'episode_uuid'
     save_query = HAS_EPISODE_EDGE_SAVE
-    return_query = HAS_EPISODE_EDGE_RETURN
+    return_query = SIMPLE_EDGE_RETURN
 
 
 class NextEpisodeEdgeOperationsBase(SimpleEdgeOperations[NextEpisodeEdge]):
@@ -258,4 +247,4 @@ class NextEpisodeEdgeOperationsBase(SimpleEdgeOperations[NextEpisodeEdge]):
     source_param = 'source_episode_uuid'
     target_param = 'target_episode_uuid'
     save_query = NEXT_EPISODE_EDGE_SAVE
-    return_query = NEXT_EPISODE_EDGE_RETURN
+    return_query = SIMPLE_EDGE_RETURN

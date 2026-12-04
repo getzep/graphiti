@@ -24,7 +24,7 @@ from graphiti_core.edges import CommunityEdge
 from graphiti_core.errors import EdgeNotFoundError
 from graphiti_core.helpers import parse_db_date
 from graphiti_core.models.edges.edge_db_queries import (
-    COMMUNITY_EDGE_RETURN,
+    SIMPLE_EDGE_RETURN,
     get_community_edge_save_query,
 )
 
@@ -134,7 +134,7 @@ class FalkorCommunityEdgeOperations(CommunityEdgeOperations):
             MATCH (n:Community)-[e:HAS_MEMBER {uuid: $uuid, group_id: $group_id}]->(m)
             RETURN
             """
-            + COMMUNITY_EDGE_RETURN
+            + SIMPLE_EDGE_RETURN
         )
         records, _, _ = await executor.execute_query(query, uuid=uuid, group_id=group_id)
         edges = [_community_edge_from_record(r) for r in records]
@@ -154,7 +154,7 @@ class FalkorCommunityEdgeOperations(CommunityEdgeOperations):
             WHERE e.uuid IN $uuids AND e.group_id = $group_id
             RETURN
             """
-            + COMMUNITY_EDGE_RETURN
+            + SIMPLE_EDGE_RETURN
         )
         records, _, _ = await executor.execute_query(query, uuids=uuids, group_id=group_id)
         return [_community_edge_from_record(r) for r in records]
@@ -200,7 +200,7 @@ class FalkorCommunityEdgeOperations(CommunityEdgeOperations):
             + """
             RETURN
             """
-            + COMMUNITY_EDGE_RETURN
+            + SIMPLE_EDGE_RETURN
             + """
             ORDER BY e.uuid DESC
             """

@@ -25,7 +25,7 @@ from graphiti_core.edges import CommunityEdge
 from graphiti_core.errors import EdgeNotFoundError
 from graphiti_core.helpers import parse_db_date
 from graphiti_core.models.edges.edge_db_queries import (
-    COMMUNITY_EDGE_RETURN,
+    SIMPLE_EDGE_RETURN,
     get_community_edge_save_query,
 )
 
@@ -133,7 +133,7 @@ class Neo4jCommunityEdgeOperations(CommunityEdgeOperations):
             MATCH (n:Community)-[e:HAS_MEMBER {uuid: $uuid, group_id: $group_id}]->(m)
             RETURN
             """
-            + COMMUNITY_EDGE_RETURN
+            + SIMPLE_EDGE_RETURN
         )
         records, _, _ = await executor.execute_query(
             query, uuid=uuid, group_id=group_id, routing_='r'
@@ -155,7 +155,7 @@ class Neo4jCommunityEdgeOperations(CommunityEdgeOperations):
             WHERE e.uuid IN $uuids AND e.group_id = $group_id
             RETURN
             """
-            + COMMUNITY_EDGE_RETURN
+            + SIMPLE_EDGE_RETURN
         )
         records, _, _ = await executor.execute_query(
             query, uuids=uuids, group_id=group_id, routing_='r'
@@ -180,7 +180,7 @@ class Neo4jCommunityEdgeOperations(CommunityEdgeOperations):
             + """
             RETURN
             """
-            + COMMUNITY_EDGE_RETURN
+            + SIMPLE_EDGE_RETURN
             + """
             ORDER BY e.uuid DESC
             """
