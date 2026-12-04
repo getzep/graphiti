@@ -70,7 +70,6 @@ class BaseOpenAIClient(LLMClient):
         messages: list[ChatCompletionMessageParam],
         temperature: float | None,
         max_tokens: int,
-        response_model: type[BaseModel] | None = None,
     ) -> Any:
         """Create a completion using the specific client implementation."""
         pass

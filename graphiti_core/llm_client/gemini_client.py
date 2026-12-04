@@ -177,8 +177,8 @@ class GeminiClient(LLMClient):
         Precedence order (highest to lowest):
         1. Explicit max_tokens parameter passed to generate_response()
         2. Instance max_tokens set during client initialization
-        3. Model-specific maximum tokens from GEMINI_MODEL_MAX_TOKENS mapping
-        4. DEFAULT_MAX_TOKENS as final fallback
+        3. Model-specific maximum tokens from GEMINI_MODEL_MAX_TOKENS, with
+           DEFAULT_GEMINI_MAX_TOKENS as the fallback
 
         Args:
             requested_max_tokens: The max_tokens parameter passed to generate_response()
