@@ -270,6 +270,8 @@ async def test_pre_resolution_attribute_extraction_skips_shape_validation(monkey
     await extract_attributes_only_from_nodes(
         clients,
         [node],
+        episode=None,
+        previous_episodes=None,
         entity_types={'Person': PersonWithRequiredFields},
         validate_shape=False,
     )

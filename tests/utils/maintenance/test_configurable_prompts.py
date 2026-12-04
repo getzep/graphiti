@@ -340,6 +340,7 @@ async def test_extract_node_attributes_use_injected_prompt_library(monkeypatch):
         clients,
         [EntityNode(name='Alice', group_id='group', labels=['Entity', 'Person'])],
         episode=_make_episode(),
+        previous_episodes=None,
         entity_types={'Person': Person},
     )
 
