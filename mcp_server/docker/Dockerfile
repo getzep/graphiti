@@ -48,8 +48,7 @@ ARG SOCKET_SCAN_ID=
 # Copy project files for dependency installation
 COPY pyproject.toml uv.lock ./
 
-# Remove the local path override for graphiti-core in Docker builds
-# and regenerate lock file to match the PyPI version.
+# Pin graphiti-core to GRAPHITI_CORE_VERSION and regenerate the lock file.
 # When socket_api_key is mounted (official releases), route through sfw.
 RUN --mount=type=secret,id=socket_api_key \
     set -eu; \

@@ -10,7 +10,7 @@ import logging
 import os
 import sys
 from datetime import UTC, datetime
-from importlib.metadata import version
+from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 from typing import Any, Optional
 from uuid import uuid4
@@ -1273,7 +1273,10 @@ async def initialize_server() -> ServerConfig:
     logger.info(f'  - Transport: {config.server.transport}')
 
     # Log graphiti-core version
-    graphiti_version = version('graphiti-core')
+    try:
+        graphiti_version = version('graphiti-core')
+    except PackageNotFoundError:
+        graphiti_version = 'unknown'
     logger.info(f'  - Graphiti Core: {graphiti_version}')
 
     # Handle graph destruction if requested
