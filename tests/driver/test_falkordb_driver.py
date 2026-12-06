@@ -196,6 +196,33 @@ class TestFalkorDriver:
 
     @pytest.mark.asyncio
     @unittest.skipIf(not HAS_FALKORDB, 'FalkorDB is not installed')
+    async def test_execute_query_error_does_not_leak_parameter_values(self):
+        mock_graph = MagicMock()
+        mock_graph.query = AsyncMock(
+            side_effect=Exception(
+                "Invalid input 'RETURN': expected ')', errCtx: CYPHER "
+                '`api_key`="sk-secret" `content`="private text" MATCH (n RETURN n, pos 60'
+            )
+        )
+        self.mock_client.select_graph.return_value = mock_graph
+
+        with (
+            patch('graphiti_core.driver.falkordb_driver.logger') as mock_logger,
+            pytest.raises(Exception) as exc_info,
+        ):
+            await self.driver.execute_query(
+                'MATCH (n RETURN n', api_key='sk-secret', content='private text'
+            )
+
+        logged = mock_logger.error.call_args[0][0]
+        for text in (logged, str(exc_info.value)):
+            assert 'sk-secret' not in text
+            assert 'private text' not in text
+        assert "Invalid input 'RETURN'" in str(exc_info.value)
+        assert "parameter keys: ['api_key', 'content']" in logged
+
+    @pytest.mark.asyncio
+    @unittest.skipIf(not HAS_FALKORDB, 'FalkorDB is not installed')
     async def test_execute_query_converts_datetime_parameters(self):
         """Test that datetime objects in kwargs are converted to ISO strings."""
         mock_graph = MagicMock()
@@ -356,6 +383,21 @@ class TestFalkorDriverSession:
         calls = self.mock_graph.query.call_args_list
         assert calls[0][0] == ('MATCH (n) RETURN n', {'param1': 'value1'})
         assert calls[1][0] == ('CREATE (n:Node)', {'param2': 'value2'})
+
+    @pytest.mark.asyncio
+    @unittest.skipIf(not HAS_FALKORDB, 'FalkorDB is not installed')
+    async def test_run_error_does_not_leak_parameter_values(self):
+        self.mock_graph.query = AsyncMock(
+            side_effect=Exception(
+                'Invalid input, errCtx: CYPHER `token`="sk-secret" MATCH (, pos 9'
+            )
+        )
+
+        with pytest.raises(Exception) as exc_info:
+            await self.session.run('MATCH (', token='sk-secret')
+
+        assert 'sk-secret' not in str(exc_info.value)
+        assert str(exc_info.value) == 'Invalid input, errCtx: <redacted>'
 
     @pytest.mark.asyncio
     @unittest.skipIf(not HAS_FALKORDB, 'FalkorDB is not installed')

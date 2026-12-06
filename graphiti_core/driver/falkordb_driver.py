@@ -87,6 +87,17 @@ def _strip_nul_bytes(value: Any) -> Any:
     return value
 
 
+def _redact_query_error(exc: Exception) -> None:
+    """Drop the parameter values that FalkorDB echoes back in a query error.
+
+    On a syntax error the server appends ``errCtx: CYPHER <param>=<value> ... <query>``
+    to the message, so the values reach every log line and caller that prints the error.
+    """
+    if exc.args and isinstance(exc.args[0], str) and 'errCtx:' in exc.args[0]:
+        message = exc.args[0].split('errCtx:', 1)[0].rstrip(', ')
+        exc.args = (f'{message}, errCtx: <redacted>', *exc.args[1:])
+
+
 class FalkorDriverSession(GraphDriverSession):
     provider = GraphProvider.FALKORDB
 
@@ -97,9 +108,13 @@ class FalkorDriverSession(GraphDriverSession):
         self.query_timeout_ms: int | None = None
 
     async def _query(self, cypher: str, params: Any) -> Any:
-        if self.query_timeout_ms is None:
-            return await self.graph.query(cypher, params)  # type: ignore[reportUnknownArgumentType]
-        return await self.graph.query(cypher, params, timeout=self.query_timeout_ms)  # type: ignore[reportUnknownArgumentType]
+        try:
+            if self.query_timeout_ms is None:
+                return await self.graph.query(cypher, params)  # type: ignore[reportUnknownArgumentType]
+            return await self.graph.query(cypher, params, timeout=self.query_timeout_ms)  # type: ignore[reportUnknownArgumentType]
+        except Exception as e:
+            _redact_query_error(e)
+            raise
 
     async def __aenter__(self):
         return self
@@ -257,7 +272,12 @@ class FalkorDriver(GraphDriver):
                 # check if index already exists
                 logger.info(f'Index already exists: {e}')
                 return None
-            logger.error(f'Error executing FalkorDB query: {e}\n{cypher_query_}\n{params}')
+            _redact_query_error(e)
+            # Log parameter names only; values may contain sensitive data.
+            logger.error(
+                f'Error executing FalkorDB query: {e}\n{cypher_query_}\n'
+                f'parameter keys: {sorted(params)}'
+            )
             raise
 
         # Convert the result header to a list of strings
