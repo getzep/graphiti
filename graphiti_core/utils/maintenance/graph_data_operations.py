@@ -32,6 +32,21 @@ logger = logging.getLogger(__name__)
 
 
 async def clear_data(driver: GraphDriver, group_ids: list[str] | None = None):
+    await _clear_graph_data(driver, group_ids)
+
+    if group_ids and driver.provider == GraphProvider.FALKORDB:
+        # FalkorDB stores each group in its own graph, so also clear each group's graph.
+        # Skip groups that have no graph; cloning a driver for one would create it.
+        existing_graphs = set(await driver.client.list_graphs())  # type: ignore[attr-defined]
+        for group_id in group_ids:
+            if group_id not in existing_graphs:
+                continue
+            group_driver = driver.clone(database=group_id)
+            if group_driver is not driver:
+                await _clear_graph_data(group_driver, [group_id])
+
+
+async def _clear_graph_data(driver: GraphDriver, group_ids: list[str] | None = None):
     if driver.graph_operations_interface:
         try:
             return await driver.graph_operations_interface.clear_data(driver, group_ids)

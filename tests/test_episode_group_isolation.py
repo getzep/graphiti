@@ -600,6 +600,11 @@ async def test_add_triplet_rejects_foreign_edge_uuid_without_saving(monkeypatch)
     graphiti = Graphiti.__new__(Graphiti)
     graphiti.driver = StubDriver()
     graphiti.clients = SimpleNamespace()
+    graphiti._resolve_request_scope = lambda group_id: (  # type: ignore[method-assign]
+        group_id,
+        graphiti.driver,
+        graphiti.clients,
+    )
     graphiti.embedder = object()
 
     with pytest.raises(EdgeNotFoundError, match='edge-b'):
