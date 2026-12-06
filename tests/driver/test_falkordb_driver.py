@@ -789,3 +789,117 @@ class TestFalkorDriverIntegration:
         finally:
             await driver.execute_query('MATCH (n) DETACH DELETE n')
             await driver.close()
+
+    @pytest.mark.asyncio
+    @unittest.skipIf(not HAS_FALKORDB, 'FalkorDB is not installed')
+    async def test_public_clear_data_clears_group_graphs(self):
+        """clear_data(driver, group_ids) must clear each group's own graph.
+
+        Regression test: it only ran the delete in the driver's graph, so groups
+        stored in their own graph were never cleared.
+        """
+        pytest.importorskip('falkordb')
+        from graphiti_core.utils.maintenance.graph_data_operations import clear_data
+
+        falkor_host = os.getenv('FALKORDB_HOST', 'localhost')
+        falkor_port = os.getenv('FALKORDB_PORT', '6379')
+        groups = ['test_clear_route_a', 'test_clear_route_b']
+
+        try:
+            driver = FalkorDriver(host=falkor_host, port=falkor_port)
+            for name in [*groups, 'test_clear_route_missing']:
+                if name in await driver.client.list_graphs():
+                    await driver.client.select_graph(name).delete()
+        except Exception as e:
+            pytest.skip(f'FalkorDB not available for integration test: {e}')
+
+        try:
+            for group in groups:
+                await driver.clone(group).execute_query(
+                    'CREATE (:Entity {uuid: $group, name: $group, group_id: $group})', group=group
+                )
+
+            await clear_data(driver, group_ids=['test_clear_route_a', 'test_clear_route_missing'])
+
+            records_a, _, _ = await driver.clone(groups[0]).execute_query(
+                'MATCH (n) RETURN count(n) AS c'
+            )
+            records_b, _, _ = await driver.clone(groups[1]).execute_query(
+                'MATCH (n) RETURN count(n) AS c'
+            )
+            assert records_a[0]['c'] == 0
+            assert records_b[0]['c'] == 1
+            # clearing a group without a graph must not create one
+            assert 'test_clear_route_missing' not in await driver.client.list_graphs()
+        finally:
+            for name in groups:
+                if name in await driver.client.list_graphs():
+                    await driver.client.select_graph(name).delete()
+            await driver.close()
+
+    @pytest.mark.asyncio
+    @unittest.skipIf(not HAS_FALKORDB, 'FalkorDB is not installed')
+    async def test_add_triplet_writes_to_group_graph(self):
+        """add_triplet must write a non-default group to that group's graph.
+
+        Regression test: it used the shared driver, so the triplet landed in the
+        default graph and searches scoped to the group did not find it.
+        """
+        pytest.importorskip('falkordb')
+        from graphiti_core.cross_encoder.client import CrossEncoderClient
+        from graphiti_core.edges import EntityEdge
+        from graphiti_core.embedder.client import EmbedderClient
+        from graphiti_core.graphiti import Graphiti
+        from graphiti_core.llm_client import LLMClient
+        from graphiti_core.nodes import EntityNode
+        from graphiti_core.utils.datetime_utils import utc_now
+
+        falkor_host = os.getenv('FALKORDB_HOST', 'localhost')
+        falkor_port = os.getenv('FALKORDB_PORT', '6379')
+        group = 'test_add_triplet_route'
+
+        try:
+            driver = FalkorDriver(host=falkor_host, port=falkor_port, database='test_triplet_base')
+            await driver.execute_query('MATCH (n) DETACH DELETE n')
+            if group in await driver.client.list_graphs():
+                await driver.client.select_graph(group).delete()
+        except Exception as e:
+            pytest.skip(f'FalkorDB not available for integration test: {e}')
+
+        embedder = MagicMock(spec=EmbedderClient)
+        embedder.create = AsyncMock(return_value=[0.1, 0.2, 0.3])
+        embedder.create_batch = AsyncMock(side_effect=lambda items: [[0.1, 0.2, 0.3]] * len(items))
+        llm = MagicMock(spec=LLMClient)
+        llm.generate_response = AsyncMock(return_value={})
+        cross_encoder = MagicMock(spec=CrossEncoderClient)
+        cross_encoder.rank = AsyncMock(return_value=[])
+        graphiti = Graphiti(
+            graph_driver=driver, llm_client=llm, embedder=embedder, cross_encoder=cross_encoder
+        )
+
+        try:
+            source = EntityNode(name='Bob', group_id=group, labels=['Entity'])
+            target = EntityNode(name='Beta', group_id=group, labels=['Entity'])
+            edge = EntityEdge(
+                source_node_uuid=source.uuid,
+                target_node_uuid=target.uuid,
+                name='OWNS',
+                fact='Bob owns Beta',
+                group_id=group,
+                created_at=utc_now(),
+            )
+            await graphiti.add_triplet(source, edge, target)
+
+            base_records, _, _ = await driver.execute_query('MATCH (n) RETURN count(n) AS c')
+            group_records, _, _ = await driver.clone(group).execute_query(
+                'MATCH (n:Entity) RETURN count(n) AS c'
+            )
+            assert base_records[0]['c'] == 0
+            assert group_records[0]['c'] == 2
+            hits = await graphiti.search('Bob owns Beta', group_ids=[group])
+            assert [hit.uuid for hit in hits] == [edge.uuid]
+        finally:
+            await driver.execute_query('MATCH (n) DETACH DELETE n')
+            if group in await driver.client.list_graphs():
+                await driver.client.select_graph(group).delete()
+            await driver.close()

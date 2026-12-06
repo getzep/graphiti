@@ -2493,9 +2493,12 @@ class Graphiti:
                 raise ValueError(
                     f'{value_name} {value.uuid} does not belong to group {edge.group_id}'
                 )
+        # Each FalkorDB group lives in its own graph, so read and write through the
+        # group's driver instead of the shared ``self.driver``.
+        _, driver, clients = self._resolve_request_scope(edge.group_id or None)
         if edge.episodes:
             await EpisodicNode.get_by_uuids(
-                self.driver,
+                driver,
                 edge.episodes,
                 group_id=edge.group_id,
                 require_all=True,
@@ -2509,17 +2512,17 @@ class Graphiti:
             await edge.generate_embedding(self.embedder)
 
         try:
-            resolved_source = await EntityNode.get_by_uuid(self.driver, source_node.uuid)
+            resolved_source = await EntityNode.get_by_uuid(driver, source_node.uuid)
         except NodeNotFoundError:
             if identity_properties:
                 resolved_source_nodes, _, _ = await resolve_extracted_nodes(
-                    self.clients,
+                    clients,
                     [source_node],
                     identity_properties=identity_properties,
                 )
             else:
                 resolved_source_nodes, _, _ = await resolve_extracted_nodes(
-                    self.clients,
+                    clients,
                     [source_node],
                 )
             resolved_source = resolved_source_nodes[0]
@@ -2527,17 +2530,17 @@ class Graphiti:
             raise NodeNotFoundError(source_node.uuid)
 
         try:
-            resolved_target = await EntityNode.get_by_uuid(self.driver, target_node.uuid)
+            resolved_target = await EntityNode.get_by_uuid(driver, target_node.uuid)
         except NodeNotFoundError:
             if identity_properties:
                 resolved_target_nodes, _, _ = await resolve_extracted_nodes(
-                    self.clients,
+                    clients,
                     [target_node],
                     identity_properties=identity_properties,
                 )
             else:
                 resolved_target_nodes, _, _ = await resolve_extracted_nodes(
-                    self.clients,
+                    clients,
                     [target_node],
                 )
             resolved_target = resolved_target_nodes[0]
@@ -2571,8 +2574,9 @@ class Graphiti:
         # Check if an edge with this UUID already exists with different source/target nodes.
         # If so, generate a new UUID to create a new edge instead of overwriting.
         try:
-            # Keep this lookup unscoped so the group check catches a foreign edge before MERGE overwrites it.
-            existing_edge = await EntityEdge.get_by_uuid(self.driver, edge.uuid)
+            # Look up without a group filter so the group check catches a foreign edge in this
+            # graph before MERGE overwrites it.
+            existing_edge = await EntityEdge.get_by_uuid(driver, edge.uuid)
         except EdgeNotFoundError:
             # Edge doesn't exist yet, proceed normally
             pass
@@ -2598,7 +2602,7 @@ class Graphiti:
         # drops self-loops the {a,b}x{a,b} filter admits. Mirrors
         # resolve_extracted_edges.
         related_search = await search(
-            self.clients,
+            clients,
             edge.fact,
             group_ids=[edge.group_id],
             config=EDGE_HYBRID_SEARCH_RRF,
@@ -2611,7 +2615,7 @@ class Graphiti:
             if candidate.group_id == edge.group_id
         ]
         existing_search = await search(
-            self.clients,
+            clients,
             edge.fact,
             group_ids=[edge.group_id],
             config=EDGE_HYBRID_SEARCH_RRF,
@@ -2647,7 +2651,7 @@ class Graphiti:
             existing_edges,
             dedupe_episode,
             None,
-            clients=self.clients,
+            clients=clients,
         )
 
         edges: list[EntityEdge] = [resolved_edge] + invalidated_edges
@@ -2657,7 +2661,7 @@ class Graphiti:
         await create_entity_edge_embeddings(self.embedder, edges)
         await create_entity_node_embeddings(self.embedder, nodes)
 
-        await add_nodes_and_edges_bulk(self.driver, [], [], nodes, edges, self.embedder)
+        await add_nodes_and_edges_bulk(driver, [], [], nodes, edges, self.embedder)
         return AddTripletResults(edges=edges, nodes=nodes)
 
     async def remove_episode(self, episode_uuid: str, group_id: str | None = None):
