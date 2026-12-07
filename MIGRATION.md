@@ -189,7 +189,7 @@ Node and edge model classes keep data and pure helper methods. Use the `graphiti
 | `NextEpisodeEdge.get_by_uuids(driver, uuids)` | `await graphiti.edges.next_episode.get_by_uuids(uuids, group_id='g')` |
 | `NextEpisodeEdge.get_by_group_ids(driver, group_ids, limit, uuid_cursor)` | `await graphiti.edges.next_episode.get_by_group_ids(group_ids=['g'])` |
 
-The `save` methods of `graphiti.nodes.entity`, `graphiti.nodes.community`, and `graphiti.edges.entity` generate the embedding again with the configured embedder before they write the record. In 0.x, the model `save` methods wrote the embedding that the object had. To keep an embedding that you supply, call `save_bulk` with a list of the objects. `save_bulk` writes the embeddings that the objects have.
+The `save` methods of `graphiti.nodes.entity`, `graphiti.nodes.community`, and `graphiti.edges.entity` generate the embedding again with the configured embedder before they write the record. In 0.x, the model `save` methods wrote the embedding that the object had. To keep an embedding that you supply, call `save_bulk` with a list that contains only that object, for example `await graphiti.nodes.entity.save_bulk([node])`. `save_bulk` writes the embeddings that the objects have. On Neptune, a `save_bulk` call with entity nodes that have different labels adds all of the labels to each node.
 
 If a caller has only a driver, use the matching `driver.<x>_ops` methods. The [Driver operations](#driver-operations) section describes the driver interface.
 
