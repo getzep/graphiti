@@ -292,9 +292,9 @@ class RelateDriver(GraphDriver):
             result = await tx.execute(translated, params)
         except Exception as exc:
             logger.error(
-                'Error executing Relate transaction query (%s); parameter keys: %s',
+                'Error executing Relate transaction query (%s); parameter count: %d',
                 type(exc).__name__,
-                sorted(params),
+                len(params),
             )
             raise
         return _format_query_result(result)
@@ -317,9 +317,9 @@ class RelateDriver(GraphDriver):
             result = await store.execute(translated, params)
         except Exception as exc:
             logger.error(
-                'Error executing Relate query (%s); parameter keys: %s',
+                'Error executing Relate query (%s); parameter count: %d',
                 type(exc).__name__,
-                sorted(params),
+                len(params),
             )
             raise
         return _format_query_result(result)

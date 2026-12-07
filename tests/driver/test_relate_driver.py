@@ -768,7 +768,7 @@ async def test_transactions_sessions_and_file_persistence(tmp_path: Path):
         await reopened.close()
 
 
-async def test_error_logging_does_not_leak_parameter_values(driver: RelateDriver, caplog):
+async def test_error_logging_does_not_leak_parameters(driver: RelateDriver, caplog):
     secret = 'super-secret-token-value'
     with (
         caplog.at_level(logging.ERROR, logger='graphiti_core.driver.relate_driver'),
@@ -776,8 +776,10 @@ async def test_error_logging_does_not_leak_parameter_values(driver: RelateDriver
     ):
         await driver.execute_query('THIS IS NOT VALID CYPHER', api_token=secret)
 
+    assert 'ProgrammingError' in caplog.text
+    assert 'parameter count: 1' in caplog.text
     assert secret not in caplog.text
-    assert 'api_token' in caplog.text
+    assert 'api_token' not in caplog.text
 
 
 async def test_session_run_dispatches_to_active_tx_or_driver():
