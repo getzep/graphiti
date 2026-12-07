@@ -29,7 +29,8 @@ Repository = "https://github.com/getzep/graphiti"
 [project.optional-dependencies]
 anthropic = ["anthropic>=0.49.0"]
 google-genai = ["google-genai>=1.62.0"]
-falkordb = ["falkordb>=1.1.2,<2.0.0"]
+# [hiredis]: C reply parser, faster on large results (needs falkordb>=1.8)
+falkordb = ["falkordb[hiredis]>=1.8.0,<2.0.0"]
 # redis<9 pin: redis-py 8.x breaks falkordblite's embedded server startup
 falkordblite = ["falkordblite>=0.5.0; python_version>='3.12'", "redis<9; python_version>='3.12'"]
 voyageai = ["voyageai>=0.2.3"]
