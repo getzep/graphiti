@@ -117,6 +117,7 @@ jobs:
         run: |
           uv run pytest \
             tests/driver/test_relate_driver.py \
+            tests/test_entity_edge_reserved_keys.py \
             tests/test_graphiti_mock.py \
             tests/test_node_int.py \
             tests/test_edge_int.py \

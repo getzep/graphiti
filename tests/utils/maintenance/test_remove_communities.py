@@ -57,19 +57,18 @@ async def test_remove_communities_scoped_deletes_only_selected_groups():
 
 
 @pytest.mark.asyncio
-async def test_remove_communities_empty_group_ids_deletes_all():
-    # group_ids=[] means "no scoping requested" (matches build_communities'
-    # None/blank semantics), not "delete nothing".
+async def test_remove_communities_empty_group_ids_deletes_nothing():
     driver = _mock_driver()
 
     await remove_communities(driver, group_ids=[])
 
     driver.execute_query.assert_awaited_once()
     query = driver.execute_query.await_args.args[0]
-    assert 'WHERE' not in query
+    kwargs = driver.execute_query.await_args.kwargs
+    assert 'WHERE c.group_id IN $group_ids' in query
+    assert kwargs['group_ids'] == []
 
 
-@pytest.mark.asyncio
 @pytest.mark.asyncio
 async def test_remove_communities_scoped_via_graph_ops():
     driver = MagicMock()

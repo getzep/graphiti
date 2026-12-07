@@ -22,6 +22,7 @@ import pytest
 
 from graphiti_core.cross_encoder.client import CrossEncoderClient
 from graphiti_core.edges import CommunityEdge, EntityEdge, EpisodicEdge
+from graphiti_core.errors import GroupIdValidationError
 from graphiti_core.graphiti import Graphiti
 from graphiti_core.llm_client import LLMClient
 from graphiti_core.nodes import CommunityNode, EntityNode, EpisodeType, EpisodicNode
@@ -1160,6 +1161,20 @@ async def test_get_community_clusters(graph_driver, mock_embedder):
     assert entities_1 == set(['test_entity_3', 'test_entity_4']) or entities_2 == set(
         ['test_entity_3', 'test_entity_4']
     )
+
+
+@pytest.mark.asyncio
+async def test_build_communities_rejects_empty_group_ids(
+    graph_driver, mock_llm_client, mock_embedder, mock_cross_encoder_client
+):
+    graphiti = Graphiti(
+        graph_driver=graph_driver,
+        llm_runtime=make_llm_runtime(mock_llm_client),
+        embedder=mock_embedder,
+        cross_encoder=mock_cross_encoder_client,
+    )
+    with pytest.raises(GroupIdValidationError):
+        await graphiti.build_communities(group_ids=[])
 
 
 @pytest.mark.asyncio

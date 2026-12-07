@@ -66,7 +66,7 @@ async def test_person_filter_returns_employee_node(graph_driver, monkeypatch):
     assert node.labels == ['Entity', 'Person', 'Employee']
 
     await graph_driver.build_indices_and_constraints()
-    await node.save(graph_driver)
+    await graph_driver.entity_node_ops.save(graph_driver, node)
     try:
         results = await node_fulltext_search(
             graph_driver,
@@ -78,4 +78,4 @@ async def test_person_filter_returns_employee_node(graph_driver, monkeypatch):
         assert node.uuid in result_by_uuid
         assert set(result_by_uuid[node.uuid].labels) == {'Entity', 'Person', 'Employee'}
     finally:
-        await node.delete(graph_driver)
+        await graph_driver.entity_node_ops.delete(graph_driver, node)

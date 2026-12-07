@@ -2085,6 +2085,56 @@
       "created_at": "2026-11-25T20:05:53Z",
       "repoId": 840056306,
       "pullRequestNo": 1644
+    },
+    {
+      "name": "LiamWu-furture",
+      "email": "wujiahao1664@qq.com",
+      "accountType": "personal",
+      "id": 54523515,
+      "comment_id": 7190965814,
+      "created_at": "2026-11-26T11:37:34Z",
+      "repoId": 840056306,
+      "pullRequestNo": 2233
+    },
+    {
+      "name": "goranai",
+      "email": "gordanis662@gmail.com",
+      "accountType": "personal",
+      "id": 28477490,
+      "comment_id": 7205485072,
+      "created_at": "2026-11-26T23:22:22Z",
+      "repoId": 840056306,
+      "pullRequestNo": 2238
+    },
+    {
+      "name": "ducduong97hn",
+      "email": "duongduczxzz1997@gmail.com",
+      "accountType": "personal",
+      "id": 329570164,
+      "comment_id": 7220080152,
+      "created_at": "2026-11-27T13:53:56Z",
+      "repoId": 840056306,
+      "pullRequestNo": 2072
+    },
+    {
+      "name": "Lanqiao-Luca",
+      "email": "thomesyoursun@gmail.com",
+      "accountType": "personal",
+      "id": 42632206,
+      "comment_id": 7297131748,
+      "created_at": "2026-12-01T01:08:27Z",
+      "repoId": 840056306,
+      "pullRequestNo": 2246
+    },
+    {
+      "name": "yangjj-iso",
+      "email": "3202137046@qq.com",
+      "accountType": "personal",
+      "id": 182764241,
+      "comment_id": 7312070120,
+      "created_at": "2026-12-01T13:04:39Z",
+      "repoId": 840056306,
+      "pullRequestNo": 2061
     }
   ]
 }

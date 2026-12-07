@@ -29,6 +29,29 @@ from graphiti_core.nodes import Node
 
 logger = logging.getLogger(__name__)
 
+ENTITY_EDGE_ENDPOINT_KEYS = frozenset(
+    {'source_uuid', 'target_uuid', 'source_node_uuid', 'target_node_uuid'}
+)
+ENTITY_EDGE_RESERVED_KEYS = ENTITY_EDGE_ENDPOINT_KEYS | {
+    'uuid',
+    'fact',
+    'fact_embedding',
+    'name',
+    'group_id',
+    'episodes',
+    'created_at',
+    'expired_at',
+    'valid_at',
+    'invalid_at',
+    'reference_time',
+}
+
+
+def strip_entity_edge_reserved_keys(attributes: dict[str, Any]) -> dict[str, Any]:
+    for key in ENTITY_EDGE_RESERVED_KEYS:
+        attributes.pop(key, None)
+    return attributes
+
 
 class Edge(BaseModel, ABC):
     uuid: str = Field(default_factory=lambda: str(uuid4()))
@@ -110,22 +133,17 @@ class NextEpisodeEdge(Edge):
 
 
 # Edge helpers
+def entity_edge_attributes_without_endpoint_keys(edge: EntityEdge) -> dict[str, Any]:
+    return {
+        key: value
+        for key, value in (edge.attributes or {}).items()
+        if key not in ENTITY_EDGE_ENDPOINT_KEYS
+    }
+
+
 def get_entity_edge_from_record(record: Any) -> EntityEdge:
     episodes = record['episodes']
-    attributes = record['attributes']
-    attributes.pop('uuid', None)
-    attributes.pop('source_node_uuid', None)
-    attributes.pop('target_node_uuid', None)
-    attributes.pop('fact', None)
-    attributes.pop('fact_embedding', None)
-    attributes.pop('name', None)
-    attributes.pop('group_id', None)
-    attributes.pop('episodes', None)
-    attributes.pop('created_at', None)
-    attributes.pop('expired_at', None)
-    attributes.pop('valid_at', None)
-    attributes.pop('invalid_at', None)
-    attributes.pop('reference_time', None)
+    attributes = strip_entity_edge_reserved_keys(record['attributes'])
 
     edge = EntityEdge(
         uuid=record['uuid'],

@@ -605,12 +605,15 @@ async def test_summarize_saga_excludes_legacy_foreign_group_episode(graph_driver
         await graph_driver.saga_node_ops.save(graph_driver, saga)
         await graph_driver.episode_node_ops.save(graph_driver, episode_a)
         await graph_driver.episode_node_ops.save(graph_driver, episode_b)
-        await HasEpisodeEdge(
-            source_node_uuid=saga.uuid,
-            target_node_uuid=episode_a.uuid,
-            group_id=group_a,
-            created_at=created_at,
-        ).save(graph_driver)
+        await graph_driver.has_episode_edge_ops.save(
+            graph_driver,
+            HasEpisodeEdge(
+                source_node_uuid=saga.uuid,
+                target_node_uuid=episode_a.uuid,
+                group_id=group_a,
+                created_at=created_at,
+            ),
+        )
         await graph_driver.execute_query(
             """
             MATCH (s:Saga {uuid: $saga_uuid}), (e:Episodic {uuid: $episode_uuid})

@@ -23,7 +23,13 @@ import numpy as np
 from pydantic import BaseModel, Field
 
 from graphiti_core.driver.driver import GraphDriver, GraphDriverSession
-from graphiti_core.edges import Edge, EntityEdge, EpisodicEdge, create_entity_edge_embeddings
+from graphiti_core.edges import (
+    ENTITY_EDGE_ENDPOINT_KEYS,
+    Edge,
+    EntityEdge,
+    EpisodicEdge,
+    create_entity_edge_embeddings,
+)
 from graphiti_core.embedder import EmbedderClient
 from graphiti_core.graphiti_types import GraphitiClients
 from graphiti_core.helpers import normalize_l2, semaphore_gather
@@ -188,7 +194,7 @@ async def _entity_edge_record(edge: EntityEdge, embedder: EmbedderClient) -> dic
     # (e.g. reference_time as ISO string) that would replace the
     # datetime values set above.
     for k, v in (edge.attributes or {}).items():
-        if k not in edge_data:
+        if k not in edge_data and k not in ENTITY_EDGE_ENDPOINT_KEYS:
             edge_data[k] = v
 
     return edge_data

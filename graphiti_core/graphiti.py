@@ -2003,8 +2003,8 @@ class Graphiti:
         the content of these communities.
         Parameters
         ----------
-        group_ids : list[str] | None
-            Optional. Create communities only for the listed group_ids. If blank the entire graph will be used.
+        group_ids : list[str]
+            A non-empty list of group IDs for which to create communities.
         driver : GraphDriver | None
             The graph driver to use.
         """

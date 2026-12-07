@@ -102,19 +102,19 @@ def _date_filter_clause(
     filter_params: dict[str, Any],
 ) -> str:
     or_filters: list[str] = []
-    for or_list in or_lists:
+    for i, or_list in enumerate(or_lists):
         and_filters = []
         for j, date_filter in enumerate(or_list):
             if date_filter.comparison_operator not in [
                 ComparisonOperator.is_null,
                 ComparisonOperator.is_not_null,
             ]:
-                filter_params[f'{field_name}_{j}'] = date_filter.date
+                filter_params[f'{field_name}_{i}_{j}'] = date_filter.date
 
             and_filters.append(
                 date_filter_query_constructor(
                     f'e.{field_name}',
-                    f'${field_name}_{j}',
+                    f'${field_name}_{i}_{j}',
                     date_filter.comparison_operator,
                 )
             )
