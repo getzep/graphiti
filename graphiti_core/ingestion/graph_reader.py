@@ -54,7 +54,6 @@ class GraphReader:
             self.clients,
             edges,
             include_invalidation=False,
-            max_coroutines=self.clients.max_coroutines,
         )
         return [related for related, _ in candidates]
 
@@ -64,7 +63,6 @@ class GraphReader:
             self.clients,
             edges,
             include_related=False,
-            max_coroutines=self.clients.max_coroutines,
         )
         return [invalidation for _, invalidation in candidates]
 

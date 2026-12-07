@@ -946,7 +946,7 @@ class SearchOperations:
 
     async def get_node_distance_records(
         self,
-        executor: GraphDriver,
+        driver: GraphDriver,
         node_uuids: list[str],
         center_node_uuid: str,
     ) -> list[dict[str, Any]]:
@@ -955,7 +955,7 @@ class SearchOperations:
     MATCH (center:Entity {uuid: $center_uuid})-[:RELATES_TO]-(n:Entity {uuid: node_uuid})
     RETURN 1 AS score, node_uuid AS uuid
     """
-        results, _, _ = await executor.execute_query(
+        results, _, _ = await driver.execute_query(
             query,
             node_uuids=node_uuids,
             center_uuid=center_node_uuid,
@@ -965,10 +965,10 @@ class SearchOperations:
 
     async def get_episode_mention_counts(
         self,
-        executor: GraphDriver,
+        driver: GraphDriver,
         node_uuids: list[str],
     ) -> list[dict[str, Any]]:
-        results, _, _ = await executor.execute_query(
+        results, _, _ = await driver.execute_query(
             """
         UNWIND $node_uuids AS node_uuid
         MATCH (episode:Episodic)-[r:MENTIONS]->(n:Entity {uuid: node_uuid})
@@ -981,10 +981,10 @@ class SearchOperations:
 
     async def get_embeddings_for_communities(
         self,
-        executor: GraphDriver,
+        driver: GraphDriver,
         communities: list[CommunityNode],
     ) -> dict[str, list[float]]:
-        if executor.provider == GraphProvider.NEPTUNE:
+        if driver.provider == GraphProvider.NEPTUNE:
             query = """
         MATCH (c:Community)
         WHERE c.uuid IN $community_uuids
@@ -1000,7 +1000,7 @@ class SearchOperations:
             c.uuid AS uuid,
             c.name_embedding AS name_embedding
         """
-        results, _, _ = await executor.execute_query(
+        results, _, _ = await driver.execute_query(
             query,
             community_uuids=[community.uuid for community in communities],
             routing_='r',

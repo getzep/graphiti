@@ -423,8 +423,8 @@ async def add_memory(
         episode_body (str): The content of the episode to persist to memory. When source='json', this must be a
                            properly escaped JSON string, not a raw Python dictionary. The JSON data will be
                            automatically processed to extract entities and relationships.
-        group_id (str, optional): A unique ID for this graph. If not provided, uses the default group_id from CLI
-                                 or a generated one.
+        group_id (str, optional): A unique ID for this graph. If not provided, uses the configured default
+                                 group_id (default: main).
         source (str, optional): Source type, must be one of:
                                - 'text': For plain text content (default)
                                - 'json': For structured data
@@ -824,19 +824,15 @@ async def get_episodes(
         # with a driver bound to that graph and merge the results. FalkorDB
         # clones share one connection, which drops concurrent queries, so the
         # loop stays sequential.
-        if effective_group_ids:
-            episodes = []
-            for group_id in effective_group_ids:
-                episodes.extend(
-                    await EpisodicNode.get_by_group_ids(
-                        _driver_for_group(client, group_id), [group_id], limit=max_episodes
-                    )
+        episodes = []
+        for group_id in effective_group_ids:
+            episodes.extend(
+                await EpisodicNode.get_by_group_ids(
+                    _driver_for_group(client, group_id), [group_id], limit=max_episodes
                 )
-            episodes.sort(
-                key=lambda episode: episode.created_at or datetime.min.replace(tzinfo=UTC),
-                reverse=True,
             )
-            episodes = episodes[:max_episodes]
+        episodes.sort(key=lambda episode: episode.created_at, reverse=True)
+        episodes = episodes[:max_episodes]
         if not episodes:
             return EpisodeSearchResponse(message='No episodes found', episodes=[])
 
@@ -847,10 +843,8 @@ async def get_episodes(
                 'uuid': episode.uuid,
                 'name': episode.name,
                 'content': episode.content,
-                'created_at': episode.created_at.isoformat() if episode.created_at else None,
-                'source': episode.source.value
-                if hasattr(episode.source, 'value')
-                else str(episode.source),
+                'created_at': episode.created_at.isoformat(),
+                'source': episode.source.value,
                 'source_description': episode.source_description,
                 'group_id': episode.group_id,
             }
@@ -959,7 +953,7 @@ async def build_communities(
                 uuid=community.uuid,
                 name=community.name,
                 group_id=community.group_id,
-                summary=getattr(community, 'summary', None),
+                summary=community.summary,
             )
             for community in communities
         ]
@@ -1244,7 +1238,7 @@ async def initialize_server() -> ServerConfig:
     # Graphiti-specific arguments
     parser.add_argument(
         '--group-id',
-        help='Namespace for the graph. If not provided, uses config file or generates random UUID.',
+        help='Namespace for the graph. If not provided, uses the configured default group_id (default: main).',
     )
     parser.add_argument(
         '--destroy-graph',

@@ -42,7 +42,6 @@ class LoadTestResult:
     p99_latency: float
     max_latency: float
     errors: dict[str, int]
-    resource_usage: dict[str, float]
 
 
 class LoadTester:
@@ -128,7 +127,7 @@ class LoadTester:
     def calculate_results(self) -> LoadTestResult:
         """Calculate load test results from metrics."""
         if not self.metrics:
-            return LoadTestResult(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, {}, {})
+            return LoadTestResult(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, {})
 
         successful = [m for m in self.metrics if m[2]]
         failed = [m for m in self.metrics if not m[2]]
@@ -143,14 +142,6 @@ class LoadTester:
             idx = int(len(data) * p / 100)
             return data[min(idx, len(data) - 1)]
 
-        # Get resource usage
-        process = psutil.Process()
-        resource_usage = {
-            'cpu_percent': process.cpu_percent(),
-            'memory_mb': process.memory_info().rss / 1024 / 1024,
-            'num_threads': process.num_threads(),
-        }
-
         return LoadTestResult(
             total_operations=len(self.metrics),
             successful_operations=len(successful),
@@ -163,7 +154,6 @@ class LoadTester:
             p99_latency=percentile(latencies, 99),
             max_latency=max(latencies) if latencies else 0,
             errors=self.errors,
-            resource_usage=resource_usage,
         )
 
 
@@ -490,37 +480,6 @@ class TestResourceLimits:
             print(
                 f'  Success rate: {(len(rapid_tasks) - rate_limit_errors) / len(rapid_tasks) * 100:.1f}%'
             )
-
-
-def generate_load_test_report(results: list[LoadTestResult]) -> str:
-    """Generate comprehensive load test report."""
-    report = []
-    report.append('\n' + '=' * 60)
-    report.append('LOAD TEST REPORT')
-    report.append('=' * 60)
-
-    for i, result in enumerate(results):
-        report.append(f'\nTest Run {i + 1}:')
-        report.append(f'  Total Operations: {result.total_operations}')
-        report.append(
-            f'  Success Rate: {result.successful_operations / result.total_operations * 100:.1f}%'
-        )
-        report.append(f'  Throughput: {result.throughput:.2f} ops/s')
-        report.append(
-            f'  Latency (avg/p50/p95/p99/max): {result.average_latency:.2f}/{result.p50_latency:.2f}/{result.p95_latency:.2f}/{result.p99_latency:.2f}/{result.max_latency:.2f}s'
-        )
-
-        if result.errors:
-            report.append('  Errors:')
-            for error_type, count in result.errors.items():
-                report.append(f'    {error_type}: {count}')
-
-        report.append('  Resource Usage:')
-        for metric, value in result.resource_usage.items():
-            report.append(f'    {metric}: {value:.2f}')
-
-    report.append('=' * 60)
-    return '\n'.join(report)
 
 
 if __name__ == '__main__':

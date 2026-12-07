@@ -76,11 +76,11 @@ class TestGeminiClientInitialization:
     @patch('google.genai.Client')
     def test_init_with_default_model(self, mock_client):
         """Test initialization with default model when none is provided."""
-        config = LLMConfig(api_key='test_api_key', model=DEFAULT_MODEL)
+        config = LLMConfig(api_key='test_api_key')
         client = GeminiClient(config=config)
 
         assert DEFAULT_MODEL == 'gemini-3.6-flash'
-        assert client.model == DEFAULT_MODEL
+        assert client._get_model_for_size(ModelSize.medium) == DEFAULT_MODEL
 
     @patch('google.genai.Client')
     def test_init_without_config(self, mock_client):

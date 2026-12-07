@@ -29,8 +29,8 @@ it.
 
 ## 1.2. Out of scope
 
-- The default Graphiti prompts. The C2 extraction prompt has a separate spec
-  and a separate PR.
+- The default Graphiti prompts. The C2 extraction prompt is part of the default
+  prompt library.
 - The temporal invalidation bug.
 - The vendored hyperedge and subtype prompts.
 

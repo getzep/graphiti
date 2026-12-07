@@ -22,7 +22,7 @@ from typing import Any
 
 import numpy as np
 from neo4j import time as neo4j_time
-from numpy._typing import NDArray
+from numpy.typing import NDArray
 from pydantic import BaseModel
 
 from graphiti_core.errors import GroupIdValidationError, NodeLabelValidationError

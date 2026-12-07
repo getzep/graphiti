@@ -22,6 +22,7 @@ from graphiti_core.driver.operations.entity_node_ops import (
     EntityNodeOperations,
     validate_attribute_lookup,
 )
+from graphiti_core.driver.operations.query_runner import _run
 from graphiti_core.driver.query_executor import QueryExecutor, Transaction
 from graphiti_core.driver.record_parsers import entity_node_from_record
 from graphiti_core.errors import NodeNotFoundError
@@ -57,10 +58,7 @@ class RelateEntityNodeOperations(EntityNodeOperations):
         labels = ':'.join(list(set(node.labels + ['Entity'])))
 
         query = get_entity_node_save_query(GraphProvider.RELATE, labels)
-        if tx is not None:
-            await tx.run(query, entity_data=entity_data)
-        else:
-            await executor.execute_query(query, entity_data=entity_data)
+        await _run(executor, tx, query, entity_data=entity_data)
 
         logger.debug(f'Saved Node to Graph: {node.uuid}')
 
@@ -101,7 +99,7 @@ class RelateEntityNodeOperations(EntityNodeOperations):
         if not records:
             return
         query = get_entity_node_save_bulk_query(GraphProvider.RELATE, records)
-        await self._run(executor, tx, query, nodes=records)
+        await _run(executor, tx, query, nodes=records)
 
     async def update_bulk_records(
         self,
@@ -113,16 +111,7 @@ class RelateEntityNodeOperations(EntityNodeOperations):
         if not records:
             return
         query = get_entity_node_update_bulk_query(GraphProvider.RELATE, records)
-        await self._run(executor, tx, query, nodes=records)
-
-    @staticmethod
-    async def _run(
-        executor: QueryExecutor, tx: Transaction | None, query: Any, **params: Any
-    ) -> None:
-        if tx is not None:
-            await tx.run(query, **params)
-        else:
-            await executor.execute_query(query, **params)
+        await _run(executor, tx, query, nodes=records)
 
     async def get_by_attribute_values(
         self,
@@ -176,10 +165,7 @@ class RelateEntityNodeOperations(EntityNodeOperations):
             DETACH DELETE n
             RETURN edge_uuids
         """
-        if tx is not None:
-            await tx.run(query, uuid=node.uuid, group_id=node.group_id)
-        else:
-            await executor.execute_query(query, uuid=node.uuid, group_id=node.group_id)
+        await _run(executor, tx, query, uuid=node.uuid, group_id=node.group_id)
 
         logger.debug(f'Deleted Node: {node.uuid}')
 
@@ -194,10 +180,7 @@ class RelateEntityNodeOperations(EntityNodeOperations):
             MATCH (n:Entity {group_id: $group_id})
             DETACH DELETE n
         """
-        if tx is not None:
-            await tx.run(query, group_id=group_id)
-        else:
-            await executor.execute_query(query, group_id=group_id)
+        await _run(executor, tx, query, group_id=group_id)
 
     async def delete_by_uuids(
         self,
@@ -214,10 +197,7 @@ class RelateEntityNodeOperations(EntityNodeOperations):
             WHERE n.uuid IN $uuids AND n.group_id = $group_id
             DETACH DELETE n
         """
-        if tx is not None:
-            await tx.run(query, uuids=uuids, group_id=group_id)
-        else:
-            await executor.execute_query(query, uuids=uuids, group_id=group_id)
+        await _run(executor, tx, query, uuids=uuids, group_id=group_id)
 
     async def get_by_uuid(
         self,

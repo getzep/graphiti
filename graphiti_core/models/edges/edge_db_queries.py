@@ -27,8 +27,7 @@ EPISODIC_EDGE_SAVE = """
 """
 
 
-def get_episodic_edge_save_bulk_query(provider: GraphProvider) -> str:
-    return """
+EPISODIC_EDGE_SAVE_BULK = """
         UNWIND $episodic_edges AS edge
         MATCH (episode:Episodic {uuid: edge.source_node_uuid})
         MATCH (node:Entity {uuid: edge.target_node_uuid})
@@ -40,7 +39,7 @@ def get_episodic_edge_save_bulk_query(provider: GraphProvider) -> str:
     """
 
 
-EPISODIC_EDGE_RETURN = """
+SIMPLE_EDGE_RETURN = """
     e.uuid AS uuid,
     e.group_id AS group_id,
     n.uuid AS source_node_uuid,
@@ -219,15 +218,6 @@ def get_community_edge_save_query(provider: GraphProvider) -> str:
             """
 
 
-COMMUNITY_EDGE_RETURN = """
-    e.uuid AS uuid,
-    e.group_id AS group_id,
-    n.uuid AS source_node_uuid,
-    m.uuid AS target_node_uuid,
-    e.created_at AS created_at
-"""
-
-
 HAS_EPISODE_EDGE_SAVE = """
     MATCH (saga:Saga {uuid: $saga_uuid, group_id: $group_id})
     MATCH (episode:Episodic {uuid: $episode_uuid, group_id: $group_id})
@@ -238,14 +228,6 @@ HAS_EPISODE_EDGE_SAVE = """
     RETURN e.uuid AS uuid
 """
 
-HAS_EPISODE_EDGE_RETURN = """
-    e.uuid AS uuid,
-    e.group_id AS group_id,
-    n.uuid AS source_node_uuid,
-    m.uuid AS target_node_uuid,
-    e.created_at AS created_at
-"""
-
 NEXT_EPISODE_EDGE_SAVE = """
     MATCH (source_episode:Episodic {uuid: $source_episode_uuid, group_id: $group_id})
     MATCH (target_episode:Episodic {uuid: $target_episode_uuid, group_id: $group_id})
@@ -254,12 +236,4 @@ NEXT_EPISODE_EDGE_SAVE = """
         e.group_id = $group_id,
         e.created_at = $created_at
     RETURN e.uuid AS uuid
-"""
-
-NEXT_EPISODE_EDGE_RETURN = """
-    e.uuid AS uuid,
-    e.group_id AS group_id,
-    n.uuid AS source_node_uuid,
-    m.uuid AS target_node_uuid,
-    e.created_at AS created_at
 """

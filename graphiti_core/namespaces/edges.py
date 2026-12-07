@@ -527,10 +527,7 @@ class EdgeNamespace:
             self.has_episode,
             self.next_episode,
         ):
-            try:
-                edges.extend(await namespace.get_by_uuids(uuids, group_id))
-            except EdgeNotFoundError:
-                continue
+            edges.extend(await namespace.get_by_uuids(uuids, group_id))
         return edges
 
     async def delete_by_uuids(self, uuids: list[str], group_id: str) -> None:

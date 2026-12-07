@@ -47,8 +47,8 @@ from graphiti_core.search.search_filters import SearchFilters
 from graphiti_core.utils.datetime_utils import ensure_utc, utc_now
 from graphiti_core.utils.maintenance.attribute_utils import apply_capped_attributes
 from graphiti_core.utils.maintenance.dangling_endpoints import (
-    materialize_dangling_endpoint_node,
     prune_unreferenced_materialized_nodes,
+    resolve_endpoint,
 )
 from graphiti_core.utils.maintenance.dedup_helpers import normalize_string_exact
 from graphiti_core.utils.maintenance.edge_type_hierarchy import (
@@ -252,23 +252,18 @@ async def extract_edges(
             )
             continue
 
-        source_node = name_to_node.get(normalize_string_exact(source_name))
-        if source_node is None:
-            source_node = materialize_dangling_endpoint_node(
-                source_name,
-                group_id=edge_group_id,
-                name_to_node=name_to_node,
-                nodes=nodes,
-            )
-
-        target_node = name_to_node.get(normalize_string_exact(target_name))
-        if target_node is None:
-            target_node = materialize_dangling_endpoint_node(
-                target_name,
-                group_id=edge_group_id,
-                name_to_node=name_to_node,
-                nodes=nodes,
-            )
+        source_node, _ = resolve_endpoint(
+            source_name,
+            group_id=edge_group_id,
+            name_to_node=name_to_node,
+            nodes=nodes,
+        )
+        target_node, _ = resolve_endpoint(
+            target_name,
+            group_id=edge_group_id,
+            name_to_node=name_to_node,
+            nodes=nodes,
+        )
 
         # Keep canonical names on the edge payload for the conversion loop below
         edge_data.source_entity_name = source_node.name
@@ -409,7 +404,6 @@ async def gather_edge_candidates(
     include_invalidation: bool = True,
     group_id_filter: bool = False,
     use_semaphore_gather: bool = True,
-    max_coroutines: int | None = None,
 ) -> list[tuple[list[EntityEdge], list[EntityEdge]]]:
     related_edges_lists: list[list[EntityEdge]] = [[] for _ in edges]
     if include_related:
@@ -426,7 +420,7 @@ async def gather_edge_candidates(
         ]
         if use_semaphore_gather:
             related_search_results = list(
-                await semaphore_gather(*related_searches, max_coroutines=max_coroutines)
+                await semaphore_gather(*related_searches, max_coroutines=clients.max_coroutines)
             )
         else:
             related_search_results = [await result for result in related_searches]
@@ -455,7 +449,9 @@ async def gather_edge_candidates(
         ]
         if use_semaphore_gather:
             invalidation_search_results = list(
-                await semaphore_gather(*invalidation_searches, max_coroutines=max_coroutines)
+                await semaphore_gather(
+                    *invalidation_searches, max_coroutines=clients.max_coroutines
+                )
             )
         else:
             invalidation_search_results = [await result for result in invalidation_searches]
@@ -588,7 +584,6 @@ async def resolve_extracted_edges(
     edge_candidates = await gather_edge_candidates(
         clients,
         extracted_edges,
-        max_coroutines=getattr(clients, 'max_coroutines', None),
     )
     related_edges_lists = [related for related, _ in edge_candidates]
     edge_invalidation_candidates = [invalidation for _, invalidation in edge_candidates]
@@ -1095,10 +1090,12 @@ async def _dedupe_extracted_edge(
         Episode providing content context when extracting edge attributes.
     edge_type_candidates : dict[str, type[BaseModel]] | None
         Custom edge types permitted for the current source/target signature.
+    clients : GraphitiClients
+        The clients used for prompt generation and graph access.
     Returns
     -------
-    tuple[EntityEdge, list[EntityEdge], list[EntityEdge]]
-        The resolved edge, any duplicates, and edges to invalidate.
+    tuple[EntityEdge, list[EntityEdge], list[EntityEdge] | None]
+        The resolved edge, duplicates, and invalidation candidates or None.
     """
 
     def append_episode_provenance(resolved_edge: EntityEdge) -> None:

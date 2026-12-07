@@ -17,7 +17,7 @@ class NodeResult(TypedDict):
     uuid: str
     name: str
     labels: list[str]
-    created_at: str | None
+    created_at: str
     summary: str | None
     group_id: str
     attributes: dict[str, Any]
@@ -54,7 +54,7 @@ class CommunityResult(TypedDict):
     uuid: str
     name: str
     group_id: str
-    summary: str | None
+    summary: str
 
 
 class BuildCommunitiesResponse(TypedDict):
@@ -71,7 +71,7 @@ class EdgeResult(TypedDict):
     source_node_uuid: str
     target_node_uuid: str
     group_id: str
-    created_at: str | None
+    created_at: str
     valid_at: str | None
     invalid_at: str | None
 

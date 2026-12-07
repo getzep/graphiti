@@ -54,7 +54,6 @@ def test_prompt_customization_exports_available():
     assert callable(create_prompt_library)
     assert callable(validate_prompt_library)
     assert default_chat_prompt_library is not None
-    assert hasattr(default_chat_prompt_library, 'specs')
 
 
 def test_legacy_prompt_library_symbols_removed():

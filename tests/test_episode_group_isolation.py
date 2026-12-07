@@ -37,13 +37,13 @@ from graphiti_core.driver.operations.episode_node_ops import (
 from graphiti_core.driver.relate.operations.search_ops import RelateSearchOperations
 from graphiti_core.edges import EntityEdge, HasEpisodeEdge
 from graphiti_core.errors import EdgeNotFoundError, GroupIdValidationError, NodeNotFoundError
-from graphiti_core.graphiti import Graphiti
 from graphiti_core.models.edges.edge_db_queries import (
     HAS_EPISODE_EDGE_SAVE,
     NEXT_EPISODE_EDGE_SAVE,
 )
 from graphiti_core.nodes import EntityNode, EpisodeType, EpisodicNode, SagaNode
 from graphiti_core.utils.maintenance.graph_data_operations import clear_data
+from tests.graphiti_test_helpers import make_bare_graphiti
 from tests.llm_runtime_helpers import make_llm_runtime
 
 
@@ -163,9 +163,7 @@ async def test_episode_lookup_requires_group_filter():
 @pytest.mark.asyncio
 async def test_saga_predecessor_query_binds_saga_and_episode_group():
     driver = StubDriver()
-    graphiti = Graphiti.__new__(Graphiti)
-    graphiti.concurrent_ingestion = None
-    graphiti._concurrent_ingestor = None
+    graphiti = make_bare_graphiti()
 
     result = await graphiti._saga_get_previous_episode_uuid(
         'saga-a',
@@ -184,9 +182,7 @@ async def test_saga_predecessor_query_binds_saga_and_episode_group():
 @pytest.mark.asyncio
 async def test_concurrent_ingestion_rejects_foreign_uuid_before_scheduler():
     driver = StubDriver([episode_record(uuid='episode-b', group_id='group-b')])
-    graphiti = Graphiti.__new__(Graphiti)
-    graphiti.concurrent_ingestion = None
-    graphiti._concurrent_ingestor = None
+    graphiti = make_bare_graphiti()
     graphiti._resolve_request_scope = lambda group_id: (  # type: ignore[method-assign]
         group_id,
         driver,
@@ -231,9 +227,7 @@ async def test_triplet_rejects_mismatched_group_before_processing():
     )
 
     with pytest.raises(ValueError, match='same group'):
-        graphiti = Graphiti.__new__(Graphiti)
-        graphiti.concurrent_ingestion = None
-        graphiti._concurrent_ingestor = None
+        graphiti = make_bare_graphiti()
         await graphiti.add_triplet(source, edge, target)
 
 
@@ -334,9 +328,7 @@ async def test_episode_provenance_forwards_group_to_entity_edge_lookup(monkeypat
     monkeypatch.setattr(driver.episode_node_ops, 'get_by_uuids', get_episodes)
     monkeypatch.setattr(driver.entity_edge_ops, 'get_by_uuids', get_edges)
     monkeypatch.setattr(graphiti_module, 'get_mentioned_nodes', get_nodes)
-    graphiti = Graphiti.__new__(Graphiti)
-    graphiti.concurrent_ingestion = None
-    graphiti._concurrent_ingestor = None
+    graphiti = make_bare_graphiti()
     graphiti.driver = driver
     graphiti.max_coroutines = 1
     graphiti._resolve_request_scope = lambda group_id: (  # type: ignore[method-assign]
@@ -380,9 +372,7 @@ async def test_remove_episode_forwards_group_to_entity_edge_lookup(monkeypatch):
     monkeypatch.setattr(driver.episode_node_ops, 'delete', AsyncMock())
     monkeypatch.setattr(driver.entity_node_ops, 'delete_by_uuids', AsyncMock())
     monkeypatch.setattr(graphiti_module, 'get_mentioned_nodes', get_nodes)
-    graphiti = Graphiti.__new__(Graphiti)
-    graphiti.concurrent_ingestion = None
-    graphiti._concurrent_ingestor = None
+    graphiti = make_bare_graphiti()
     graphiti.driver = driver
     graphiti.clients = SimpleNamespace(llm_client=object())
     graphiti.max_coroutines = 1
@@ -413,9 +403,7 @@ async def test_summarize_saga_rejects_foreign_group_before_llm_or_write(monkeypa
     save_call = AsyncMock()
     monkeypatch.setattr(graphiti_module, 'generate_prompt_response', llm_call)
     monkeypatch.setattr(driver.saga_node_ops, 'save', save_call)
-    graphiti = Graphiti.__new__(Graphiti)
-    graphiti.concurrent_ingestion = None
-    graphiti._concurrent_ingestor = None
+    graphiti = make_bare_graphiti()
     graphiti.driver = StubDriver()
     graphiti.clients = SimpleNamespace()
     graphiti._resolve_request_scope = lambda group_id: (  # type: ignore[method-assign]
@@ -477,9 +465,7 @@ async def test_add_triplet_rejects_endpoint_uuid_in_another_group(monkeypatch):
         created_at=datetime.now(UTC),
         fact_embedding=[0.0],
     )
-    graphiti = Graphiti.__new__(Graphiti)
-    graphiti.concurrent_ingestion = None
-    graphiti._concurrent_ingestor = None
+    graphiti = make_bare_graphiti()
     graphiti.driver = driver
     graphiti.clients = SimpleNamespace()
     graphiti.embedder = object()
@@ -606,9 +592,7 @@ async def test_summarize_saga_excludes_legacy_foreign_group_episode(graph_driver
 
     llm_client = Mock()
     llm_client.generate_response = AsyncMock(side_effect=generate_response)
-    graphiti = Graphiti.__new__(Graphiti)
-    graphiti.concurrent_ingestion = None
-    graphiti._concurrent_ingestor = None
+    graphiti = make_bare_graphiti()
     graphiti.driver = graph_driver
     graphiti.llm_runtime = make_llm_runtime(llm_client)
     graphiti._resolve_request_scope = lambda requested_group_id: (  # type: ignore[method-assign]
@@ -699,9 +683,7 @@ async def test_add_triplet_rejects_foreign_edge_uuid_without_saving(monkeypatch)
     monkeypatch.setattr(graph_driver.entity_node_ops, 'get_by_uuid', get_node)
     monkeypatch.setattr(graph_driver.entity_edge_ops, 'get_by_uuid', get_edge)
     monkeypatch.setattr(graphiti_module, 'add_nodes_and_edges_bulk', persist)
-    graphiti = Graphiti.__new__(Graphiti)
-    graphiti.concurrent_ingestion = None
-    graphiti._concurrent_ingestor = None
+    graphiti = make_bare_graphiti()
     graphiti.driver = graph_driver
     graphiti.clients = SimpleNamespace()
     graphiti.embedder = object()

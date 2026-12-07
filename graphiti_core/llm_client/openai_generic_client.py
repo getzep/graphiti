@@ -58,7 +58,7 @@ class OpenAIGenericClient(LLMClient):
         self,
         config: LLMConfig | None = None,
         client: typing.Any = None,
-        max_tokens: int = 16384,
+        max_tokens: int = DEFAULT_MAX_TOKENS,
         structured_output_mode: StructuredOutputMode = 'json_schema',
     ):
         """Initialize the client with its configuration and API client.
@@ -74,7 +74,6 @@ class OpenAIGenericClient(LLMClient):
         """
         super().__init__(config)
 
-        # Override max_tokens to support higher limits for local models
         self.max_tokens = max_tokens
         self.structured_output_mode: StructuredOutputMode = structured_output_mode
 
