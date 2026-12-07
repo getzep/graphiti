@@ -422,22 +422,22 @@ Declare a parent with `__parent_entity_type__` or `__parent_edge_type__`. Add ev
 from datetime import datetime
 from typing import ClassVar
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from graphiti_core import Graphiti
 
 
 class Person(BaseModel):
-    name: str
+    nickname: str | None = Field(default=None, description='Short name of the person')
 
 
 class Employee(Person):
     __parent_entity_type__: ClassVar[str] = 'Person'
-    role: str
+    role: str | None = Field(default=None, description='Role of the employee')
 
 
 class Organization(BaseModel):
-    name: str
+    industry: str | None = Field(default=None, description='Industry of the organization')
 
 
 class Company(Organization):
