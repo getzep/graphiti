@@ -170,10 +170,28 @@ def _build_extract_user_prompt(context: dict[str, Any]) -> str:
 """
 
 
+def _combined_extraction_breakpoints(content: str) -> list[int]:
+    """Character offsets where a reusable prefix of the combined prompt ends.
+
+    The first breakpoint ends the fixed instructions (identical for every
+    graph); the second ends the per-graph entity types, fact types and custom
+    instructions, at the start of <PREVIOUS MESSAGES>.
+    """
+    return [
+        len(_C2_INSTRUCTION_TEXT),
+        content.index('<PREVIOUS MESSAGES>'),
+    ]
+
+
 def extract_message(context: dict[str, Any]) -> list[Message]:
+    user_content = _build_extract_user_prompt(context)
     return [
         Message(role='system', content=_SYSTEM_PROMPT),
-        Message(role='user', content=_build_extract_user_prompt(context)),
+        Message(
+            role='user',
+            content=user_content,
+            cache_breakpoints=_combined_extraction_breakpoints(user_content),
+        ),
     ]
 
 

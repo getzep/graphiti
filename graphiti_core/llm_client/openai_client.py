@@ -35,6 +35,10 @@ class OpenAIClient(BaseOpenAIClient):
         client (AsyncOpenAI): The OpenAI client used to interact with the API.
     """
 
+    # This client sends `prompt_cache_options` (gpt-6 explicit mode), so it can
+    # carry explicit cache breakpoints in message content parts.
+    _sends_prompt_cache_options: typing.ClassVar[bool] = True
+
     def __init__(
         self,
         config: LLMConfig | None = None,
