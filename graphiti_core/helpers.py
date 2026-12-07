@@ -162,7 +162,7 @@ def validate_group_id(group_id: str | None) -> bool:
 
     # Check if string contains only ASCII alphanumeric characters, dashes, or underscores
     # Pattern matches: letters (a-z, A-Z), digits (0-9), hyphens (-), and underscores (_)
-    if not re.match(r'^[a-zA-Z0-9_-]+$', group_id):
+    if not re.fullmatch(r'[a-zA-Z0-9_-]+', group_id):
         raise GroupIdValidationError(group_id)
 
     return True
@@ -187,7 +187,7 @@ def validate_node_labels(node_labels: list[str] | None) -> bool:
         return True
 
     invalid_labels = [
-        label for label in node_labels if not SAFE_CYPHER_IDENTIFIER_PATTERN.match(label)
+        label for label in node_labels if not SAFE_CYPHER_IDENTIFIER_PATTERN.fullmatch(label)
     ]
     if invalid_labels:
         raise NodeLabelValidationError(invalid_labels)
