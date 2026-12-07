@@ -84,7 +84,6 @@ async def test_analysis_failure_releases_the_position(monkeypatch):
 async def test_admission_lease_expiry_fails_the_holder(monkeypatch):
     clock = FakeClock()
     h = Harness(monkeypatch, clock=clock)
-    h.graphiti.retrieve_episodes = AsyncMock(return_value=[])
     # Unit 1 gets the admit lease and stops.
     stopped = await h.store.begin_admit(GROUP, 'u1', h.config.lease_seconds)
     assert await h.store.begin_admit(GROUP, 'u2', h.config.lease_seconds) is None
@@ -153,7 +152,9 @@ def patch_bulk_context(monkeypatch) -> None:
     monkeypatch.setattr(
         phases,
         'retrieve_previous_episodes_bulk',
-        AsyncMock(side_effect=lambda driver, episodes, **kwargs: [(e, []) for e in episodes]),
+        AsyncMock(
+            side_effect=lambda driver, episodes, **kwargs: [(episode, []) for episode in episodes]
+        ),
     )
 
 

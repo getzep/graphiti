@@ -7,7 +7,6 @@ from pydantic import create_model
 
 import graphiti_core.graphiti as graphiti_module
 from graphiti_core.edges import EntityEdge
-from graphiti_core.graphiti import Graphiti
 from graphiti_core.graphiti_types import GraphitiClients
 from graphiti_core.nodes import EntityNode, EpisodeType, EpisodicNode
 from graphiti_core.utils.maintenance import (
@@ -15,6 +14,7 @@ from graphiti_core.utils.maintenance import (
     edge_type_hierarchy,
     entity_type_hierarchy,
 )
+from tests.graphiti_test_helpers import make_bare_graphiti
 from tests.llm_runtime_helpers import make_llm_runtime
 
 
@@ -71,9 +71,7 @@ async def test_mocked_ingestion_classifies_entity_and_edge_subtypes(monkeypatch)
         tracer=object(),
         max_coroutines=2,
     )
-    graphiti = Graphiti.__new__(Graphiti)
-    graphiti.concurrent_ingestion = None
-    graphiti._concurrent_ingestor = None
+    graphiti = make_bare_graphiti()
     graphiti.clients = clients
 
     monkeypatch.setattr(

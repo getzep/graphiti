@@ -96,8 +96,8 @@ async def add_episode(graphiti: Graphiti, index: int, episode: dict):
 
 
 async def graph_counts(graphiti: Graphiti) -> dict:
-    nodes = await graphiti.driver.entity_node_ops.get_by_group_ids(graphiti.driver, [GROUP_ID])
-    edges = await graphiti.driver.entity_edge_ops.get_by_group_ids(graphiti.driver, [GROUP_ID])
+    nodes = await graphiti.nodes.entity.get_by_group_ids([GROUP_ID])
+    edges = await graphiti.edges.entity.get_by_group_ids([GROUP_ID])
     names = Counter(' '.join(node.name.lower().split()) for node in nodes)
     return {
         'entity_node_count': len(nodes),

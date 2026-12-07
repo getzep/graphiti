@@ -6,7 +6,6 @@ from pydantic import ValidationError
 
 from graphiti_core.driver.driver import GraphProvider
 from graphiti_core.errors import GroupIdValidationError
-from graphiti_core.graphiti import Graphiti
 from graphiti_core.search.search import search
 from graphiti_core.search.search_config import (
     CommunitySearchConfig,
@@ -25,6 +24,7 @@ from graphiti_core.search.search_config_recipes import (
     EDGE_HYBRID_SEARCH_RRF,
 )
 from graphiti_core.search.search_filters import SearchFilters
+from tests.graphiti_test_helpers import make_bare_graphiti
 
 
 @pytest.mark.parametrize(
@@ -221,9 +221,7 @@ def test_build_search_config_supports_edges_and_episodes_with_defaults():
 
 @pytest.mark.asyncio
 async def test_graphiti_search_builds_config_and_calls_low_level_search():
-    client = Graphiti.__new__(Graphiti)
-    client.concurrent_ingestion = None
-    client._concurrent_ingestor = None
+    client = make_bare_graphiti()
     client.clients = SimpleNamespace(driver=SimpleNamespace(provider=None))
     expected_results = SearchResults()
     search_filters = SearchFilters()
@@ -267,9 +265,6 @@ async def test_graphiti_search_builds_config_and_calls_low_level_search():
     assert config.episode_config.search_methods == [SearchMethod.bm25]
     assert config.limit == 7
     assert config.reranker_min_score == 0.2
-    assert kwargs['group_ids'] == ['tenant']
-    assert kwargs['search_filter'] is search_filters
-    assert kwargs['center_node_uuid'] == 'center'
     assert kwargs == {
         'group_ids': ['tenant'],
         'config': config,
@@ -283,9 +278,7 @@ async def test_graphiti_search_builds_config_and_calls_low_level_search():
 
 @pytest.mark.asyncio
 async def test_graphiti_search_requires_group_ids():
-    client = Graphiti.__new__(Graphiti)
-    client.concurrent_ingestion = None
-    client._concurrent_ingestor = None
+    client = make_bare_graphiti()
     client.clients = SimpleNamespace(driver=SimpleNamespace(provider=None))
 
     with pytest.raises(TypeError):
@@ -303,9 +296,7 @@ async def test_graphiti_search_requires_group_ids():
 
 @pytest.mark.asyncio
 async def test_graphiti_search_accepts_a_single_scope_string():
-    client = Graphiti.__new__(Graphiti)
-    client.concurrent_ingestion = None
-    client._concurrent_ingestor = None
+    client = make_bare_graphiti()
     client.clients = SimpleNamespace(driver=SimpleNamespace(provider=None))
 
     with patch(
@@ -322,9 +313,7 @@ async def test_graphiti_search_accepts_a_single_scope_string():
 
 @pytest.mark.asyncio
 async def test_graphiti_search_routes_falkordb_group():
-    client = Graphiti.__new__(Graphiti)
-    client.concurrent_ingestion = None
-    client._concurrent_ingestor = None
+    client = make_bare_graphiti()
     scoped_driver = object()
     driver = SimpleNamespace(
         provider=GraphProvider.FALKORDB,

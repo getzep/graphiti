@@ -29,7 +29,6 @@ from graphiti_core.driver.neo4j_driver import Neo4jDriver
 from graphiti_core.embedder.azure_openai import AzureOpenAIEmbedderClient
 from graphiti_core.llm_client import LLMRuntime, LLMTransport
 from graphiti_core.llm_client.azure_openai_client import AzureOpenAILLMClient
-from graphiti_core.llm_client.config import LLMConfig
 from graphiti_core.nodes import EpisodeType
 from graphiti_core.search.search_config import Reranker
 
@@ -86,7 +85,6 @@ async def main():
     # Create LLM and Embedder clients
     llm_client = AzureOpenAILLMClient(
         azure_client=azure_client,
-        config=LLMConfig(model=azure_deployment),
     )
     llm_runtime = LLMRuntime(model=LLMTransport(llm_client).model(azure_deployment))
     embedder_client = AzureOpenAIEmbedderClient(

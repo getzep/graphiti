@@ -20,19 +20,16 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from graphiti_core.graphiti import Graphiti
 from graphiti_core.nodes import SagaNode
+from tests.graphiti_test_helpers import make_bare_graphiti
 
 pytest_plugins = ('pytest_asyncio',)
 
 
 @pytest.mark.asyncio
 async def test_get_or_create_saga_refetch_preserves_episode_uuids():
-    """Re-fetching an existing saga must round-trip first/last_episode_uuid.
-
-    The re-fetch query used to select only uuid/name/group_id/created_at, so
-    the returned node always carried first/last_episode_uuid as None and the
-    caller's first-episode guard fired on every episode (#1755).
+    """An existing saga returned by saga_node_ops.get_by_name keeps first/last_episode_uuid
+    and is not saved again.
     """
     existing_saga = SagaNode(
         uuid='saga-1',
@@ -48,9 +45,7 @@ async def test_get_or_create_saga_refetch_preserves_episode_uuids():
     )
     driver = SimpleNamespace(saga_node_ops=saga_node_ops)
 
-    graphiti = Graphiti.__new__(Graphiti)
-    graphiti.concurrent_ingestion = None
-    graphiti._concurrent_ingestor = None
+    graphiti = make_bare_graphiti()
     graphiti.driver = driver
 
     saga = await graphiti._get_or_create_saga('my-saga', 'g1', datetime(2026, 8, 13), driver=driver)
@@ -71,9 +66,7 @@ async def test_get_or_create_saga_creates_when_absent():
     )
     driver = SimpleNamespace(saga_node_ops=saga_node_ops)
 
-    graphiti = Graphiti.__new__(Graphiti)
-    graphiti.concurrent_ingestion = None
-    graphiti._concurrent_ingestor = None
+    graphiti = make_bare_graphiti()
     graphiti.driver = driver
 
     saga = await graphiti._get_or_create_saga(
