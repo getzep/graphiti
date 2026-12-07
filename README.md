@@ -712,6 +712,7 @@ await graphiti.add_episode(
     source_description='chat',
     reference_time=datetime.now(timezone.utc),
     source=EpisodeType.message,
+    group_id='support-team',
     entity_types=entity_types,
     edge_types=edge_types,
 )

@@ -1,429 +1,286 @@
-"""Unit tests for per-group driver routing in the MCP tools.
+"""Tests for required MCP groups and group-aware Graphiti calls.
 
 FalkorDB stores each non-default group_id in its own graph (FalkorDriver.clone).
-These tests verify that the tools
-route their reads and writes through a driver bound to the requested group.
+These tests verify that the tools pass the requested group and route calls to its graph.
 """
 
 from __future__ import annotations
 
 from datetime import UTC, datetime
 from types import SimpleNamespace
+from typing import Any, cast
 
 import pytest
+from mcp.server.mcpserver.exceptions import ToolError
 
 import graphiti_mcp_server as server
 
 
-@pytest.fixture(autouse=True)
-def fresh_group_drivers(monkeypatch):
-    monkeypatch.setattr(server, '_group_drivers', {})
+class FakeGraphitiService:
+    def __init__(self, client=None):
+        self.client = client or SimpleNamespace()
+
+    async def get_client(self):
+        return self.client
 
 
-class FakeDriver:
-    """Records clone() calls and returns a distinct driver per database."""
-
-    def __init__(self, database: str = 'default_db', share: list | None = None):
-        self.database = database
-        self.databases = share if share is not None else []
-
-    def clone(self, database: str):
-        self.databases.append(database)
-        return FakeDriver(database=database, share=self.databases)
-
-
-class SameDriver:
-    """A driver whose clone() is a no-op (Neo4j/Neptune behaviour)."""
-
-    def clone(self, database: str):
-        return self
-
-
-class FakeClients(SimpleNamespace):
-    """Stands in for the pydantic GraphitiClients holder."""
-
-    def model_copy(self, update: dict):
-        return FakeClients(**{**vars(self), **update})
-
-
-class FakeClient:
-    """Minimal Graphiti stand-in: driver, a clients holder, and a call log.
-
-    copy.copy() shares the seen list between the original and the scoped copy,
-    so both methods record which object the call actually ran on.
-    """
-
-    def __init__(self, driver):
-        self.driver = driver
-        self.clients = FakeClients(driver=driver)
-        self.seen: list = []
-
-    async def remove_episode(self, uuid, group_id=None):
-        self.seen.append((self, uuid, group_id))
-
-    async def get_nodes_and_edges_by_episode(self, episode_uuids, group_id=None):
-        self.seen.append((self, list(episode_uuids), group_id))
-        return SimpleNamespace(nodes=[], edges=[])
-
-    async def summarize_saga(self, saga_uuid, group_id=None):
-        self.seen.append((self, saga_uuid, group_id))
-        return SimpleNamespace(uuid=saga_uuid, name='saga', summary='summary')
+GROUP_TOOLS = [
+    ('add_memory', {'name': 'episode', 'episode_body': 'content'}, 'group_id', ''),
+    ('search_nodes', {'query': 'query'}, 'group_ids', []),
+    ('search_nodes', {'query': 'query'}, 'group_ids', ''),
+    ('search_memory_facts', {'query': 'query'}, 'group_ids', []),
+    ('search_memory_facts', {'query': 'query'}, 'group_ids', ''),
+    ('delete_entity_edge', {'uuid': 'edge'}, 'group_id', ''),
+    ('delete_episode', {'uuid': 'episode'}, 'group_id', ''),
+    ('get_entity_edge', {'uuid': 'edge'}, 'group_id', ''),
+    ('get_episodes', {}, 'group_ids', []),
+    ('get_episodes', {}, 'group_ids', ''),
+    ('summarize_saga', {'saga_name': 'saga'}, 'group_id', ''),
+    ('build_communities', {}, 'group_ids', []),
+    ('build_communities', {}, 'group_ids', ''),
+    (
+        'add_triplet',
+        {
+            'source_node_name': 'source',
+            'edge_name': 'RELATED_TO',
+            'fact': 'source is related to target',
+            'target_node_name': 'target',
+        },
+        'group_id',
+        '',
+    ),
+    ('get_episode_entities', {'episode_uuids': ['episode']}, 'group_id', ''),
+    ('clear_graph', {}, 'group_ids', []),
+    ('clear_graph', {}, 'group_ids', ''),
+]
 
 
-def make_client(driver) -> FakeClient:
-    return FakeClient(driver)
+@pytest.mark.asyncio
+@pytest.mark.parametrize(('tool_name', 'arguments', 'group_key', 'empty_value'), GROUP_TOOLS)
+async def test_group_tools_require_non_empty_groups(
+    tool_name, arguments, group_key, empty_value, monkeypatch
+):
+    with pytest.raises(ToolError):
+        await server.mcp.call_tool(tool_name, arguments)
+
+    monkeypatch.setattr(server, 'graphiti_service', FakeGraphitiService())
+    monkeypatch.setattr(server, 'queue_service', object())
+    response = await getattr(server, tool_name)(**arguments, **{group_key: empty_value})
+    assert response.get('error')
 
 
-def install_service(monkeypatch, client, default_group_id='main'):
-    service = SimpleNamespace(get_client=lambda: _async_return(client))
-    monkeypatch.setattr(server, 'graphiti_service', service)
-    monkeypatch.setattr(
-        server,
-        'config',
-        SimpleNamespace(graphiti=SimpleNamespace(group_id=default_group_id)),
-        raising=False,
-    )
-    return service
-
-
-async def _async_return(value):
-    return value
-
-
-def test_driver_for_group_clones_per_group():
-    client = make_client(FakeDriver())
-
-    driver = server._driver_for_group(client, 'group-a')
-
-    assert driver is not client.driver
-    assert driver.database == 'group-a'
-
-
-def test_driver_for_group_caches_the_clone_per_group():
-    client = make_client(FakeDriver())
-
-    first = server._driver_for_group(client, 'group-a')
-    second = server._driver_for_group(client, 'group-a')
-
-    assert first is second
-    assert client.driver.databases == ['group-a']
-
-
-def test_driver_for_group_returns_same_driver_when_clone_is_noop():
-    client = make_client(SameDriver())
-
-    assert server._driver_for_group(client, 'group-a') is client.driver
-
-
-def test_client_for_group_returns_same_client_when_clone_is_noop():
-    client = make_client(SameDriver())
-
-    assert server._client_for_group(client, 'group-a') is client
-
-
-def test_client_for_group_scopes_driver_without_touching_original():
-    client = make_client(FakeDriver())
-
-    scoped = server._client_for_group(client, 'group-b')
-
-    assert scoped is not client
-    assert scoped.driver.database == 'group-b'
-    assert scoped.clients.driver is scoped.driver
-    assert client.driver.database == 'default_db'
-    assert client.clients.driver.database == 'default_db'
-
-
-async def test_get_episodes_queries_each_group_with_its_own_driver(monkeypatch):
-    client = make_client(FakeDriver())
-    install_service(monkeypatch, client, default_group_id='')
+@pytest.mark.asyncio
+async def test_get_episodes_queries_each_group_and_sorts_before_truncating(monkeypatch):
     calls = []
-
-    def episode(uuid, created_at):
-        return SimpleNamespace(
-            uuid=uuid,
-            name='ep',
-            content='body',
-            created_at=created_at,
-            source='text',
-            source_description='d',
-            group_id='g',
-        )
-
-    old = datetime(2024, 1, 1, tzinfo=UTC)
-    mid = datetime(2024, 6, 1, tzinfo=UTC)
-    new = datetime(2025, 1, 1, tzinfo=UTC)
-    replies = {
-        'g1': [episode('old', old)],
-        'g2': [episode('new', new), episode('mid', mid)],
-    }
-
-    async def fake_get_by_group_ids(driver, group_ids, limit=None, uuid_cursor=None):
-        calls.append((driver, group_ids, limit))
-        return replies[group_ids[0]]
-
-    monkeypatch.setattr(
-        server.EpisodicNode, 'get_by_group_ids', staticmethod(fake_get_by_group_ids)
+    newest = SimpleNamespace(
+        uuid='newest',
+        name='newest',
+        content='newest',
+        created_at=datetime(2025, 1, 1, tzinfo=UTC),
+        source=SimpleNamespace(value='text'),
+        source_description='test',
+        group_id='group-b',
+    )
+    older = SimpleNamespace(
+        uuid='older',
+        name='older',
+        content='older',
+        created_at=datetime(2024, 1, 1, tzinfo=UTC),
+        source=SimpleNamespace(value='text'),
+        source_description='test',
+        group_id='group-a',
     )
 
-    response = await server.get_episodes(group_ids=['g1', 'g2'], max_episodes=2)
+    async def get_by_group_ids(group_ids, limit=None):
+        calls.append((group_ids, limit))
+        return {'group-a': [older], 'group-b': [newest]}[group_ids[0]]
 
-    assert {call[0].database for call in calls} == {'g1', 'g2'}
-    assert all(call[0] is not client.driver for call in calls)
-    # Newest first, truncated to max_episodes.
-    assert [e['uuid'] for e in response['episodes']] == ['new', 'mid']
+    client = SimpleNamespace(
+        nodes=SimpleNamespace(episode=SimpleNamespace(get_by_group_ids=get_by_group_ids))
+    )
+    monkeypatch.setattr(server, 'graphiti_service', FakeGraphitiService(client))
+
+    response = await server.get_episodes(group_ids=['group-a', 'group-b'], max_episodes=1)
+
+    assert calls == [(['group-a'], 1), (['group-b'], 1)]
+    episodes_response = cast(dict[str, Any], response)
+    assert [episode['uuid'] for episode in episodes_response['episodes']] == ['newest']
 
 
-async def test_get_episodes_requires_a_group_when_no_default_exists(monkeypatch):
-    client = make_client(FakeDriver())
-    install_service(monkeypatch, client, default_group_id='')
+@pytest.mark.asyncio
+async def test_clear_graph_uses_a_driver_for_each_group(monkeypatch):
+    class Driver:
+        def __init__(self, database='default'):
+            self.database = database
 
-    response = await server.get_episodes()
+        def clone(self, database):
+            return Driver(database)
 
-    assert response == {'error': 'At least one group ID is required'}
-
-
-async def test_clear_graph_clears_each_group_with_its_own_driver(monkeypatch):
-    client = make_client(FakeDriver())
-    install_service(monkeypatch, client, default_group_id='')
+    client = SimpleNamespace(driver=Driver())
     calls = []
 
-    async def fake_clear_data(driver, group_ids=None):
-        calls.append((driver, group_ids))
+    async def clear_data(driver, group_ids):
+        calls.append((driver.database, group_ids))
 
-    monkeypatch.setattr(server, 'clear_data', fake_clear_data)
+    monkeypatch.setattr(server, 'graphiti_service', FakeGraphitiService(client))
+    monkeypatch.setattr(server, 'clear_data', clear_data)
 
-    response = await server.clear_graph(group_ids=['g1', 'g2'])
+    await server.clear_graph(group_ids=['group-a', 'group-b'])
 
-    assert [call[0].database for call in calls] == ['g1', 'g2']
-    assert [call[1] for call in calls] == [['g1'], ['g2']]
-    assert 'g1' in response['message'] and 'g2' in response['message']
+    assert calls == [('group-a', ['group-a']), ('group-b', ['group-b'])]
 
 
-async def test_get_entity_edge_uses_cloned_driver_for_explicit_group(monkeypatch):
-    client = make_client(FakeDriver())
-    install_service(monkeypatch, client)
+@pytest.mark.asyncio
+async def test_entity_edge_calls_use_the_group_namespace(monkeypatch):
     calls = []
+    edge = SimpleNamespace(uuid='edge')
 
-    async def fake_get_by_uuid(driver, uuid, group_id=None):
-        calls.append((driver, uuid, group_id))
-        return SimpleNamespace(
-            uuid=uuid,
-            fact='f',
-            name='e',
-            group_id='g',
-            created_at=None,
-            valid_at=None,
-            invalid_at=None,
-            expired_at=None,
-            source_node_uuid='a',
-            target_node_uuid='b',
-            attributes={},
-            episodes=[],
-        )
+    async def get_by_uuid(uuid, group_id):
+        calls.append(('get', uuid, group_id))
+        return edge
 
-    monkeypatch.setattr(server.EntityEdge, 'get_by_uuid', staticmethod(fake_get_by_uuid))
-    monkeypatch.setattr(server, 'format_fact_result', lambda edge: {'uuid': edge.uuid})
+    async def delete(entity_edge):
+        calls.append(('delete', entity_edge))
 
-    await server.get_entity_edge('uuid-1', group_id='group-x')
+    entity_namespace = SimpleNamespace(get_by_uuid=get_by_uuid, delete=delete)
+    client = SimpleNamespace(edges=SimpleNamespace(entity=entity_namespace))
+    monkeypatch.setattr(server, 'graphiti_service', FakeGraphitiService(client))
+    monkeypatch.setattr(server, 'format_fact_result', lambda result: {'uuid': result.uuid})
 
-    assert calls[0][0].database == 'group-x'
-    assert calls[0][0] is not client.driver
-    assert calls[0][1:] == ('uuid-1', 'group-x')
-
-
-async def test_get_entity_edge_uses_base_driver_without_any_group(monkeypatch):
-    client = make_client(FakeDriver())
-    install_service(monkeypatch, client, default_group_id='')
-    calls = []
-
-    async def fake_get_by_uuid(driver, uuid, group_id=None):
-        calls.append((driver, uuid, group_id))
-        return SimpleNamespace(uuid=uuid)
-
-    monkeypatch.setattr(server.EntityEdge, 'get_by_uuid', staticmethod(fake_get_by_uuid))
-    monkeypatch.setattr(server, 'format_fact_result', lambda edge: {'uuid': edge.uuid})
-
-    await server.get_entity_edge('uuid-1')
-
-    assert calls == [(client.driver, 'uuid-1', None)]
-
-
-async def test_get_entity_edge_uses_default_group(monkeypatch):
-    client = make_client(FakeDriver())
-    install_service(monkeypatch, client)
-    calls = []
-
-    async def fake_get_by_uuid(driver, uuid, group_id=None):
-        calls.append((driver, uuid, group_id))
-        return SimpleNamespace(uuid=uuid)
-
-    monkeypatch.setattr(server.EntityEdge, 'get_by_uuid', staticmethod(fake_get_by_uuid))
-    monkeypatch.setattr(server, 'format_fact_result', lambda edge: {'uuid': edge.uuid})
-
-    await server.get_entity_edge('uuid-1')
-
-    assert calls[0][0].database == 'main'
-    assert calls[0][1:] == ('uuid-1', 'main')
-
-
-async def test_delete_entity_edge_uses_cloned_driver_for_explicit_group(monkeypatch):
-    client = make_client(FakeDriver())
-    install_service(monkeypatch, client)
-    calls = []
-
-    class FakeEdge:
-        async def delete(self, driver):
-            calls.append(('delete', driver))
-
-    async def fake_get_by_uuid(driver, uuid, group_id=None):
-        calls.append(('get', driver, uuid, group_id))
-        return FakeEdge()
-
-    monkeypatch.setattr(server.EntityEdge, 'get_by_uuid', staticmethod(fake_get_by_uuid))
-
-    response = await server.delete_entity_edge('uuid-1', group_id='group-y')
+    await server.get_entity_edge('edge', group_id='group-a')
+    await server.delete_entity_edge('edge', group_id='group-a')
 
     assert calls == [
-        ('get', calls[0][1], 'uuid-1', 'group-y'),
-        ('delete', calls[0][1]),
+        ('get', 'edge', 'group-a'),
+        ('get', 'edge', 'group-a'),
+        ('delete', edge),
     ]
-    assert calls[0][1].database == 'group-y'
-    assert 'deleted successfully' in response['message']
 
 
-async def test_delete_entity_edge_uses_default_group(monkeypatch):
-    client = make_client(FakeDriver())
-    install_service(monkeypatch, client)
+@pytest.mark.asyncio
+async def test_delete_episode_forwards_the_group(monkeypatch):
     calls = []
 
-    class FakeEdge:
-        async def delete(self, driver):
-            calls.append(('delete', driver))
+    async def remove_episode(uuid, group_id):
+        calls.append((uuid, group_id))
 
-    async def fake_get_by_uuid(driver, uuid, group_id=None):
-        calls.append(('get', driver, uuid, group_id))
-        return FakeEdge()
+    monkeypatch.setattr(
+        server,
+        'graphiti_service',
+        FakeGraphitiService(SimpleNamespace(remove_episode=remove_episode)),
+    )
 
-    monkeypatch.setattr(server.EntityEdge, 'get_by_uuid', staticmethod(fake_get_by_uuid))
+    await server.delete_episode('episode', group_id='group-a')
 
-    await server.delete_entity_edge('uuid-1')
-
-    assert calls[0][1].database == 'main'
-    assert calls[0][2:] == ('uuid-1', 'main')
-    assert calls[1] == ('delete', calls[0][1])
+    assert calls == [('episode', 'group-a')]
 
 
-async def test_delete_entity_edge_uses_unscoped_lookup_without_default_group(monkeypatch):
-    client = make_client(FakeDriver())
-    install_service(monkeypatch, client, default_group_id='')
+@pytest.mark.asyncio
+async def test_summarize_saga_forwards_the_group(monkeypatch):
+    calls = []
+    saga = SimpleNamespace(name='saga', uuid='saga-uuid')
+    saga_namespace = SimpleNamespace(
+        get_by_group_ids=lambda group_ids: _async_result(calls, ('get', group_ids), [saga])
+    )
+
+    async def summarize_saga(uuid, group_id):
+        calls.append(('summarize', uuid, group_id))
+        return SimpleNamespace(uuid=uuid, name='saga', summary='summary')
+
+    client = SimpleNamespace(
+        nodes=SimpleNamespace(saga=saga_namespace), summarize_saga=summarize_saga
+    )
+    monkeypatch.setattr(server, 'graphiti_service', FakeGraphitiService(client))
+
+    response = await server.summarize_saga('saga', group_id='group-a')
+
+    assert cast(dict[str, Any], response)['uuid'] == 'saga-uuid'
+    assert calls == [('get', ['group-a']), ('summarize', 'saga-uuid', 'group-a')]
+
+
+@pytest.mark.asyncio
+async def test_get_episode_entities_forwards_the_group(monkeypatch):
     calls = []
 
-    class FakeEdge:
-        async def delete(self, driver):
-            calls.append(('delete', driver))
+    async def get_nodes_and_edges_by_episode(uuids, group_id):
+        calls.append((uuids, group_id))
+        return SimpleNamespace(nodes=[], edges=[])
 
-    async def fake_get_by_uuid(driver, uuid, group_id=None):
-        calls.append(('get', driver, uuid, group_id))
-        return FakeEdge()
+    client = SimpleNamespace(get_nodes_and_edges_by_episode=get_nodes_and_edges_by_episode)
+    monkeypatch.setattr(server, 'graphiti_service', FakeGraphitiService(client))
 
-    monkeypatch.setattr(server.EntityEdge, 'get_by_uuid', staticmethod(fake_get_by_uuid))
+    await server.get_episode_entities(['episode'], group_id='group-a')
 
-    await server.delete_entity_edge('uuid-1')
-
-    assert calls[0] == ('get', client.driver, 'uuid-1', None)
-    assert calls[1] == ('delete', client.driver)
+    assert calls == [(['episode'], 'group-a')]
 
 
-async def test_summarize_saga_forwards_explicit_group(monkeypatch):
-    client = make_client(FakeDriver())
-    install_service(monkeypatch, client)
-    lookup_calls = []
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ('center_node_uuid', 'expected_reranker'),
+    [(None, 'rrf'), ('center-node', 'node_distance')],
+)
+async def test_search_memory_facts_uses_center_node_reranker(
+    center_node_uuid, expected_reranker, monkeypatch
+):
+    calls = []
 
-    async def get_sagas(driver, group_ids):
-        lookup_calls.append((driver, group_ids))
-        return [SimpleNamespace(uuid='saga-1', name='weekly', summary='')]
+    async def search(**kwargs):
+        calls.append(kwargs)
+        return SimpleNamespace(edges=[])
 
-    monkeypatch.setattr(server.SagaNode, 'get_by_group_ids', staticmethod(get_sagas))
+    monkeypatch.setattr(
+        server, 'graphiti_service', FakeGraphitiService(SimpleNamespace(search=search))
+    )
 
-    response = await server.summarize_saga('weekly', group_id='group-x')
+    await server.search_memory_facts(
+        query='query',
+        group_ids=['group-a'],
+        center_node_uuid=center_node_uuid,
+    )
 
-    assert lookup_calls[0][0].database == 'group-x'
-    assert lookup_calls[0][1] == ['group-x']
-    assert client.seen[0][0] is not client
-    assert client.seen[0][0].driver.database == 'group-x'
-    assert client.seen[0][1:] == ('saga-1', 'group-x')
-    assert response.get('summary') == 'summary'
-
-
-async def test_summarize_saga_forwards_default_group(monkeypatch):
-    client = make_client(FakeDriver())
-    install_service(monkeypatch, client)
-    lookup_calls = []
-
-    async def get_sagas(driver, group_ids):
-        lookup_calls.append((driver, group_ids))
-        return [SimpleNamespace(uuid='saga-1', name='weekly', summary='')]
-
-    monkeypatch.setattr(server.SagaNode, 'get_by_group_ids', staticmethod(get_sagas))
-
-    response = await server.summarize_saga('weekly')
-
-    assert lookup_calls[0][0].database == 'main'
-    assert lookup_calls[0][1] == ['main']
-    assert client.seen[0][0] is not client
-    assert client.seen[0][0].driver.database == 'main'
-    assert client.seen[0][1:] == ('saga-1', 'main')
-    assert response.get('summary') == 'summary'
+    assert calls[0]['reranker'] == expected_reranker
 
 
-async def test_delete_episode_calls_remove_episode_on_scoped_client(monkeypatch):
-    client = make_client(FakeDriver())
-    install_service(monkeypatch, client)
-
-    response = await server.delete_episode('uuid-9', group_id='group-z')
-
-    assert client.seen[0][1] == 'uuid-9'
-    assert client.seen[0][2] == 'group-z'
-    # The call ran on a scoped copy whose driver is the group clone.
-    assert client.seen[0][0] is not client
-    assert client.seen[0][0].driver.database == 'group-z'
-    assert client.driver.database == 'default_db'
-    assert 'deleted successfully' in response['message']
+async def _async_result(calls, call, result):
+    calls.append(call)
+    return result
 
 
-async def test_delete_episode_uses_base_client_without_any_group(monkeypatch):
-    client = make_client(FakeDriver())
-    install_service(monkeypatch, client, default_group_id='')
+@pytest.mark.asyncio
+async def test_add_triplet_uses_a_group_scoped_client(monkeypatch):
+    calls = []
 
-    await server.delete_episode('uuid-9')
+    class Driver:
+        def __init__(self, database='default'):
+            self.database = database
 
-    assert client.seen[0][0] is client
-    assert client.seen[0][2] is None
+        def clone(self, database):
+            return Driver(database)
 
+    class Clients:
+        def __init__(self, driver):
+            self.driver = driver
 
-async def test_get_episode_entities_calls_scoped_client_for_explicit_group(monkeypatch):
-    client = make_client(FakeDriver())
-    install_service(monkeypatch, client)
+        def model_copy(self, update):
+            return Clients(update['driver'])
 
-    response = await server.get_episode_entities(['uuid-1'], group_id='group-z')
+    class Client:
+        def __init__(self, driver, calls):
+            self.driver = driver
+            self.clients = Clients(driver)
+            self.calls = calls
 
-    assert client.seen[0][0] is not client
-    assert client.seen[0][0].driver.database == 'group-z'
-    assert client.seen[0][1] == ['uuid-1']
-    assert client.seen[0][2] == 'group-z'
-    assert client.driver.database == 'default_db'
-    assert response['nodes'] == []
-    assert response['edges'] == []
+        async def add_triplet(self, source_node, edge, target_node):
+            self.calls.append((self.driver.database, edge.group_id))
+            return SimpleNamespace(nodes=[], edges=[])
 
+    client = Client(Driver(), calls)
+    monkeypatch.setattr(server, 'graphiti_service', FakeGraphitiService(client))
+    monkeypatch.setattr(server, 'to_node_result', lambda node: node)
+    monkeypatch.setattr(server, 'to_edge_result', lambda edge: edge)
 
-async def test_get_episode_entities_uses_base_client_without_any_group(monkeypatch):
-    client = make_client(FakeDriver())
-    install_service(monkeypatch, client, default_group_id='')
+    await server.add_triplet(
+        'source', 'RELATED_TO', 'source is related to target', 'target', group_id='group-a'
+    )
 
-    response = await server.get_episode_entities(['uuid-1'])
-
-    assert client.seen[0][0] is client
-    assert client.seen[0][1] == ['uuid-1']
-    assert client.seen[0][2] is None
-    assert response['nodes'] == []
-    assert response['edges'] == []
+    assert calls == [('group-a', 'group-a')]

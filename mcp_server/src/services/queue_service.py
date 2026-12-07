@@ -130,7 +130,8 @@ class QueueService:
             saga_previous_episode_uuid: Optional UUID of the prior episode in the saga
 
         """
-        if self._graphiti_client is None:
+        graphiti_client = self._graphiti_client
+        if graphiti_client is None:
             raise RuntimeError('Queue service not initialized. Call initialize() first.')
 
         async def process_episode():
@@ -139,7 +140,7 @@ class QueueService:
                 logger.info(f'Processing episode {uuid} for group {group_id}')
 
                 # Process the episode using the graphiti client
-                await self._graphiti_client.add_episode(
+                await graphiti_client.add_episode(
                     name=name,
                     episode_body=content,
                     source_description=source_description,

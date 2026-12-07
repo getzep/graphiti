@@ -8,8 +8,10 @@ import asyncio
 import json
 import sys
 import time
+from typing import cast
 
 from mcp.client.session import ClientSession
+from mcp.types import TextContent
 
 
 async def test_http_transport(base_url: str = 'http://localhost:8000'):
@@ -45,7 +47,7 @@ async def test_http_transport(base_url: str = 'http://localhost:8000'):
 
                 expected = [
                     'add_memory',
-                    'search_memory_nodes',
+                    'search_nodes',
                     'search_memory_facts',
                     'get_episodes',
                     'delete_episode',
@@ -75,8 +77,10 @@ async def test_http_transport(base_url: str = 'http://localhost:8000'):
                     },
                 )
 
-                if result.content and result.content[0].text:
-                    response = result.content[0].text
+                if result.content:
+                    response = cast(TextContent, result.content[0]).text
+                    if not response:
+                        raise AssertionError('The server returned empty tool content.')
                     if 'success' in response.lower() or 'queued' in response.lower():
                         print('   ✅ Memory added successfully')
                     else:
@@ -93,12 +97,18 @@ async def test_http_transport(base_url: str = 'http://localhost:8000'):
 
             try:
                 result = await session.call_tool(
-                    'search_memory_nodes',
-                    {'query': 'integration test episode', 'group_ids': [test_group_id], 'limit': 5},
+                    'search_nodes',
+                    {
+                        'query': 'integration test episode',
+                        'group_ids': [test_group_id],
+                        'max_nodes': 5,
+                    },
                 )
 
-                if result.content and result.content[0].text:
-                    response = result.content[0].text
+                if result.content:
+                    response = cast(TextContent, result.content[0]).text
+                    if not response:
+                        raise AssertionError('The server returned empty tool content.')
                     try:
                         data = json.loads(response)
                         nodes = data.get('nodes', [])
@@ -115,11 +125,13 @@ async def test_http_transport(base_url: str = 'http://localhost:8000'):
             print('\n📚 Test 4: Getting episodes...')
             try:
                 result = await session.call_tool(
-                    'get_episodes', {'group_ids': [test_group_id], 'limit': 10}
+                    'get_episodes', {'group_ids': [test_group_id], 'max_episodes': 10}
                 )
 
-                if result.content and result.content[0].text:
-                    response = result.content[0].text
+                if result.content:
+                    response = cast(TextContent, result.content[0]).text
+                    if not response:
+                        raise AssertionError('The server returned empty tool content.')
                     try:
                         data = json.loads(response)
                         episodes = data.get('episodes', [])
@@ -135,10 +147,12 @@ async def test_http_transport(base_url: str = 'http://localhost:8000'):
             # Test 5: Clear graph
             print('\n🧹 Test 5: Clearing graph...')
             try:
-                result = await session.call_tool('clear_graph', {'group_id': test_group_id})
+                result = await session.call_tool('clear_graph', {'group_ids': test_group_id})
 
-                if result.content and result.content[0].text:
-                    response = result.content[0].text
+                if result.content:
+                    response = cast(TextContent, result.content[0]).text
+                    if not response:
+                        raise AssertionError('The server returned empty tool content.')
                     if 'success' in response.lower() or 'cleared' in response.lower():
                         print('   ✅ Graph cleared successfully')
                     else:

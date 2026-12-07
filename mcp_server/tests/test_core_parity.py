@@ -15,7 +15,7 @@ from unittest.mock import AsyncMock
 import pytest
 from graphiti_core import Graphiti
 from graphiti_core.edges import EntityEdge
-from graphiti_core.nodes import EntityNode
+from graphiti_core.nodes import EntityNode, EpisodeType
 from graphiti_core.search.search_filters import ComparisonOperator, SearchFilters
 
 # Add the src directory to the path (mirrors the other unit tests)
@@ -158,7 +158,7 @@ class TestQueueServiceThreading:
     async def test_add_episode_forwards_all_params(self):
         client = AsyncMock(spec=Graphiti)
         service = QueueService()
-        await service.initialize(client)
+        service.initialize(client)
 
         ref_time = datetime(2024, 6, 1, tzinfo=UTC)
         edge_types = {'WorksFor': EDGE_TYPES['WorksFor']}
@@ -169,7 +169,7 @@ class TestQueueServiceThreading:
             name='ep',
             content='body',
             source_description='desc',
-            episode_type='text',
+            episode_type=EpisodeType.text,
             entity_types={'Preference': ENTITY_TYPES['Preference']},
             uuid='ep-uuid',
             reference_time=ref_time,
@@ -200,7 +200,7 @@ class TestQueueServiceThreading:
     async def test_add_episode_defaults_reference_time_to_now(self):
         client = AsyncMock(spec=Graphiti)
         service = QueueService()
-        await service.initialize(client)
+        service.initialize(client)
 
         before = datetime.now(UTC)
         await service.add_episode(
@@ -208,7 +208,7 @@ class TestQueueServiceThreading:
             name='ep',
             content='body',
             source_description='desc',
-            episode_type='text',
+            episode_type=EpisodeType.text,
             entity_types=None,
             uuid=None,
         )
@@ -299,6 +299,6 @@ class TestCoerceGroupIds:
     def test_none_passes_through(self):
         assert coerce_group_ids(None) is None
 
-    def test_blank_string_is_treated_as_omitted(self):
-        # A blank scalar falls back to the default group (not group '').
+    def test_blank_string_is_normalized_for_tool_validation(self):
+        # A blank scalar normalizes to None so the tool can reject it.
         assert coerce_group_ids('') is None

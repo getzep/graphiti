@@ -26,7 +26,6 @@ def test_config_loading():
     print(f'  - LLM model: {config.llm.model}')
     print(f'  - Embedder provider: {config.embedder.provider}')
     print(f'  - Database provider: {config.database.provider}')
-    print(f'  - Group ID: {config.graphiti.group_id}')
 
     # Test environment variable override
     os.environ['LLM__PROVIDER'] = 'anthropic'
@@ -164,7 +163,6 @@ def test_cli_override():
         embedder_provider = 'voyage'
         embedder_model = 'voyage-3'
         database_provider = 'falkordb'
-        group_id = 'test-group'
 
     config = GraphitiConfig()
     config.apply_cli_overrides(Args())
@@ -181,7 +179,6 @@ def test_cli_override():
     print(f'  - Temperature: {config.llm.temperature}')
     print(f'  - Embedder provider: {config.embedder.provider}')
     print(f'  - Database provider: {config.database.provider}')
-    print(f'  - Group ID: {config.graphiti.group_id}')
 
     # Test that defaults are preserved when CLI flags are omitted
     class MinimalArgs:
@@ -195,7 +192,6 @@ def test_cli_override():
         embedder_provider = None
         embedder_model = None
         database_provider = None
-        group_id = None
 
     default_config = GraphitiConfig()
     default_config.apply_cli_overrides(MinimalArgs())
