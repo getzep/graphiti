@@ -75,7 +75,7 @@ Graphiti 1.0 does not accept an empty group ID. In 0.x, a call without `group_id
 |---|---|---|
 | Neo4j | `''` (empty string) | Move the records to a named group. Use the query below. |
 | Neptune | `''` (empty string) | Move the records to a named group. Use the query below. |
-| FalkorDB | `'_'` | No data change is necessary. Pass `group_id='_'` or `group_ids=['_']`. Graphiti 1.0 sends the `'_'` group to the `default_db` graph, as 0.x did. |
+| FalkorDB | `'_'` | If the 0.x driver used the `default_db` graph, no data change is necessary. Pass `group_id='_'` or `group_ids=['_']`. Graphiti 1.0 sends the `'_'` group to the `default_db` graph, as 0.x did. If the 0.x driver used a different `database`, use the FalkorDB procedure below. |
 
 Before you run the query, make a backup of the database. Select a group ID that contains only letters, digits, dashes (`-`), and underscores (`_`).
 
@@ -106,6 +106,20 @@ After the migration, use the new group ID in each call:
 ```python
 results = await graphiti.search('query', group_ids=['my-group'])
 ```
+
+#### FalkorDB graphs other than `default_db`
+
+In 0.x, a `FalkorDriver` with a `database` other than `default_db` saved records without a group ID to that graph, with the group `'_'`. Graphiti 1.0 reads the `'_'` group only from the `default_db` graph. Move these records to a group with the same name as the graph. The graph name must contain only letters, digits, dashes (`-`), and underscores (`_`). In that graph, run this query with `$group_id` set to the graph name.
+
+```cypher
+MATCH (n) WHERE n.group_id = '_'
+SET n.group_id = $group_id;
+
+MATCH ()-[r]->() WHERE r.group_id = '_'
+SET r.group_id = $group_id;
+```
+
+After the move, pass the graph name as the group ID, for example `group_ids=['customer_graph']`.
 
 ## Node and edge database methods
 
