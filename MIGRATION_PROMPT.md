@@ -35,7 +35,7 @@ Steps:
 6. Verify:
    - Run the type checker of the project (for example pyright or mypy), the linter, and the tests. Fix each failure that the migration caused.
    - Search again for each pattern from step 2. Each remaining match must be a 1.0 call.
-   - If the project has examples or scripts, import each one (`python -c "import <module>"`) or run it with `--help` to find import errors.
+   - If the project has examples or scripts, run the type checker on them to find import errors. Import a module (`python -c "import <module>"`) only if the module runs no program code at import time. Do not run a script, and do not start a script with `--help`. A script can connect to a database and delete data.
 7. Report to the user:
    - The files that you changed, with one line for each change type.
    - The group ID decisions that you need from the user, or that the user gave.
