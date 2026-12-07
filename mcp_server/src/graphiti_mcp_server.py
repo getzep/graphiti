@@ -755,9 +755,7 @@ async def get_episodes(
         episodes = []
         for group_id in normalized_group_ids:
             episodes.extend(
-                await client.nodes.episode.get_by_group_ids(
-                    [group_id], limit=max_episodes
-                )
+                await client.nodes.episode.get_by_group_ids([group_id], limit=max_episodes)
             )
         episodes.sort(key=lambda episode: episode.created_at, reverse=True)
         episodes = episodes[:max_episodes]
