@@ -1,6 +1,6 @@
 # Graphiti 1.0 migration
 
-Applications that use `graphiti-core` 0.x must update their code before they use 1.0. Pin `graphiti-core>=1.0.0,<2` to stay on the 1.x API. Use [MIGRATION_PROMPT.md](MIGRATION_PROMPT.md) to ask a coding agent to migrate a repository.
+Applications that use `graphiti-core` 0.x must update their code before they use 1.0. Graphiti 1.0 requires Python 3.11 or later. Pin `graphiti-core>=1.0.0,<2` to stay on the 1.x API. Use [MIGRATION_PROMPT.md](MIGRATION_PROMPT.md) to ask a coding agent to migrate a repository.
 
 ## Versioning and maintenance
 
@@ -23,7 +23,7 @@ Read the [versioning policy](README.md#versioning-and-maintenance), the [support
 - [Community updates during ingestion](#community-updates-during-ingestion)
 - [Environment files](#environment-files)
 - [Removed search helpers](#removed-search-helpers)
-- [OpenAI client defaults](#openai-client-defaults)
+- [LLM and embedder defaults](#llm-and-embedder-defaults)
 - [Prompt libraries and maintenance clients](#prompt-libraries-and-maintenance-clients)
 - [MCP transport](#mcp-transport)
 - [Removed helpers and parameters](#removed-helpers-and-parameters)
@@ -203,7 +203,7 @@ async def search(
 
 | Before | In 1.0 |
 | --- | --- |
-| `graphiti.search(query)` returns `list[EntityEdge]` | `graphiti.search(query, group_ids=['g']).edges` |
+| `graphiti.search(query)` returns `list[EntityEdge]` | `(await graphiti.search(query, group_ids=['g'])).edges` |
 | `num_results=5` | `limit=5` |
 | `search_filter=...` | `search_filters=...` |
 | `center_node_uuid=uuid` selects the reranker | `center_node_uuid=uuid, reranker='node_distance'` |
@@ -264,16 +264,21 @@ The low-level `graphiti_core.search.search.search()` function remains available.
 
 ## Removed drivers and legacy interfaces
 
-The Kuzu driver has been removed. Use Neo4j, FalkorDB, Neptune, or Relate.
+Graphiti 0.32.0 removed the Kuzu driver. If you migrate from an earlier version, use Neo4j, FalkorDB, Neptune, or Relate.
 
 ### Legacy driver interfaces
 
 Graphiti 1.0 removes the legacy driver interfaces. These items are removed:
 
-- `GraphDriver.search_interface` and the `SearchInterface` classes.
+- `GraphDriver.search_interface`, `SearchInterface`, and `RelateSearchInterface`.
+- `Neo4jSearchOperations`, `FalkorSearchOperations`, and `NeptuneSearchOperations`. Use `SearchOperations`.
 - `GraphDriver.graph_operations_interface`, `GraphOperationsInterface` in `graphiti_core.driver.graph_operations.graph_operations`, and `RelateGraphOperationsInterface`.
 
 A custom driver must implement the operations properties of `GraphDriver`, for example `entity_node_ops`, `search_ops`, and `graph_ops`. Graphiti calls these operations directly.
+
+The `node_distance_reranker` and `episode_mentions_reranker` methods have been removed from driver operation classes. Import the functions from `graphiti_core.search.search_utils`.
+
+The `build_node_search_filters` and `build_edge_search_filters` methods have been removed from driver operation classes. Pass `SearchFilters` to a search method.
 
 The Relate driver now uses the arguments that the caller gives for these operations:
 
@@ -283,8 +288,6 @@ The Relate driver now uses the arguments that the caller gives for these operati
 ## Removed deprecated methods and parameters
 
 Graphiti 1.0 requires a driver at construction. The old `Graphiti(uri, user, password)` form is removed. Create a driver and pass it as `graph_driver`. Only `graph_driver` is positional. All other constructor parameters are keyword-only.
-
-The `Graphiti.tracer` annotation and implementation disagree. The parameter is typed as the Graphiti `Tracer` interface, but the constructor wraps its value as an OpenTelemetry tracer. Pass `cast(Tracer, otel_tracer)` to satisfy Pyright. The cast preserves the OpenTelemetry tracer for the constructor's wrapper.
 
 `llm_runtime` is the only LLM configuration parameter on `Graphiti`. The `llm_client` and `prompt_library` constructor parameters are removed. Graphiti creates a default `LLMRuntime` when you do not pass one. The `graphiti.llm_client` property remains a read-only alias of the runtime client.
 
@@ -305,7 +308,7 @@ Graphiti no longer reads these environment variables:
 
 `GraphitiClients.llm_runtime` is required, and `GraphitiClients.prompt_library` is removed. `complete_prompt` always uses `LLMRuntime`.
 
-`GroqClient` is removed. If your Groq endpoint is OpenAI-compatible, use `OpenAIGenericClient` with its base URL, API key, and model in `LLMConfig`. Set `structured_output_mode='json_object'` when the endpoint requires JSON object output.
+`GroqClient` and the `graphiti-core[groq]` extra are removed. If your Groq endpoint supports the OpenAI API, use `OpenAIGenericClient`. Set its base URL, API key, and model in `LLMConfig`. Set `structured_output_mode='json_object'` when the endpoint requires JSON object output.
 
 ### Removed prompt APIs
 
@@ -453,6 +456,8 @@ async def add_hierarchical_episode(graphiti: Graphiti, reference_time: datetime)
 `GraphDriver.with_database()` has been removed. To use a different Neo4j database, pass `database=`
 to the `Neo4jDriver` constructor.
 
+`NeptuneDriver.session()` no longer accepts a `database` argument. Remove the argument from calls to this method.
+
 ## Driver operations
 
 `GraphDriver` now requires all node, edge, search, and graph operation properties. A custom driver must implement each property.
@@ -472,6 +477,14 @@ The `graphiti_core.driver.operation_utils` module and these functions have been 
 Use the matching property on the driver, such as `driver.entity_node_ops`.
 
 The `DEFAULT_SEARCH_OPERATIONS` and `DEFAULT_GRAPH_OPERATIONS` objects have been removed. Each driver must provide its own `search_ops` and `graph_ops` properties.
+
+`GraphDriver.RELATE` is removed. Use `GraphProvider.RELATE`. Import `STOPWORDS` from `graphiti_core.driver.falkordb.fulltext`.
+
+The `GraphDriver.build_fulltext_query` method replaces the methods on driver search-operation classes. Move custom implementations to the driver.
+
+The `execute_query`, `close`, and `delete_all_indexes` methods of a custom driver must be asynchronous.
+
+`INGESTION_INTERFACE_OPERATIONS` and `missing_ingestion_interface_operations` have been removed from `graphiti_core.utils.bulk_utils`.
 
 `execute_write_with_timeout` has been removed. Call `await driver.execute_write(func, *args, timeout=...)` to set a write timeout.
 
@@ -503,13 +516,19 @@ load_dotenv()
 
 Graphiti continues to read its environment variables, for example `OPENAI_API_KEY`.
 
+The `graphiti-core[neo4j-opensearch]` extra has been removed. Remove it from your dependency declaration.
+
 ## Removed search helpers
 
 `graphiti_core.search.search_utils.get_episodes_by_mentions` has been removed. No Graphiti code called it.
 
-## OpenAI client defaults
+## LLM and embedder defaults
 
 `OpenAIGenericClient` and `OpenAIRerankerClient` use `gpt-6-luna` as their default model. Set `LLMConfig(model=...)` to use another model.
+
+`GeminiClient` uses `gemini-3.6-flash` by default. `GeminiEmbedder` uses `gemini-embedding-001` by default. If you keep this new embedding default, embed your existing data again.
+
+The OpenAI clients no longer classify model names that start with `o1` as reasoning models.
 
 ## Prompt libraries and maintenance clients
 
@@ -547,9 +566,23 @@ Graphiti 1.0 removes these helpers and constants:
 - `hybrid_node_search`, `get_relevant_nodes`, `get_relevant_edges`, and `get_edge_invalidation_candidates`.
 - `get_episodic_edge_from_record`, `get_community_edge_from_record`, `get_has_episode_edge_from_record`, and `get_next_episode_edge_from_record`.
 - `HAS_EPISODE_EDGE_SAVE_BULK`, `NEXT_EPISODE_EDGE_SAVE_BULK`, and `graphiti_core.driver.fulltext.build_fulltext_query`.
+- `PropertyFilter`, `SearchFilters.property_filters`, and `cypher_to_opensearch_operator`. Use the supported `SearchFilters` fields.
+- `format_edge_date_range` in `graphiti_core.search.search_helpers` and `generate_embedding` in `graphiti_core.llm_client.utils`.
+- `FalkorDriver.sanitize`. Use `sanitize_falkor_fulltext_query` from `graphiti_core.driver.falkordb.fulltext` for full-text queries.
+- `FalkorDriver.convert_datetimes_to_strings`. Import `convert_datetimes_to_strings` from `graphiti_core.utils.datetime_utils`.
+- The `has_aoss` argument of node query builders in `graphiti_core.models.nodes.node_db_queries`.
+- The `has_aoss` argument of edge query builders in `graphiti_core.models.edges.edge_db_queries`.
+- The `graphiti_core.migrations` package.
+- `AnthropicModel`. The `AnthropicClient.model` field now uses `str`.
+- The decision helpers and rule constants moved to `graphiti_core.llm_client.decision_prompts`. Do not import them from `graphiti_core.llm_client.jev_client`.
+  - The names include `CON_RULES`, `DUP_RULES`, `NODE_NONE`, `NODE_RULES`, and `RULES_HEADER`.
+  - The names also include `assemble_edge_answers`, `assemble_node_answers`, `edge_e2`, `jev_prompt_overrides`, `node_n6`, `parse_list`, `shrink_state`, and `tag`.
 - The `calculate_cosine_similarity` re-export from `graphiti_core.search.search_utils`. Import it from `graphiti_core.search.search_utils_helpers`.
 - The `batch_size` argument of `RelateSearchOperations.get_embeddings_for_nodes` and `RelateSearchOperations.get_embeddings_for_edges`.
-- The `executor` parameter of `SearchOperations.get_node_distance_records`, `get_episode_mention_counts`, and `get_embeddings_for_communities` is now named `driver`. Update keyword calls to use `driver`.
+- The `limit` argument of `get_nodes_query` and `get_relationships_query`.
+- The `existing_edges_override` argument of `resolve_extracted_edges`.
+- The first parameter of each `SearchOperations` method is now named `driver`. Change keyword calls from `executor=` to `driver=`.
+- The BFS parameters of `RelateSearchOperations` are now named `bfs_origin_node_uuids` and `bfs_max_depth`.
 
 `LLMClient.generate_response` and its overrides no longer take `group_id`. Remove the argument from custom clients and calls.
 
@@ -571,7 +604,7 @@ The Relate driver accepts one query string in `RelateDriverSession.run` and `Rel
 
 Remove `batch_size` from `save_bulk` and `load_embeddings_bulk`. Keep `batch_size` on delete methods. Remove `search_filter` from `episode_fulltext_search`. Remove `wait` from `admit_episode` and `admit_bulk`.
 
-`extract_nodes_and_edges` no longer accepts `timeline`. Remove `default_max_length` from `cap_string_attributes` and `apply_capped_attributes`. The public `extract_attributes_from_nodes` function no longer accepts `should_summarize_node`, `skip_fact_appending`, or `include_type_descriptions`. Call `to_prompt_json(data)` with one argument.
+`extract_nodes_and_edges` no longer accepts `timeline`. Remove `default_max_length` from `cap_string_attributes` and `apply_capped_attributes`. The public `extract_attributes_from_nodes` function no longer accepts `should_summarize_node`, `skip_fact_appending`, `include_type_descriptions`, or `skip_attribute_extraction`. Call `to_prompt_json(data)` with one argument.
 
 `resolve_nodes_with_candidates`, `extract_attributes_only_from_nodes`, and `extract_attributes_from_nodes` now require the `episode` and `previous_episodes` arguments. Pass `None` when no episode context is available.
 
@@ -580,6 +613,21 @@ Remove `batch_size` from `save_bulk` and `load_embeddings_bulk`. Keep `batch_siz
 ## MCP server and REST server groups
 
 The MCP server and the REST server do not use a default group. Each tool and each route that reads or changes graph data needs an explicit group.
+
+### Removed MCP settings
+
+The MCP config no longer reads these fields:
+
+- `llm.providers.openai.organization_id`
+- `llm.providers.azure_openai.api_version`, `deployment_name`, and `use_azure_ad`
+- `llm.providers.anthropic.api_url` and `max_retries`
+- `llm.providers.gemini.project_id` and `location`
+- `embedder.providers.voyage.api_url` and `model`
+- `graphiti.episode_id_prefix` and `user_id`
+
+Remove these fields from YAML and environment-based configuration.
+
+The `--user-id` and `--small-model` options, the `mcp-server[azure]` extra, and the `create_azure_credential_token_provider` helper have been removed.
 
 MCP server:
 
