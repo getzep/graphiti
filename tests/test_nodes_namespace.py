@@ -16,6 +16,10 @@ class FalkorScopeDriver:
         self._database = database
         self.clone_calls = []
 
+    @property
+    def database(self) -> str:
+        return self._database
+
     def clone(self, database):
         self.clone_calls.append(database)
         return FalkorScopeDriver(database)

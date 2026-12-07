@@ -19,12 +19,13 @@ from typing import Any
 
 from graphiti_core.driver.driver import GraphProvider
 from graphiti_core.driver.operations.community_edge_ops import CommunityEdgeOperations
+from graphiti_core.driver.operations.query_runner import _run
 from graphiti_core.driver.query_executor import QueryExecutor, Transaction
 from graphiti_core.edges import CommunityEdge
 from graphiti_core.errors import EdgeNotFoundError
 from graphiti_core.helpers import parse_db_date
 from graphiti_core.models.edges.edge_db_queries import (
-    COMMUNITY_EDGE_RETURN,
+    SIMPLE_EDGE_RETURN,
     get_community_edge_save_query,
 )
 
@@ -56,10 +57,7 @@ class NeptuneCommunityEdgeOperations(CommunityEdgeOperations):
             'group_id': edge.group_id,
             'created_at': edge.created_at,
         }
-        if tx is not None:
-            await tx.run(query, **params)
-        else:
-            await executor.execute_query(query, **params)
+        await _run(executor, tx, query, **params)
 
         logger.debug(f'Saved Edge to Graph: {edge.uuid}')
 
@@ -82,10 +80,7 @@ class NeptuneCommunityEdgeOperations(CommunityEdgeOperations):
             MATCH (n)-[e:MENTIONS|RELATES_TO|HAS_MEMBER {uuid: $uuid, group_id: $group_id}]->(m)
             DELETE e
         """
-        if tx is not None:
-            await tx.run(query, uuid=edge.uuid, group_id=edge.group_id)
-        else:
-            await executor.execute_query(query, uuid=edge.uuid, group_id=edge.group_id)
+        await _run(executor, tx, query, uuid=edge.uuid, group_id=edge.group_id)
 
         logger.debug(f'Deleted Edge: {edge.uuid}')
 
@@ -101,10 +96,7 @@ class NeptuneCommunityEdgeOperations(CommunityEdgeOperations):
             WHERE e.uuid IN $uuids AND e.group_id = $group_id
             DELETE e
         """
-        if tx is not None:
-            await tx.run(query, uuids=uuids, group_id=group_id)
-        else:
-            await executor.execute_query(query, uuids=uuids, group_id=group_id)
+        await _run(executor, tx, query, uuids=uuids, group_id=group_id)
 
     async def delete_by_group_id(
         self,
@@ -118,10 +110,7 @@ class NeptuneCommunityEdgeOperations(CommunityEdgeOperations):
             WHERE r.group_id = $group_id
             DELETE r
         """
-        if tx is not None:
-            await tx.run(query, group_id=group_id)
-        else:
-            await executor.execute_query(query, group_id=group_id)
+        await _run(executor, tx, query, group_id=group_id)
 
     async def get_by_uuid(
         self,
@@ -134,7 +123,7 @@ class NeptuneCommunityEdgeOperations(CommunityEdgeOperations):
             MATCH (n:Community)-[e:HAS_MEMBER {uuid: $uuid, group_id: $group_id}]->(m)
             RETURN
             """
-            + COMMUNITY_EDGE_RETURN
+            + SIMPLE_EDGE_RETURN
         )
         records, _, _ = await executor.execute_query(query, uuid=uuid, group_id=group_id)
         edges = [_community_edge_from_record(r) for r in records]
@@ -154,7 +143,7 @@ class NeptuneCommunityEdgeOperations(CommunityEdgeOperations):
             WHERE e.uuid IN $uuids AND e.group_id = $group_id
             RETURN
             """
-            + COMMUNITY_EDGE_RETURN
+            + SIMPLE_EDGE_RETURN
         )
         records, _, _ = await executor.execute_query(query, uuids=uuids, group_id=group_id)
         return [_community_edge_from_record(r) for r in records]
@@ -177,7 +166,7 @@ class NeptuneCommunityEdgeOperations(CommunityEdgeOperations):
             + """
             RETURN
             """
-            + COMMUNITY_EDGE_RETURN
+            + SIMPLE_EDGE_RETURN
             + """
             ORDER BY e.uuid DESC
             """

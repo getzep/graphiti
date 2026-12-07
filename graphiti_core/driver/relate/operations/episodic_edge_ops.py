@@ -18,14 +18,14 @@ from graphiti_core.driver.driver import GraphProvider
 from graphiti_core.driver.operations.episodic_edge_ops_base import (
     EpisodicEdgeOperationsBase,
 )
-from graphiti_core.models.edges.edge_db_queries import EPISODIC_EDGE_RETURN
+from graphiti_core.models.edges.edge_db_queries import SIMPLE_EDGE_RETURN
 
 
 class RelateEpisodicEdgeOperations(EpisodicEdgeOperationsBase):
     def __init__(self):
         super().__init__(
             GraphProvider.RELATE,
-            EPISODIC_EDGE_RETURN,
+            SIMPLE_EDGE_RETURN,
             skip_empty_bulk_save=True,
             skip_empty_uuids=True,
         )

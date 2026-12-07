@@ -905,7 +905,8 @@ JSON and about 10 kB after compression, from a test with random values.
 
 A host with its own orchestration does not use the scheduler. It calls the
 phase functions of `graphiti_core/ingestion/phases.py` from its own tasks.
-Each function takes the `Graphiti` object, the store, and the configuration.
+The phase functions take the `Graphiti` object and the store. Functions that
+need the concurrent-ingestion configuration also take it.
 The functions use the same methods of `Graphiti` as serial ingestion (for
 example the episode retrieval, the edge extraction, and the saga methods), so
 the first parameter is the object and not only its clients. The scheduler uses
@@ -914,8 +915,8 @@ the same functions.
 ```text
 admit_episode(graphiti, store, config, *, unit_id, group_id, ...) -> AdmittedUnit
 admit_bulk(graphiti, store, config, *, unit_id, group_id, ...) -> AdmittedUnit
-analyze_episode(graphiti, store, config, unit, *, entity_types, ...) -> ChangeSet
-analyze_bulk(graphiti, store, config, unit, *, entity_types, ...) -> ChangeSet
+analyze_episode(graphiti, store, unit, *, entity_types, ...) -> ChangeSet
+analyze_bulk(graphiti, store, unit, *, entity_types, ...) -> ChangeSet
 commit_unit(graphiti, store, config, unit, change_set, *, entity_types, ...)
     -> CommitResult
 enrich_unit(graphiti, store, config, unit, commit_result, *, entity_types, ...)

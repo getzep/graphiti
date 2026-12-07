@@ -23,6 +23,7 @@ from graphiti_core.driver.operations.episode_node_ops import (
     EpisodeNodeOperations,
     serialize_episode_metadata,
 )
+from graphiti_core.driver.operations.query_runner import _run
 from graphiti_core.driver.query_executor import QueryExecutor, Transaction
 from graphiti_core.driver.record_parsers import episodic_node_from_record
 from graphiti_core.errors import NodeNotFoundError
@@ -56,10 +57,7 @@ class NeptuneEpisodeNodeOperations(EpisodeNodeOperations):
             'source': node.source.value,
             'episode_metadata': serialize_episode_metadata(node.episode_metadata),
         }
-        if tx is not None:
-            await tx.run(query, **params)
-        else:
-            await executor.execute_query(query, **params)
+        await _run(executor, tx, query, **params)
 
         logger.debug(f'Saved Episode to Graph: {node.uuid}')
 
@@ -78,10 +76,7 @@ class NeptuneEpisodeNodeOperations(EpisodeNodeOperations):
             episodes.append(ep)
 
         query = get_episode_node_save_bulk_query(GraphProvider.NEPTUNE)
-        if tx is not None:
-            await tx.run(query, episodes=episodes)
-        else:
-            await executor.execute_query(query, episodes=episodes)
+        await _run(executor, tx, query, episodes=episodes)
 
     async def delete(
         self,
@@ -94,10 +89,7 @@ class NeptuneEpisodeNodeOperations(EpisodeNodeOperations):
             WHERE (n:Entity OR n:Episodic OR n:Community) AND n.group_id = $group_id
             DETACH DELETE n
         """
-        if tx is not None:
-            await tx.run(query, uuid=node.uuid, group_id=node.group_id)
-        else:
-            await executor.execute_query(query, uuid=node.uuid, group_id=node.group_id)
+        await _run(executor, tx, query, uuid=node.uuid, group_id=node.group_id)
 
         logger.debug(f'Deleted Node: {node.uuid}')
 
@@ -112,10 +104,7 @@ class NeptuneEpisodeNodeOperations(EpisodeNodeOperations):
             MATCH (n:Episodic {group_id: $group_id})
             DETACH DELETE n
         """
-        if tx is not None:
-            await tx.run(query, group_id=group_id)
-        else:
-            await executor.execute_query(query, group_id=group_id)
+        await _run(executor, tx, query, group_id=group_id)
 
     async def delete_by_uuids(
         self,
@@ -130,10 +119,7 @@ class NeptuneEpisodeNodeOperations(EpisodeNodeOperations):
             WHERE n.uuid IN $uuids AND n.group_id = $group_id
             DETACH DELETE n
         """
-        if tx is not None:
-            await tx.run(query, uuids=uuids, group_id=group_id)
-        else:
-            await executor.execute_query(query, uuids=uuids, group_id=group_id)
+        await _run(executor, tx, query, uuids=uuids, group_id=group_id)
 
     async def get_by_uuid(
         self,

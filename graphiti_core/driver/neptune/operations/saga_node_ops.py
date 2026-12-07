@@ -18,6 +18,7 @@ import logging
 from typing import Any
 
 from graphiti_core.driver.driver import GraphProvider
+from graphiti_core.driver.operations.query_runner import _run
 from graphiti_core.driver.operations.saga_node_ops import SagaNodeOperations
 from graphiti_core.driver.query_executor import QueryExecutor, Transaction
 from graphiti_core.errors import NodeNotFoundError
@@ -53,10 +54,7 @@ class NeptuneSagaNodeOperations(SagaNodeOperations):
             'last_summarized_at': node.last_summarized_at,
             'last_summarized_episode_valid_at': node.last_summarized_episode_valid_at,
         }
-        if tx is not None:
-            await tx.run(query, **params)
-        else:
-            await executor.execute_query(query, **params)
+        await _run(executor, tx, query, **params)
 
         logger.debug(f'Saved Saga Node to Graph: {node.uuid}')
 
@@ -79,10 +77,7 @@ class NeptuneSagaNodeOperations(SagaNodeOperations):
             MATCH (n:Saga {uuid: $uuid, group_id: $group_id})
             DETACH DELETE n
         """
-        if tx is not None:
-            await tx.run(query, uuid=node.uuid, group_id=node.group_id)
-        else:
-            await executor.execute_query(query, uuid=node.uuid, group_id=node.group_id)
+        await _run(executor, tx, query, uuid=node.uuid, group_id=node.group_id)
 
         logger.debug(f'Deleted Node: {node.uuid}')
 
@@ -97,10 +92,7 @@ class NeptuneSagaNodeOperations(SagaNodeOperations):
             MATCH (n:Saga {group_id: $group_id})
             DETACH DELETE n
         """
-        if tx is not None:
-            await tx.run(query, group_id=group_id)
-        else:
-            await executor.execute_query(query, group_id=group_id)
+        await _run(executor, tx, query, group_id=group_id)
 
     async def delete_by_uuids(
         self,
@@ -115,10 +107,7 @@ class NeptuneSagaNodeOperations(SagaNodeOperations):
             WHERE n.uuid IN $uuids AND n.group_id = $group_id
             DETACH DELETE n
         """
-        if tx is not None:
-            await tx.run(query, uuids=uuids, group_id=group_id)
-        else:
-            await executor.execute_query(query, uuids=uuids, group_id=group_id)
+        await _run(executor, tx, query, uuids=uuids, group_id=group_id)
 
     async def get_by_uuid(
         self,

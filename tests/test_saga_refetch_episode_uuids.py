@@ -53,7 +53,7 @@ async def test_get_or_create_saga_refetch_preserves_episode_uuids():
     graphiti._concurrent_ingestor = None
     graphiti.driver = driver
 
-    saga = await graphiti._get_or_create_saga('my-saga', 'g1', datetime(2026, 8, 13))
+    saga = await graphiti._get_or_create_saga('my-saga', 'g1', datetime(2026, 8, 13), driver=driver)
 
     assert saga.first_episode_uuid == 'ep-1'
     assert saga.last_episode_uuid == 'ep-2'
@@ -76,7 +76,9 @@ async def test_get_or_create_saga_creates_when_absent():
     graphiti._concurrent_ingestor = None
     graphiti.driver = driver
 
-    saga = await graphiti._get_or_create_saga('new-saga', 'g1', datetime(2026, 8, 13))
+    saga = await graphiti._get_or_create_saga(
+        'new-saga', 'g1', datetime(2026, 8, 13), driver=driver
+    )
 
     assert saga.name == 'new-saga'
     assert saga.first_episode_uuid is None

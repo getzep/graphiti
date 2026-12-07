@@ -862,8 +862,8 @@ async def resolve_nodes_with_candidates(
     clients: GraphitiClients,
     extracted_nodes: list[EntityNode],
     candidate_nodes_by_extracted: list[list[EntityNode]],
-    episode: EpisodicNode | None = None,
-    previous_episodes: list[EpisodicNode] | None = None,
+    episode: EpisodicNode | None,
+    previous_episodes: list[EpisodicNode] | None,
     entity_types: dict[str, type[BaseModel]] | None = None,
     identity_properties: dict[str, list[str]] | None = None,
     *,
@@ -1023,8 +1023,8 @@ def _entity_type_for_node(
 async def extract_attributes_only_from_nodes(
     clients: GraphitiClients,
     nodes: list[EntityNode],
-    episode: EpisodicNode | list[EpisodicNode] | None = None,
-    previous_episodes: list[EpisodicNode] | None = None,
+    episode: EpisodicNode | list[EpisodicNode] | None,
+    previous_episodes: list[EpisodicNode] | None,
     entity_types: dict[str, type[BaseModel]] | None = None,
     validate_shape: bool = True,
 ) -> list[EntityNode]:
@@ -1073,8 +1073,8 @@ async def extract_attributes_only_from_nodes(
 async def extract_attributes_from_nodes(
     clients: GraphitiClients,
     nodes: list[EntityNode],
-    episode: EpisodicNode | list[EpisodicNode] | None = None,
-    previous_episodes: list[EpisodicNode] | None = None,
+    episode: EpisodicNode | list[EpisodicNode] | None,
+    previous_episodes: list[EpisodicNode] | None,
     entity_types: dict[str, type[BaseModel]] | None = None,
     edges: list[EntityEdge] | None = None,
 ) -> list[EntityNode]:
@@ -1188,9 +1188,8 @@ async def _extract_entity_summaries_batch(
     facts appended directly without an LLM call.  Nodes needing summarization are
     partitioned into flights of MAX_NODES and processed with separate LLM calls.
 
-    When skip_fact_appending is True, the raw fact-append shortcut is bypassed and all
-    nodes are routed through LLM summarization using an episode-based prompt that
-    matches the async graph summary worker.
+    When skip_fact_appending is True, every node uses the
+    extract_entity_summaries_from_episodes prompt.
     """
     # Determine which nodes need LLM summarization vs direct edge fact appending
     nodes_needing_llm: list[EntityNode] = []
