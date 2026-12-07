@@ -111,16 +111,18 @@ results = await graphiti.search('query', group_ids=['my-group'])
 
 #### FalkorDB graphs other than `default_db`
 
-In 0.x, a `FalkorDriver` with a `database` other than `default_db` saved records without a group ID to that graph, with the group `'_'`. Graphiti 1.0 reads the `'_'` group only from the `default_db` graph. Move these records to a group with the same name as the graph. The graph name must contain only letters, digits, dashes (`-`), and underscores (`_`). In that graph, run this query with `$group_id` set to the graph name.
+In 0.x, a `FalkorDriver` with a `database` other than `default_db` saved records without a group ID to that graph, with the group `'_'`. Graphiti 1.0 reads the `'_'` group only from the `default_db` graph. Move these records to a group with the same name as the graph. The graph name must contain only letters, digits, dashes (`-`), and underscores (`_`). In that graph, run these two queries, one at a time, with `$group_id` set to the graph name.
 
 Select a group ID that no records use. If the graph already has records with that group, the query merges the two sets of records into one group.
 
 ```cypher
 MATCH (n) WHERE n.group_id = '_'
-SET n.group_id = $group_id;
+SET n.group_id = $group_id
+```
 
+```cypher
 MATCH ()-[r]->() WHERE r.group_id = '_'
-SET r.group_id = $group_id;
+SET r.group_id = $group_id
 ```
 
 After the move, pass the graph name as the group ID, for example `group_ids=['customer_graph']`.
