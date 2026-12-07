@@ -12,6 +12,10 @@ class FakeFalkorDriver:
     def __init__(self, database: str = 'default_db'):
         self._database = database
 
+    @property
+    def database(self) -> str:
+        return self._database
+
     def clone(self, database: str):
         return FakeFalkorDriver(database)
 

@@ -92,19 +92,15 @@ class GraphDriver(QueryExecutor, ABC):
         try:
             if timeout is None:
                 return await session.execute_write(func, *args, **kwargs)
-            if hasattr(session, 'query_timeout_ms'):
-                session.query_timeout_ms = max(1, int(timeout * 1000))  # type: ignore[attr-defined]
             return await asyncio.wait_for(session.execute_write(func, *args, **kwargs), timeout)
         finally:
             await session.close()
 
-    @abstractmethod
     async def delete_all_indexes(self) -> None:
-        raise NotImplementedError()
+        await self.graph_ops.delete_all_indexes(self)
 
-    @abstractmethod
     async def build_indices_and_constraints(self, delete_existing: bool = False):
-        raise NotImplementedError()
+        await self.graph_ops.build_indices_and_constraints(self, delete_existing=delete_existing)
 
     @property
     def database(self) -> str:

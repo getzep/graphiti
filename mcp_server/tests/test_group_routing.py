@@ -1,4 +1,10 @@
-"""Tests for required MCP groups and group-aware Graphiti calls."""
+"""Tests for required MCP groups and group-aware Graphiti calls.
+
+FalkorDB stores each non-default group_id in its own graph (FalkorDriver.clone).
+These tests verify that the tools pass the requested group and route calls to its graph.
+"""
+
+from __future__ import annotations
 
 from datetime import UTC, datetime
 from types import SimpleNamespace

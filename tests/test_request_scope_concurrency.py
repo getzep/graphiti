@@ -40,6 +40,7 @@ from graphiti_core.graphiti import Graphiti
 from graphiti_core.graphiti_types import GraphitiClients
 from graphiti_core.llm_client import LLMClient
 from graphiti_core.tracer import Tracer
+from tests.graphiti_test_helpers import make_bare_graphiti
 from tests.llm_runtime_helpers import make_llm_runtime
 
 pytest_plugins = ('pytest_asyncio',)
@@ -138,9 +139,7 @@ def _make_graphiti(database: str = 'default_db') -> tuple[Graphiti, FakeDriver]:
         cross_encoder=Mock(spec=CrossEncoderClient),
         tracer=Mock(spec=Tracer),
     )
-    graphiti = Graphiti.__new__(Graphiti)
-    graphiti.concurrent_ingestion = None
-    graphiti._concurrent_ingestor = None
+    graphiti = make_bare_graphiti()
     graphiti.driver = driver
     graphiti.clients = clients
     return graphiti, driver

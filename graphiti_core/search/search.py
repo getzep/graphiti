@@ -302,7 +302,7 @@ async def edge_search(
                     config.sim_min_score,
                 )
             )
-        if SearchMethod.bfs in config.search_methods:
+        if SearchMethod.bfs in config.search_methods and bfs_origin_node_uuids is not None:
             search_tasks.append(
                 edge_bfs_search(
                     driver,
@@ -513,7 +513,7 @@ async def node_search(
                     config.sim_min_score,
                 )
             )
-        if SearchMethod.bfs in config.search_methods:
+        if SearchMethod.bfs in config.search_methods and bfs_origin_node_uuids is not None:
             search_tasks.append(
                 node_bfs_search(
                     driver,

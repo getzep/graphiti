@@ -18,13 +18,13 @@ from graphiti_core.driver.driver import GraphProvider
 from graphiti_core.driver.operations.episodic_edge_ops_base import (
     EpisodicEdgeOperationsBase,
 )
-from graphiti_core.models.edges.edge_db_queries import EPISODIC_EDGE_RETURN
+from graphiti_core.models.edges.edge_db_queries import SIMPLE_EDGE_RETURN
 
 
 class FalkorEpisodicEdgeOperations(EpisodicEdgeOperationsBase):
     def __init__(self):
         super().__init__(
             GraphProvider.FALKORDB,
-            EPISODIC_EDGE_RETURN,
+            SIMPLE_EDGE_RETURN,
             route_falkordb_groups=True,
         )

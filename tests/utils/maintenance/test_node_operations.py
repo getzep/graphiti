@@ -1,5 +1,6 @@
 import logging
 from collections import defaultdict
+from functools import partial
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
@@ -40,7 +41,7 @@ from graphiti_core.utils.maintenance.node_operations import (
     extract_attributes_from_nodes,
     resolve_extracted_nodes,
 )
-from tests.llm_runtime_helpers import make_llm_runtime
+from tests.llm_runtime_helpers import make_clients_for, make_llm_runtime
 
 
 def _make_clients():
@@ -66,10 +67,7 @@ def _make_clients():
     return clients, llm_generate
 
 
-def _clients_for(llm_client):
-    return GraphitiClients.model_construct(
-        llm_runtime=make_llm_runtime(llm_client, library=default_chat_prompt_library)
-    )
+_clients_for = partial(make_clients_for, library=default_chat_prompt_library)
 
 
 def _make_episode(group_id: str = 'group'):

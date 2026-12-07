@@ -1,5 +1,3 @@
-from types import SimpleNamespace
-
 import pytest
 from pydantic import BaseModel
 
@@ -13,31 +11,7 @@ from graphiti_core.llm_client.openai_base_client import (
     BaseOpenAIClient,
 )
 from graphiti_core.llm_client.openai_client import OpenAIClient
-
-
-class DummyResponses:
-    def __init__(self):
-        self.parse_calls: list[dict] = []
-
-    async def parse(self, **kwargs):
-        self.parse_calls.append(kwargs)
-        return SimpleNamespace(output_text='{}')
-
-
-class DummyChatCompletions:
-    def __init__(self):
-        self.create_calls: list[dict] = []
-
-    async def create(self, **kwargs):
-        self.create_calls.append(kwargs)
-        message = SimpleNamespace(content='{}')
-        choice = SimpleNamespace(message=message)
-        return SimpleNamespace(choices=[choice])
-
-
-class DummyChat:
-    def __init__(self):
-        self.completions = DummyChatCompletions()
+from tests.llm_client.openai_fakes import DummyChat, DummyResponses
 
 
 class DummyOpenAIClient:

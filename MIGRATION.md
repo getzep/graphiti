@@ -90,6 +90,10 @@ Use `clients.llm_client` in place of each separate `llm_client` argument. Use `c
 
 `get_extraction_language_instruction` no longer accepts `group_id`. Call it without arguments.
 
+`ConcurrentIngestor.add_episode` and `add_episode_bulk` now require `identity_properties`. Pass `None` when you do not use identity properties.
+
+`analyze_episode` and `analyze_bulk` no longer accept `config`.
+
 ## MCP transport
 
 The MCP `sse` transport has been removed. Use `http` or `stdio`. The server validates the transport value when it loads the configuration. If the YAML file or an environment variable sets `transport` to `sse`, the server stops at startup, also when you give a `--transport` option. Change the value in the configuration to `http` or `stdio`.
@@ -101,18 +105,21 @@ Graphiti 1.0 removes these helpers and constants:
 - `DEFAULT_PAGE_LIMIT`, `get_default_group_id`, and `SAGA_SUMMARY_MAX_EPISODE_BYTES`.
 - `EdgesNotFoundError`, `GroupsEdgesNotFoundError`, and `GroupsNodesNotFoundError`.
 - `ChangeSetRejected` and `GraphMaintenanceOperations.determine_entity_community`.
-- `get_saga_node_save_bulk_query`, `filter_existing_duplicate_of_edges`, and `concatenate_timeline`.
+- `get_saga_node_save_bulk_query`, `get_episodic_edge_save_bulk_query`, `filter_existing_duplicate_of_edges`, and `concatenate_timeline`.
 - `hybrid_node_search`, `get_relevant_nodes`, `get_relevant_edges`, and `get_edge_invalidation_candidates`.
 - `get_episodic_edge_from_record`, `get_community_edge_from_record`, `get_has_episode_edge_from_record`, and `get_next_episode_edge_from_record`.
 - `HAS_EPISODE_EDGE_SAVE_BULK`, `NEXT_EPISODE_EDGE_SAVE_BULK`, and `graphiti_core.driver.fulltext.build_fulltext_query`.
 - The `calculate_cosine_similarity` re-export from `graphiti_core.search.search_utils`. Import it from `graphiti_core.search.search_utils_helpers`.
 - The `batch_size` argument of `RelateSearchOperations.get_embeddings_for_nodes` and `RelateSearchOperations.get_embeddings_for_edges`.
+- The `executor` parameter of `SearchOperations.get_node_distance_records`, `get_episode_mention_counts`, and `get_embeddings_for_communities` is now named `driver`. Update keyword calls to use `driver`.
 
 `LLMClient.generate_response` and its overrides no longer take `group_id`. Remove the argument from custom clients and calls.
 
 `GraphitiClients.complete_prompt` and `generate_prompt_response` no longer take `group_id`. Remove the argument from calls.
 
 `GLiNER2Client` always passes `model` to the wrapped client. The `generate_response` method of a wrapped custom client must accept a `model` argument.
+
+`GLiNER2Client` now requires the `llm_client` keyword argument.
 
 Pass `GraphitiClients` to `generate_prompt_response` and `resolve_prompt_messages`. The prompt helpers no longer use a default prompt library. `GeneratePromptResponseKwargs` has been removed.
 
@@ -127,6 +134,8 @@ The Relate driver accepts one query string in `RelateDriverSession.run` and `Rel
 Remove `batch_size` from `save_bulk` and `load_embeddings_bulk`. Keep `batch_size` on delete methods. Remove `search_filter` from `episode_fulltext_search`. Remove `wait` from `admit_episode` and `admit_bulk`.
 
 `extract_nodes_and_edges` no longer accepts `timeline`. Remove `default_max_length` from `cap_string_attributes` and `apply_capped_attributes`. The public `extract_attributes_from_nodes` function no longer accepts `should_summarize_node`, `skip_fact_appending`, or `include_type_descriptions`. Call `to_prompt_json(data)` with one argument.
+
+`resolve_nodes_with_candidates`, `extract_attributes_only_from_nodes`, and `extract_attributes_from_nodes` now require the `episode` and `previous_episodes` arguments. Pass `None` when no episode context is available.
 
 `edge_similarity_search` no longer accepts `source_node_uuid` or `target_node_uuid`. Set `SearchFilters.edge_source_node_uuids` and `SearchFilters.edge_target_node_uuids` instead.
 

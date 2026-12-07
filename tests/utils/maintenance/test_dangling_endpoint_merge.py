@@ -7,12 +7,11 @@ from graphiti_core.edges import EntityEdge
 from graphiti_core.graphiti import Graphiti
 from graphiti_core.nodes import EntityNode, EpisodicNode
 from graphiti_core.utils.datetime_utils import utc_now
+from tests.graphiti_test_helpers import make_bare_graphiti
 
 
 def _make_graphiti() -> Graphiti:
-    graphiti = Graphiti.__new__(Graphiti)
-    graphiti.concurrent_ingestion = None
-    graphiti._concurrent_ingestor = None
+    graphiti = make_bare_graphiti()
     graphiti.clients = SimpleNamespace(
         driver=MagicMock(),
         llm_client=MagicMock(),
@@ -130,6 +129,7 @@ async def test_extract_and_resolve_edges_preserves_dedup_uuid_map(monkeypatch):
         None,
         nodes,
         uuid_map,
+        clients=graphiti.clients,
     )
 
     assert uuid_map['extracted-ami'] == 'canonical-ami'
@@ -231,6 +231,7 @@ async def test_materialized_endpoint_resolves_onto_existing_graph_node(monkeypat
         None,
         nodes,
         uuid_map,
+        clients=graphiti.clients,
     )
 
     assert [node.uuid for node in resolve_calls[0]] == ['materialized-version']
@@ -315,6 +316,7 @@ async def test_materialized_endpoint_resolving_onto_source_drops_self_edge(monke
         None,
         nodes,
         uuid_map,
+        clients=graphiti.clients,
     )
 
     assert resolved == []
@@ -396,6 +398,7 @@ async def test_materialized_endpoint_reuses_same_name_node_from_this_episode(mon
         None,
         nodes,
         uuid_map,
+        clients=graphiti.clients,
     )
 
     assert uuid_map['materialized-version'] == 'resolved-version'

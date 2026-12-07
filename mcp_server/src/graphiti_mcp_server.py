@@ -691,7 +691,7 @@ async def delete_episode(uuid: str, group_id: str) -> SuccessResponse | ErrorRes
         if not group_id:
             return ErrorResponse(error='group_id is required')
         # remove_episode cascades cleanup of episode-created entities/edges,
-        # unlike EpisodicNode.delete which would orphan them.
+        # unlike direct episode-node deletion, which would leave orphans.
         await client.remove_episode(uuid, group_id=group_id)
         return SuccessResponse(message=f'Episode with UUID {uuid} deleted successfully')
     except Exception as e:
@@ -752,16 +752,14 @@ async def get_episodes(
         if not normalized_group_ids or any(not group_id for group_id in normalized_group_ids):
             return ErrorResponse(error='At least one group ID is required')
 
+        # Each group query stays sequential because FalkorDB clones share one connection.
         episodes = []
         for group_id in normalized_group_ids:
             group_episodes = await client.nodes.episode.get_by_group_ids(
                 [group_id], limit=max_episodes
             )
             episodes.extend(group_episodes)
-        episodes.sort(
-            key=lambda episode: episode.created_at or datetime.min.replace(tzinfo=UTC),
-            reverse=True,
-        )
+        episodes.sort(key=lambda episode: episode.created_at, reverse=True)
         episodes = episodes[:max_episodes]
         if not episodes:
             return EpisodeSearchResponse(message='No episodes found', episodes=[])
@@ -773,10 +771,8 @@ async def get_episodes(
                 'uuid': episode.uuid,
                 'name': episode.name,
                 'content': episode.content,
-                'created_at': episode.created_at.isoformat() if episode.created_at else None,
-                'source': episode.source.value
-                if hasattr(episode.source, 'value')
-                else str(episode.source),
+                'created_at': episode.created_at.isoformat(),
+                'source': episode.source.value,
                 'source_description': episode.source_description,
                 'group_id': episode.group_id,
             }
@@ -873,7 +869,7 @@ async def build_communities(
                 uuid=community.uuid,
                 name=community.name,
                 group_id=community.group_id,
-                summary=getattr(community, 'summary', None),
+                summary=community.summary,
             )
             for community in communities
         ]

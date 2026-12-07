@@ -27,6 +27,7 @@ from graphiti_core.utils.maintenance.community_operations import (
 )
 from graphiti_core.utils.maintenance.edge_operations import extract_edges, resolve_extracted_edge
 from graphiti_core.utils.maintenance.node_operations import extract_nodes, resolve_extracted_nodes
+from tests.graphiti_test_helpers import make_bare_graphiti
 from tests.llm_runtime_helpers import make_llm_runtime
 
 
@@ -340,6 +341,7 @@ async def test_extract_node_attributes_use_injected_prompt_library(monkeypatch):
         clients,
         [EntityNode(name='Alice', group_id='group', labels=['Entity', 'Person'])],
         episode=_make_episode(),
+        previous_episodes=None,
         entity_types={'Person': Person},
     )
 
@@ -522,9 +524,7 @@ async def test_bulk_node_flow_inherits_clients_prompt_library(monkeypatch):
 @pytest.mark.asyncio
 async def test_add_episode_bulk_can_select_separate_extraction(monkeypatch):
     clients = _make_clients()
-    graphiti = Graphiti.__new__(Graphiti)
-    graphiti.concurrent_ingestion = None
-    graphiti._concurrent_ingestor = None
+    graphiti = make_bare_graphiti()
     graphiti.driver = clients.driver
     graphiti.clients = clients
     graphiti.tracer = MagicMock()
@@ -575,9 +575,7 @@ async def test_add_episode_bulk_can_select_separate_extraction(monkeypatch):
 @pytest.mark.asyncio
 async def test_add_episode_bulk_records_supported_edge_uuids(monkeypatch):
     clients = _make_clients()
-    graphiti = Graphiti.__new__(Graphiti)
-    graphiti.concurrent_ingestion = None
-    graphiti._concurrent_ingestor = None
+    graphiti = make_bare_graphiti()
     graphiti.driver = clients.driver
     graphiti.clients = clients
     graphiti.tracer = MagicMock()

@@ -13,7 +13,7 @@ Graphiti
 
 [![Lint](https://github.com/getzep/Graphiti/actions/workflows/lint.yml/badge.svg?style=flat)](https://github.com/getzep/Graphiti/actions/workflows/lint.yml)
 [![Unit Tests](https://github.com/getzep/Graphiti/actions/workflows/unit_tests.yml/badge.svg)](https://github.com/getzep/Graphiti/actions/workflows/unit_tests.yml)
-[![MyPy Check](https://github.com/getzep/Graphiti/actions/workflows/typecheck.yml/badge.svg)](https://github.com/getzep/Graphiti/actions/workflows/typecheck.yml)
+[![Pyright](https://github.com/getzep/Graphiti/actions/workflows/typecheck.yml/badge.svg)](https://github.com/getzep/Graphiti/actions/workflows/typecheck.yml)
 
 [![GitHub Repo stars](https://img.shields.io/github/stars/getzep/graphiti)](https://github.com/getzep/graphiti/stargazers)
 [![arXiv](https://img.shields.io/badge/arXiv-2501.13956-b31b1b.svg?style=flat)](https://arxiv.org/abs/2501.13956)
@@ -164,7 +164,7 @@ Requirements:
 - Python 3.11 or higher
 - Neo4j 5.26 / FalkorDB 1.1.2 / Amazon Neptune Database Cluster or Neptune Analytics Graph + Amazon OpenSearch / Relate (embedded, Python 3.11+, no server)
   Serverless collection (serves as the full text search backend)
-- OpenAI API key (Graphiti defaults to OpenAI for LLM inference and embedding)
+- An API key for an LLM provider: OpenAI, Anthropic, Google Gemini, or an OpenAI-compatible provider
 
 > [!IMPORTANT]
 > Graphiti works best with LLM services that support Structured Output (such as OpenAI, Anthropic, and Gemini).
@@ -356,7 +356,7 @@ Key features of the MCP server include:
 - Group management for organizing related data
 - Graph maintenance operations
 
-The MCP server can be deployed using Docker with Neo4j, making it easy to integrate Graphiti into your AI assistant
+The MCP server supports Docker deployment with FalkorDB (default) or Neo4j.
 workflows.
 
 For detailed setup instructions and usage examples, see the [MCP server README](mcp_server/README.md).
@@ -380,8 +380,7 @@ Database names are configured directly in the driver constructors:
 - **Neo4j**: Database name defaults to `neo4j` (hardcoded in Neo4jDriver)
 - **FalkorDB**: Database name defaults to `default_db` (hardcoded in FalkorDriver)
 
-As of v0.17.0, if you need to customize your database configuration, you can instantiate a database driver and pass it
-to the Graphiti constructor using the `graph_driver` parameter.
+Graphiti requires a driver: create one and pass it as `graph_driver`.
 
 #### Neo4j with Custom Database Name
 
@@ -928,8 +927,8 @@ After 1.0.0, 0.x versions will receive no new features or bug fixes. The final 0
 CVE security patches only. We will release these patches as patch versions. Versions before 0.32 will receive no
 patches.
 
-You can stay on a 0.x version. There is no forced migration or service cutoff. The 1.0 migration guide will be at
-`docs/migration-1.0.md`.
+You can stay on a 0.x version. There is no forced migration or service cutoff. The 1.0 migration guide is
+[MIGRATION.md](MIGRATION.md).
 
 This policy applies only to Graphiti. The Zep SDKs have their own support policy. The Graphiti team will announce the
 end date for 0.32.x security patches in this README.
