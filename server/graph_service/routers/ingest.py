@@ -1,4 +1,5 @@
 import asyncio
+import logging
 from contextlib import asynccontextmanager
 from functools import partial
 
@@ -6,8 +7,11 @@ from fastapi import APIRouter, FastAPI, status
 from graphiti_core.nodes import EpisodeType  # type: ignore
 from graphiti_core.utils.maintenance.graph_data_operations import clear_data  # type: ignore
 
+from graph_service.config import ZepEnvDep
 from graph_service.dto import AddEntityNodeRequest, AddMessagesRequest, Message, Result
-from graph_service.zep_graphiti import ZepGraphitiDep
+from graph_service.zep_graphiti import ZepGraphitiDep, _create_graphiti_client
+
+logger = logging.getLogger(__name__)
 
 
 class AsyncWorker:
@@ -23,6 +27,8 @@ class AsyncWorker:
                 await job()
             except asyncio.CancelledError:
                 break
+            except Exception:
+                logger.exception('Failed to process queued job')
 
     async def start(self):
         self.task = asyncio.create_task(self.worker())
@@ -51,18 +57,22 @@ router = APIRouter(lifespan=lifespan)
 @router.post('/messages', status_code=status.HTTP_202_ACCEPTED)
 async def add_messages(
     request: AddMessagesRequest,
-    graphiti: ZepGraphitiDep,
+    settings: ZepEnvDep,
 ):
     async def add_messages_task(m: Message):
-        await graphiti.add_episode(
-            uuid=m.uuid,
-            group_id=request.group_id,
-            name=m.name,
-            episode_body=f'{m.role or ""}({m.role_type}): {m.content}',
-            reference_time=m.timestamp,
-            source=EpisodeType.message,
-            source_description=m.source_description,
-        )
+        graphiti = _create_graphiti_client(settings)
+        try:
+            await graphiti.add_episode(
+                uuid=m.uuid,
+                group_id=request.group_id,
+                name=m.name,
+                episode_body=f'{m.role or ""}({m.role_type}): {m.content}',
+                reference_time=m.timestamp,
+                source=EpisodeType.message,
+                source_description=m.source_description,
+            )
+        finally:
+            await graphiti.close()
 
     for m in request.messages:
         await async_worker.queue.put(partial(add_messages_task, m))
