@@ -334,11 +334,5 @@ class RelateDriver(GraphDriver):
         if store is not None:
             await store.close()
 
-    async def delete_all_indexes(self) -> None:
-        await self._graph_ops.delete_all_indexes(self)
-
-    async def build_indices_and_constraints(self, delete_existing: bool = False) -> None:
-        await self._graph_ops.build_indices_and_constraints(self, delete_existing=delete_existing)
-
     async def health_check(self) -> None:
         await self.execute_query('RETURN 1 AS ok')

@@ -5,9 +5,10 @@ Graphiti supports Neo4j, FalkorDB, Neptune, and Relate as graph providers.
 This module generates index, fulltext, and vector/cosine queries.
 """
 
-from typing import LiteralString
+from typing import LiteralString, cast
 
 from graphiti_core.driver.driver import GraphProvider
+from graphiti_core.driver.falkordb.fulltext import STOPWORDS
 
 # Mapping from Neo4j fulltext index names to FalkorDB node labels
 NEO4J_TO_FALKORDB_MAPPING = {
@@ -74,14 +75,10 @@ def get_range_indices(provider: GraphProvider) -> list[LiteralString]:
 
 def get_fulltext_indices(provider: GraphProvider) -> list[LiteralString]:
     if provider == GraphProvider.FALKORDB:
-        from typing import cast
-
-        from graphiti_core.driver.falkordb.fulltext import STOPWORDS
-
         # Convert to string representation for embedding in queries
         stopwords_str = str(STOPWORDS)
 
-        # Use type: ignore to satisfy LiteralString requirement while maintaining single source of truth
+        # cast() satisfies LiteralString while STOPWORDS stays the single source
         return cast(
             list[LiteralString],
             [

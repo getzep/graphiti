@@ -107,7 +107,6 @@ class OpenAIClient(BaseOpenAIClient):
         messages: list[ChatCompletionMessageParam],
         temperature: float | None,
         max_tokens: int,
-        response_model: type[BaseModel] | None = None,
     ):
         """Create a regular completion with JSON format."""
         # Reasoning models (GPT-5+ and o3) reject temperature.

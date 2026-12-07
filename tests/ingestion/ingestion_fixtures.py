@@ -115,6 +115,18 @@ class FakeClock:
         self.now += seconds
 
 
+def slow_reader(h, clock, seconds: float):
+    class SlowReader:
+        def __getattr__(self, name):
+            return getattr(h.graph, name)
+
+        async def node_candidates(self, nodes, identity_properties=None):
+            clock.advance(seconds)
+            return await h.graph.node_candidates(nodes, identity_properties)
+
+    return SlowReader()
+
+
 class RecordingSpan(TracerSpan):
     def __init__(self, name: str):
         self.name = name

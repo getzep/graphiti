@@ -49,6 +49,7 @@ from graphiti_core.graphiti_types import (
 )
 from graphiti_core.helpers import (
     default_edge_type_map,
+    parse_db_date,
     require_group_id,
     require_group_ids,
     semaphore_gather,
@@ -56,6 +57,7 @@ from graphiti_core.helpers import (
 )
 from graphiti_core.llm_client import LLMClient, LLMRuntime, LLMTransport, OpenAIClient
 from graphiti_core.llm_client.openai_base_client import DEFAULT_MODEL
+from graphiti_core.llm_client.token_tracker import TokenUsageTracker
 from graphiti_core.namespaces import EdgeNamespace, NodeNamespace
 from graphiti_core.nodes import (
     CommunityNode,
@@ -66,6 +68,7 @@ from graphiti_core.nodes import (
     create_entity_node_embeddings,
 )
 from graphiti_core.prompts.summarize_sagas import SagaSummary
+from graphiti_core.saga_utils import _validate_saga_group
 from graphiti_core.search.search import search
 from graphiti_core.search.search_config import (
     DEFAULT_SEARCH_LIMIT,
@@ -147,11 +150,6 @@ MAX_SAGA_EPISODES_FOR_SUMMARY = 20
 SUMMARY_REBUILD_BATCH_SIZE = 10
 SAGA_SUMMARY_MAX_TOKENS = 8192
 _SAGA_SUMMARY_SCHEMA_WRAPPER = '\n\nRespond with a JSON object in the following format:\n\n'
-
-
-def _validate_saga_group(saga: str | SagaNode | None, group_id: str) -> None:
-    if isinstance(saga, SagaNode) and saga.group_id != group_id:
-        raise ValueError(f'saga {saga.uuid} does not belong to group {group_id}')
 
 
 async def _reject_uuid_in_another_group(
@@ -401,10 +399,13 @@ class Graphiti:
         return self.llm_runtime.client
 
     @property
-    def token_tracker(self):
-        """Access the LLM client's token usage tracker.
+    def token_tracker(self) -> TokenUsageTracker:
+        """Access the token usage tracker of the default model client.
 
-        Returns the TokenUsageTracker from the LLM client, which can be used to:
+        This property covers only the default model client. Use the runtime clients
+        to access trackers for other models.
+
+        Returns the token tracker, which can be used to:
         - Get token usage by prompt type: tracker.get_usage()
         - Get total usage: tracker.get_total_usage()
         - Print a formatted summary: tracker.print_summary()
@@ -477,7 +478,7 @@ class Graphiti:
         saga_name: str,
         group_id: str,
         created_at: datetime,
-        driver: GraphDriver | None = None,
+        driver: GraphDriver,
     ) -> SagaNode:
         """
         Get an existing saga by name or create a new one.
@@ -499,8 +500,6 @@ class Graphiti:
         SagaNode
             The existing or newly created saga node.
         """
-        driver = driver or self.driver
-
         existing = await self._find_saga(saga_name, group_id, driver=driver)
         if existing is not None:
             return existing
@@ -513,10 +512,9 @@ class Graphiti:
         self,
         saga_name: str,
         group_id: str,
-        driver: GraphDriver | None = None,
+        driver: GraphDriver,
     ) -> SagaNode | None:
         """Return the saga with the name, or None. The method writes nothing."""
-        driver = driver or self.driver
         return await driver.saga_node_ops.get_by_name(driver, saga_name, group_id)
 
     async def _saga_get_previous_episode_uuid(
@@ -524,10 +522,9 @@ class Graphiti:
         saga_uuid: str,
         current_episode_uuid: str,
         group_id: str,
-        driver: GraphDriver | None = None,
+        driver: GraphDriver,
     ) -> str | None:
         """Find the most recent episode UUID in a saga, excluding the current one."""
-        driver = driver or self.driver
         return await driver.saga_node_ops.get_previous_episode_uuid(
             driver, saga_uuid, current_episode_uuid, group_id
         )
@@ -593,8 +590,6 @@ class Graphiti:
         records = await driver.saga_node_ops.get_episodes_for_summary(
             driver, saga_id, group_id, since, max_episodes
         )
-        from graphiti_core.helpers import parse_db_date
-
         episodes_data: list[tuple[str, datetime | None, datetime]] = []
         for r in records:
             content = r.get('content')
@@ -802,7 +797,8 @@ class Graphiti:
         nodes: list[EntityNode],
         uuid_map: dict[str, str],
         identity_properties: dict[str, list[str]] | None = None,
-        clients: GraphitiClients | None = None,
+        *,
+        clients: GraphitiClients,
         trace: 'ResolutionTrace | None' = None,
     ) -> None:
         """Fold endpoints materialized by ``extract_edges`` into the resolved node set.
@@ -813,7 +809,6 @@ class Graphiti:
         so match against them by name first and send only the remainder through
         ``resolve_extracted_nodes``. ``nodes`` and ``uuid_map`` are updated in place.
         """
-        clients = clients or self.clients
         nodes_by_name = {normalize_string_exact(node.name): node for node in nodes}
         known_uuids = {node.uuid for node in nodes}
 
@@ -862,7 +857,8 @@ class Graphiti:
         custom_extraction_instructions: str | None = None,
         entity_types: dict[str, type[BaseModel]] | None = None,
         identity_properties: dict[str, list[str]] | None = None,
-        clients: GraphitiClients | None = None,
+        *,
+        clients: GraphitiClients,
         trace: 'ResolutionTrace | None' = None,
     ) -> tuple[list[EntityEdge], list[EntityEdge], list[EntityEdge]]:
         """Extract edges from episode(s) and resolve against existing graph.
@@ -875,7 +871,6 @@ class Graphiti:
             - invalidated_edges: Edges invalidated by new information
             - new_edges: Only edges that are new to the graph (not duplicates)
         """
-        clients = clients or self.clients
         episodes = episode if isinstance(episode, list) else [episode]
         primary_episode = episodes[0]
 
@@ -933,7 +928,8 @@ class Graphiti:
         saga: str | SagaNode | None = None,
         saga_previous_episode_uuid: str | None = None,
         node_episode_index_map: dict[str, list[int]] | None = None,
-        clients: GraphitiClients | None = None,
+        *,
+        clients: GraphitiClients,
     ) -> tuple[list[EpisodicEdge], EpisodicNode]:
         """Process and save episode data to the graph.
 
@@ -965,7 +961,6 @@ class Graphiti:
             Callers pass a per-request bundle so concurrent calls for different
             group_ids target the correct database (issue #1676).
         """
-        clients = clients or self.clients
         driver = clients.driver
         episodes = episode if isinstance(episode, list) else [episode]
         episode_uuids = [ep.uuid for ep in episodes]
@@ -1048,7 +1043,8 @@ class Graphiti:
         custom_extraction_instructions: str | None = None,
         use_combined_extraction: bool = True,
         identity_properties: dict[str, list[str]] | None = None,
-        clients: GraphitiClients | None = None,
+        *,
+        clients: GraphitiClients,
         trace: 'ResolutionTrace | None' = None,
     ) -> tuple[
         dict[str, list[EntityNode]],
@@ -1056,7 +1052,6 @@ class Graphiti:
         list[list[EntityEdge]],
     ]:
         """Extract nodes and edges from all episodes and deduplicate."""
-        clients = clients or self.clients
         # Extract all nodes and edges for each episode
         extracted_nodes_bulk, extracted_edges_bulk = await extract_nodes_and_edges_bulk(
             clients,
@@ -1129,7 +1124,8 @@ class Graphiti:
         edge_type_map: dict[tuple[str, str], list[str]],
         episodes: list[EpisodicNode],
         identity_properties: dict[str, list[str]] | None = None,
-        clients: GraphitiClients | None = None,
+        *,
+        clients: GraphitiClients,
         hydrate: bool = True,
         trace: 'ResolutionTrace | None' = None,
         custom_extraction_instructions: str | None = None,
@@ -1138,7 +1134,6 @@ class Graphiti:
 
         With ``hydrate=False``, the method does not extract node attributes and summaries.
         """
-        clients = clients or self.clients
         trace_kwargs: dict[str, Any] = {'trace': trace} if trace is not None else {}
         nodes_by_uuid: dict[str, EntityNode] = {
             node.uuid: node for nodes in nodes_by_episode.values() for node in nodes
@@ -2109,10 +2104,6 @@ class Graphiti:
         SearchResults
             Search results for the selected scopes.
 
-        Notes
-        -----
-        Use ``SearchConfig`` and
-        ``graphiti_core.search.search.search()`` for per-scope settings.
         """
         group_ids = require_group_ids(group_ids)
         config = build_search_config(

@@ -29,7 +29,7 @@ from graphiti_core.utils.maintenance.node_operations import (
     _truncate_type_description,
     extract_nodes,
 )
-from tests.llm_runtime_helpers import make_llm_runtime
+from tests.llm_runtime_helpers import make_clients_for, make_llm_runtime
 
 
 def _make_clients():
@@ -51,8 +51,7 @@ def _make_clients():
     return clients, llm_generate
 
 
-def _clients_for(llm_client):
-    return GraphitiClients.model_construct(llm_runtime=make_llm_runtime(llm_client))
+_clients_for = make_clients_for
 
 
 def _make_episode(

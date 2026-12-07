@@ -155,7 +155,6 @@ class TestBuildFactSearchFilters:
 class TestQueueServiceThreading:
     """The queue service must forward every parity param to Graphiti.add_episode."""
 
-    @pytest.mark.asyncio
     async def test_add_episode_forwards_all_params(self):
         client = AsyncMock(spec=Graphiti)
         service = QueueService()
@@ -198,7 +197,6 @@ class TestQueueServiceThreading:
         assert kwargs['saga_previous_episode_uuid'] == 'saga-prev'
         assert kwargs['uuid'] == 'ep-uuid'
 
-    @pytest.mark.asyncio
     async def test_add_episode_defaults_reference_time_to_now(self):
         client = AsyncMock(spec=Graphiti)
         service = QueueService()
@@ -281,8 +279,6 @@ class TestEntityTypeRegistration:
         # graphiti-core rejects custom entity-type fields that collide with
         # EntityNode's own fields (e.g. 'name'); such a clash silently fails every
         # episode ingest. Guard the registered models against reintroducing one.
-        from models.entity_types import ENTITY_TYPES
-
         reserved = set(EntityNode.model_fields.keys())
         for type_name, model in ENTITY_TYPES.items():
             clashes = set(model.model_fields.keys()) & reserved

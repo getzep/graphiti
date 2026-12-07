@@ -240,47 +240,38 @@ class NeptuneDriver(GraphDriver):
     def graph_ops(self) -> GraphMaintenanceOperations:
         return self._graph_ops
 
-    def _sanitize_parameters(self, query, params: dict):
-        if isinstance(query, list):
-            queries = []
-            for q in query:
-                queries.append(self._sanitize_parameters(q, params))
-            return queries
-        else:
-            for k, v in params.items():
-                if isinstance(v, datetime.datetime):
-                    params[k] = v.isoformat()
-                elif isinstance(v, list):
-                    is_datetime_list = bool(v) and all(
-                        isinstance(item, datetime.datetime) for item in v
+    def _sanitize_parameters(self, query: str, params: dict) -> str:
+        for k, v in params.items():
+            if isinstance(v, datetime.datetime):
+                params[k] = v.isoformat()
+            elif isinstance(v, list):
+                is_datetime_list = bool(v) and all(
+                    isinstance(item, datetime.datetime) for item in v
+                )
+                if is_datetime_list:
+                    datetime_list = (
+                        '[' + ', '.join(f'datetime("{item.isoformat()}")' for item in v) + ']'
                     )
-                    if is_datetime_list:
-                        datetime_list = (
-                            '[' + ', '.join(f'datetime("{item.isoformat()}")' for item in v) + ']'
-                        )
-                        query = re.sub(
-                            r'\$' + re.escape(k) + r'\b',
-                            lambda _, replacement=datetime_list: replacement,
-                            str(query),
-                        )
+                    query = re.sub(
+                        r'\$' + re.escape(k) + r'\b',
+                        lambda _, replacement=datetime_list: replacement,
+                        query,
+                    )
 
-                    for i, item in enumerate(v):
-                        if isinstance(item, datetime.datetime):
-                            v[i] = item.isoformat()
-                        if isinstance(item, dict):
-                            query = self._sanitize_parameters(query, v[i])
-                elif isinstance(v, dict):
-                    query = self._sanitize_parameters(query, v)
-            return query
+                for i, item in enumerate(v):
+                    if isinstance(item, datetime.datetime):
+                        v[i] = item.isoformat()
+                    if isinstance(item, dict):
+                        query = self._sanitize_parameters(query, v[i])
+            elif isinstance(v, dict):
+                query = self._sanitize_parameters(query, v)
+        return query
 
     async def execute_query(
         self, cypher_query_: str, **kwargs: Any
     ) -> tuple[list[dict[str, Any]], None, None]:
         params = dict(kwargs)
-        return self._run_query(cypher_query_, params)
-
-    def _run_query(self, cypher_query_, params):
-        cypher_query_ = str(self._sanitize_parameters(cypher_query_, params))
+        cypher_query_ = self._sanitize_parameters(cypher_query_, params)
         try:
             result = self.client.query(cypher_query_, params=params)
         except Exception as e:
@@ -319,9 +310,6 @@ class NeptuneDriver(GraphDriver):
             client = self.aoss_client
             if client.indices.exists(index=index_name):
                 client.indices.delete(index=index_name)
-
-    async def build_indices_and_constraints(self, delete_existing: bool = False):
-        await self._graph_ops.build_indices_and_constraints(self, delete_existing=delete_existing)
 
     def run_aoss_query(self, name: str, query_text: str, limit: int = 10) -> dict[str, Any]:
         for index in aoss_indices:
@@ -364,13 +352,9 @@ class NeptuneDriverSession(GraphDriverSession):
         # Directly await the provided async function with `self` as the transaction/session
         return await func(self, *args, **kwargs)
 
-    async def run(self, query: str | list, **kwargs: Any) -> Any:
+    async def run(self, query: str | list[str], **kwargs: Any) -> Any:
         if isinstance(query, list):
             for item in query:
-                if isinstance(item, tuple):
-                    cypher, params = item
-                    await self.driver.execute_query(str(cypher), **params)
-                else:
-                    await self.driver.execute_query(str(item), **kwargs)
+                await self.driver.execute_query(item, **kwargs)
             return None
-        return await self.driver.execute_query(str(query), **kwargs)
+        return await self.driver.execute_query(query, **kwargs)

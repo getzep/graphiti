@@ -7,7 +7,6 @@ from graphiti_core.graphiti import (
     MAX_SAGA_EPISODES_FOR_SUMMARY,
     SAGA_SUMMARY_MAX_EPISODE_CHARS,
     SAGA_SUMMARY_MAX_TOKENS,
-    Graphiti,
     select_saga_summary_episodes,
 )
 from graphiti_core.graphiti_types import GraphitiClients
@@ -15,6 +14,7 @@ from graphiti_core.nodes import SagaNode
 from graphiti_core.prompts import create_prompt_library
 from graphiti_core.prompts.models import ChatPrompt, SystemMessage, UserMessage
 from graphiti_core.utils.text_utils import SAGA_SUMMARY_MAX_CHARS
+from tests.graphiti_test_helpers import make_bare_graphiti
 from tests.llm_runtime_helpers import make_llm_runtime
 
 
@@ -98,9 +98,7 @@ class _FakeLLMClient:
 
 
 def _make_graphiti(operations, llm):
-    graphiti = Graphiti.__new__(Graphiti)
-    graphiti.concurrent_ingestion = None
-    graphiti._concurrent_ingestor = None
+    graphiti = make_bare_graphiti()
 
     async def get_episodes_for_summary(_executor, _saga_uuid, _group_id, _since, _limit):
         return [

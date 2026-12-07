@@ -17,7 +17,7 @@ limitations under the License.
 import asyncio
 import logging
 from contextlib import suppress
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 if TYPE_CHECKING:
     from falkordb import Graph as FalkorGraph
@@ -123,6 +123,17 @@ class FalkorDriverSession(GraphDriverSession):
 
 class FalkorDriver(GraphDriver):
     provider = GraphProvider.FALKORDB
+
+    async def execute_write(self, func, /, *args, timeout: float | None = None, **kwargs):
+        session = cast(FalkorDriverSession, self.session())
+        try:
+            if timeout is not None:
+                session.query_timeout_ms = max(1, int(timeout * 1000))
+                return await asyncio.wait_for(session.execute_write(func, *args, **kwargs), timeout)
+            return await session.execute_write(func, *args, **kwargs)
+        finally:
+            await session.close()
+
     default_group_id: str = '_'
 
     def __init__(
@@ -283,12 +294,6 @@ class FalkorDriver(GraphDriver):
             await self.client.connection.aclose()
         elif hasattr(self.client.connection, 'close'):
             await self.client.connection.close()
-
-    async def delete_all_indexes(self) -> None:
-        await self._graph_ops.delete_all_indexes(self)
-
-    async def build_indices_and_constraints(self, delete_existing=False):
-        await self._graph_ops.build_indices_and_constraints(self, delete_existing=delete_existing)
 
     def clone(self, database: str) -> 'GraphDriver':
         """

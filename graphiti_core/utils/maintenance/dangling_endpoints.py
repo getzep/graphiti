@@ -58,6 +58,28 @@ def materialize_dangling_endpoint_node(
     return new_node
 
 
+def resolve_endpoint(
+    name: str,
+    *,
+    group_id: str,
+    name_to_node: dict[str, EntityNode],
+    nodes: list[EntityNode],
+) -> tuple[EntityNode, bool]:
+    normalized = normalize_string_exact(name)
+    existing = name_to_node.get(normalized)
+    if existing is not None:
+        return existing, False
+    return (
+        materialize_dangling_endpoint_node(
+            name,
+            group_id=group_id,
+            name_to_node=name_to_node,
+            nodes=nodes,
+        ),
+        True,
+    )
+
+
 def prune_unreferenced_materialized_nodes(
     nodes: list[EntityNode],
     *,

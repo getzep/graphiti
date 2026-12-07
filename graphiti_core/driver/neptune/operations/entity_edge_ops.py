@@ -19,6 +19,7 @@ from typing import Any
 
 from graphiti_core.driver.driver import GraphProvider
 from graphiti_core.driver.operations.entity_edge_ops import EntityEdgeOperations
+from graphiti_core.driver.operations.query_runner import _run
 from graphiti_core.driver.query_executor import QueryExecutor, Transaction
 from graphiti_core.driver.record_parsers import entity_edge_from_record
 from graphiti_core.edges import EntityEdge
@@ -57,10 +58,7 @@ class NeptuneEntityEdgeOperations(EntityEdgeOperations):
         edge_data.update(edge.attributes or {})
 
         query = get_entity_edge_save_query(GraphProvider.NEPTUNE)
-        if tx is not None:
-            await tx.run(query, edge_data=edge_data)
-        else:
-            await executor.execute_query(query, edge_data=edge_data)
+        await _run(executor, tx, query, edge_data=edge_data)
 
         logger.debug(f'Saved Edge to Graph: {edge.uuid}')
 
@@ -91,10 +89,7 @@ class NeptuneEntityEdgeOperations(EntityEdgeOperations):
             prepared.append(edge_data)
 
         query = get_entity_edge_save_bulk_query(GraphProvider.NEPTUNE)
-        if tx is not None:
-            await tx.run(query, entity_edges=prepared)
-        else:
-            await executor.execute_query(query, entity_edges=prepared)
+        await _run(executor, tx, query, entity_edges=prepared)
 
     async def delete(
         self,
@@ -106,10 +101,7 @@ class NeptuneEntityEdgeOperations(EntityEdgeOperations):
             MATCH (n)-[e:MENTIONS|RELATES_TO|HAS_MEMBER {uuid: $uuid, group_id: $group_id}]->(m)
             DELETE e
         """
-        if tx is not None:
-            await tx.run(query, uuid=edge.uuid, group_id=edge.group_id)
-        else:
-            await executor.execute_query(query, uuid=edge.uuid, group_id=edge.group_id)
+        await _run(executor, tx, query, uuid=edge.uuid, group_id=edge.group_id)
 
         logger.debug(f'Deleted Edge: {edge.uuid}')
 
@@ -125,10 +117,7 @@ class NeptuneEntityEdgeOperations(EntityEdgeOperations):
             WHERE e.uuid IN $uuids AND e.group_id = $group_id
             DELETE e
         """
-        if tx is not None:
-            await tx.run(query, uuids=uuids, group_id=group_id)
-        else:
-            await executor.execute_query(query, uuids=uuids, group_id=group_id)
+        await _run(executor, tx, query, uuids=uuids, group_id=group_id)
 
     async def delete_by_group_id(
         self,
@@ -142,10 +131,7 @@ class NeptuneEntityEdgeOperations(EntityEdgeOperations):
             WHERE r.group_id = $group_id
             DELETE r
         """
-        if tx is not None:
-            await tx.run(query, group_id=group_id)
-        else:
-            await executor.execute_query(query, group_id=group_id)
+        await _run(executor, tx, query, group_id=group_id)
 
     async def get_by_uuid(
         self,

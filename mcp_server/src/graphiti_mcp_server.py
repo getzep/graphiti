@@ -754,14 +754,12 @@ async def get_episodes(
 
         episodes = []
         for group_id in normalized_group_ids:
-            group_episodes = await client.nodes.episode.get_by_group_ids(
-                [group_id], limit=max_episodes
+            episodes.extend(
+                await client.nodes.episode.get_by_group_ids(
+                    [group_id], limit=max_episodes
+                )
             )
-            episodes.extend(group_episodes)
-        episodes.sort(
-            key=lambda episode: episode.created_at or datetime.min.replace(tzinfo=UTC),
-            reverse=True,
-        )
+        episodes.sort(key=lambda episode: episode.created_at, reverse=True)
         episodes = episodes[:max_episodes]
         if not episodes:
             return EpisodeSearchResponse(message='No episodes found', episodes=[])
@@ -773,10 +771,8 @@ async def get_episodes(
                 'uuid': episode.uuid,
                 'name': episode.name,
                 'content': episode.content,
-                'created_at': episode.created_at.isoformat() if episode.created_at else None,
-                'source': episode.source.value
-                if hasattr(episode.source, 'value')
-                else str(episode.source),
+                'created_at': episode.created_at.isoformat(),
+                'source': episode.source.value,
                 'source_description': episode.source_description,
                 'group_id': episode.group_id,
             }
@@ -873,7 +869,7 @@ async def build_communities(
                 uuid=community.uuid,
                 name=community.name,
                 group_id=community.group_id,
-                summary=getattr(community, 'summary', None),
+                summary=community.summary,
             )
             for community in communities
         ]

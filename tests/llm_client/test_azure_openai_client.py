@@ -1,43 +1,9 @@
-from types import SimpleNamespace
-
 import pytest
 from pydantic import BaseModel
 
 from graphiti_core.llm_client.azure_openai_client import AzureOpenAILLMClient
 from graphiti_core.llm_client.config import LLMConfig
-
-
-class DummyResponses:
-    def __init__(self):
-        self.parse_calls: list[dict] = []
-
-    async def parse(self, **kwargs):
-        self.parse_calls.append(kwargs)
-        return SimpleNamespace(output_text='{}')
-
-
-class DummyChatCompletions:
-    def __init__(self):
-        self.create_calls: list[dict] = []
-        self.parse_calls: list[dict] = []
-
-    async def create(self, **kwargs):
-        self.create_calls.append(kwargs)
-        message = SimpleNamespace(content='{}')
-        choice = SimpleNamespace(message=message)
-        return SimpleNamespace(choices=[choice])
-
-    async def parse(self, **kwargs):
-        self.parse_calls.append(kwargs)
-        parsed_model = kwargs.get('response_format')
-        message = SimpleNamespace(parsed=parsed_model(foo='bar'))
-        choice = SimpleNamespace(message=message)
-        return SimpleNamespace(choices=[choice])
-
-
-class DummyChat:
-    def __init__(self):
-        self.completions = DummyChatCompletions()
+from tests.llm_client.openai_fakes import DummyChat, DummyResponses
 
 
 class DummyBeta:

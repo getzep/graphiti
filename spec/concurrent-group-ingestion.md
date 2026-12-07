@@ -512,7 +512,7 @@ set stays a part of the delta of later units in the two cases.
 **C8. Apply the operations to the current state.**
 
 1. Read the current record for each edge UUID in the operations, in one
-   `EntityEdge.get_by_uuids` call.
+   `graphiti.edges.entity.get_by_uuids` call.
 2. If a record does not exist, drop its operations and count them. A writer
    outside the sequence deleted the record. The commit does not create it
    again.
@@ -631,7 +631,7 @@ writes it.
 1. The unit calls `ready_enrich(group_id, seq)`. The store returns the nodes
    of the unit for which no earlier unit has enrichment that is not complete.
 2. If the list is empty, the unit waits and calls again.
-3. The unit reads the current nodes with `EntityNode.get_by_uuids`.
+3. The unit reads the current nodes with `graphiti.nodes.entity.get_by_uuids`.
 4. The unit applies each `PatchNode` of those nodes with
    `promote_resolved_node`.
 5. The unit calls `extract_attributes_from_nodes` for those nodes in one call,
@@ -905,7 +905,8 @@ JSON and about 10 kB after compression, from a test with random values.
 
 A host with its own orchestration does not use the scheduler. It calls the
 phase functions of `graphiti_core/ingestion/phases.py` from its own tasks.
-Each function takes the `Graphiti` object, the store, and the configuration.
+The phase functions take the `Graphiti` object and the store. Functions that
+need the concurrent-ingestion configuration also take it.
 The functions use the same methods of `Graphiti` as serial ingestion (for
 example the episode retrieval, the edge extraction, and the saga methods), so
 the first parameter is the object and not only its clients. The scheduler uses
@@ -914,8 +915,8 @@ the same functions.
 ```text
 admit_episode(graphiti, store, config, *, unit_id, group_id, ...) -> AdmittedUnit
 admit_bulk(graphiti, store, config, *, unit_id, group_id, ...) -> AdmittedUnit
-analyze_episode(graphiti, store, config, unit, *, entity_types, ...) -> ChangeSet
-analyze_bulk(graphiti, store, config, unit, *, entity_types, ...) -> ChangeSet
+analyze_episode(graphiti, store, unit, *, entity_types, ...) -> ChangeSet
+analyze_bulk(graphiti, store, unit, *, entity_types, ...) -> ChangeSet
 commit_unit(graphiti, store, config, unit, change_set, *, entity_types, ...)
     -> CommitResult
 enrich_unit(graphiti, store, config, unit, commit_result, *, entity_types, ...)
@@ -1104,10 +1105,10 @@ not use the sequence. This spec does not change them.
 |---|---|
 | `Graphiti.add_triplet` (`graphiti.py` 2033-2172) | One write (2172). Full replace of the source node and the target node, with the summary and the attributes that the caller gave. Create of the edge, or full replace of a stored edge that is a duplicate. Full replace of each stored edge that it invalidates. |
 | `Graphiti.remove_episode` (2174-2251) | Removes the episode from `episodes` of each edge of the episode, with a full replace (2208-2210). Deletes an edge that has no other episode (2212). Deletes a node that only this episode mentions (2213). Deletes the episode node (2214). Builds the summary of each node that stays again, with a full replace (2216-2251). |
-| `graphiti.nodes.entity`: `save`, `save_bulk` (`namespaces/nodes.py` 42-57) and `EntityNode.save` (`nodes.py` 546) | Full replace of a node. |
-| `graphiti.nodes.entity`: `delete`, `delete_by_uuids`, `delete_by_group_id` (`namespaces/nodes.py` 59-80) and the model methods with the same names | Delete of nodes. |
-| `graphiti.edges.entity`: `save`, `save_bulk` (`namespaces/edges.py` 47-62) and `EntityEdge.save` (`edges.py` 340) | Full replace of an edge. |
-| `graphiti.edges.entity`: `delete`, `delete_by_uuids` (`namespaces/edges.py` 64-76) and the model methods with the same names | Delete of edges. |
+| `graphiti.nodes.entity`: `save`, `save_bulk` (`namespaces/nodes.py` 42-57) | Full replace of a node. |
+| `graphiti.nodes.entity`: `delete`, `delete_by_uuids`, `delete_by_group_id` (`namespaces/nodes.py` 59-80) | Delete of nodes. |
+| `graphiti.edges.entity`: `save`, `save_bulk` (`namespaces/edges.py` 47-62) | Full replace of an edge. |
+| `graphiti.edges.entity`: `delete`, `delete_by_uuids` (`namespaces/edges.py` 64-76) | Delete of edges. |
 | `clear_data` (`graph_data_operations.py` 34-66) | Delete of all nodes, or of all nodes of the given groups. |
 | `Graphiti.build_communities` (1867-1911) | Community nodes and community edges only. It changes no entity node and no entity edge. |
 
@@ -1142,8 +1143,7 @@ Consequences and rules:
 - After a failed unit, the episode node stays in the graph with no entities.
 - The commit and enrichment phases call `driver.graph_ops` for bulk writes and
   updates. The base operations provide the shared Cypher path. Relate uses
-  provider operations for these calls. The Admit phase does not check the
-  legacy graph operations interface.
+  provider operations for these calls.
 - The repair runs in the serial phase. If most units of a graph collide, the
   gain is small. A graph in which each episode uses the same nodes and facts
   is the probable worst case.
@@ -1515,7 +1515,7 @@ commit. Each line that this table names was read.
 | 53 | The Neptune search service is written only for community nodes. | `graphiti_core/nodes.py` 739; `graphiti_core/driver/neptune/operations/community_node_ops.py` 64 |
 | 54 | Each driver uses the shared search operations implementation, with provider-specific query branches. | `graphiti_core/driver/operations/search_ops.py` |
 | 55 | The Neptune cosine search reads the embeddings from the graph. | `graphiti_core/driver/operations/search_ops.py` |
-| 56 | The exact-name candidates come from `EntityNode.get_by_names`. | `graphiti_core/utils/maintenance/node_operations.py` 554 |
+| 56 | The exact-name candidates come from the entity node operations. | `graphiti_core/utils/maintenance/node_operations.py` 554 |
 | 57 | The bulk edge query finds the two endpoint nodes with `MATCH` before the `MERGE` of the edge. | `graphiti_core/models/edges/edge_db_queries.py` 129-132, 142-145 |
 
 ## 18. Claims that are not verified
@@ -1538,7 +1538,7 @@ commit. Each line that this table names was read.
 - The isolation rules of FalkorDB and Neptune are not verified.
 - The statements about `add_triplet`, `remove_episode`, and
   `build_communities` come from the code of these methods. For the namespace
-  methods and the model methods of section 12.2, the source is the method
+  methods of section 12.2, the source is the method
   names and the save queries. Each delete query was not read.
 - "An edge query writes no edge when an endpoint node does not exist" comes
   from the `MATCH` clauses of the bulk edge query. No test ran it.

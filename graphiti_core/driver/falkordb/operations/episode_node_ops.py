@@ -225,8 +225,7 @@ class FalkorEpisodeNodeOperations(EpisodeNodeOperations):
             uuid=uuid_cursor,
             limit=limit,
         )
-        episodes = [episodic_node_from_record(r) for r in records]
-        return episodes
+        return [episodic_node_from_record(r) for r in records]
 
     async def get_by_entity_node_uuid(
         self,

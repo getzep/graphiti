@@ -198,12 +198,6 @@ class Neo4jDriver(GraphDriver):
                 self._init_task.exception()
         await self.client.close()
 
-    async def delete_all_indexes(self) -> None:
-        await self._graph_ops.delete_all_indexes(self)
-
-    async def build_indices_and_constraints(self, delete_existing: bool = False):
-        await self._graph_ops.build_indices_and_constraints(self, delete_existing=delete_existing)
-
     async def health_check(self) -> None:
         """Check Neo4j connectivity by running the driver's verify_connectivity method."""
         try:

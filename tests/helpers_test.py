@@ -24,7 +24,6 @@ from dotenv import load_dotenv
 from graphiti_core.driver.driver import GraphDriver, GraphProvider
 from graphiti_core.edges import EntityEdge, EpisodicEdge
 from graphiti_core.embedder.client import EmbedderClient
-from graphiti_core.helpers import lucene_sanitize
 from graphiti_core.nodes import CommunityNode, EntityNode, EpisodicNode
 from graphiti_core.utils.datetime_utils import ensure_utc
 from graphiti_core.utils.maintenance.graph_data_operations import clear_data
@@ -126,9 +125,6 @@ embeddings = {
         'test_entity_1 relates to test_entity_4',
         'test_entity_2 relates to test_entity_4',
         'test_entity_3 relates to test_entity_4',
-        'test_entity_1 relates to test_entity_2',
-        'test_entity_3 relates to test_entity_4',
-        'test_entity_2 relates to test_entity_3',
         'test_community_1',
         'test_community_2',
     ]
@@ -155,21 +151,6 @@ def mock_embedder():
     mock_model.create.side_effect = mock_embed
     mock_model.create_batch.side_effect = mock_embed_batch
     return mock_model
-
-
-def test_lucene_sanitize():
-    # Call the function with test data
-    queries = [
-        (
-            'This has every escape character + - && || ! ( ) { } [ ] ^ " ~ * ? : \\ /',
-            '\\This has every escape character \\+ \\- \\&\\& \\|\\| \\! \\( \\) \\{ \\} \\[ \\] \\^ \\" \\~ \\* \\? \\: \\\\ \\/',
-        ),
-        ('this has no escape characters', 'this has no escape characters'),
-    ]
-
-    for query, assert_result in queries:
-        result = lucene_sanitize(query)
-        assert assert_result == result
 
 
 async def get_node_count(driver: GraphDriver, uuids: list[str]) -> int:

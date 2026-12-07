@@ -28,7 +28,7 @@ from graphiti_core.nodes import EntityNode, EpisodicNode
 from graphiti_core.prompts.extract_edges import BatchEdgeTimestamps
 from graphiti_core.prompts.extract_nodes_and_edges import CombinedExtraction, CombinedFact
 from graphiti_core.utils.datetime_utils import utc_now
-from graphiti_core.utils.maintenance.dangling_endpoints import materialize_dangling_endpoint_node
+from graphiti_core.utils.maintenance.dangling_endpoints import resolve_endpoint
 from graphiti_core.utils.maintenance.dedup_helpers import normalize_string_exact
 from graphiti_core.utils.maintenance.edge_type_hierarchy import top_level_edge_types
 from graphiti_core.utils.maintenance.extraction_utils import build_edge_types_context
@@ -239,29 +239,23 @@ async def extract_nodes_and_edges(
             logger.debug('Skipping edge with excluded entity endpoint')
             continue
 
-        source_node = name_to_node.get(source_key)
-        if source_node is None:
-            before = len(extracted_nodes)
-            source_node = materialize_dangling_endpoint_node(
-                source_name,
-                group_id=primary_episode.group_id,
-                name_to_node=name_to_node,
-                nodes=extracted_nodes,
-            )
-            if len(extracted_nodes) > before:
-                materialized_endpoint_uuids.add(source_node.uuid)
+        source_node, source_created = resolve_endpoint(
+            source_name,
+            group_id=primary_episode.group_id,
+            name_to_node=name_to_node,
+            nodes=extracted_nodes,
+        )
+        if source_created:
+            materialized_endpoint_uuids.add(source_node.uuid)
 
-        target_node = name_to_node.get(target_key)
-        if target_node is None:
-            before = len(extracted_nodes)
-            target_node = materialize_dangling_endpoint_node(
-                target_name,
-                group_id=primary_episode.group_id,
-                name_to_node=name_to_node,
-                nodes=extracted_nodes,
-            )
-            if len(extracted_nodes) > before:
-                materialized_endpoint_uuids.add(target_node.uuid)
+        target_node, target_created = resolve_endpoint(
+            target_name,
+            group_id=primary_episode.group_id,
+            name_to_node=name_to_node,
+            nodes=extracted_nodes,
+        )
+        if target_created:
+            materialized_endpoint_uuids.add(target_node.uuid)
 
         extracted_edges.append(
             EntityEdge(

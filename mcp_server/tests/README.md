@@ -10,12 +10,12 @@ The test suite is designed to thoroughly test all aspects of the Graphiti MCP se
 
 ### Core Test Modules
 
-- **`test_comprehensive_integration.py`** - Main integration test suite covering all MCP tools
-- **`test_async_operations.py`** - Tests for concurrent operations and async patterns
-- **`test_stress_load.py`** - Stress testing and load testing scenarios
-- **`test_fixtures.py`** - Shared fixtures and test utilities
-- **`test_mcp_integration.py`** - Original MCP integration tests
-- **`test_configuration.py`** - Configuration loading and validation tests
+- `test_core_parity.py`
+- `test_group_routing.py`
+- `test_factories.py`
+- `test_cross_encoder_factory.py`
+- `test_falkordb_config.py`
+- `test_live_falkordb_int.py`
 
 ### Test Categories
 

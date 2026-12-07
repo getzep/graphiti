@@ -293,12 +293,10 @@ async def episode_mentions_reranker(
         if uuid not in scores:
             # Node has no MENTIONS edges at all - treat as zero mentions so it
             # ranks last (descending sort below) and is excluded by any
-            # min_score > 0, instead of being (incorrectly) unfilterable.
+            # Nodes with no MENTIONS edge score 0.
             scores[uuid] = 0
 
-    # rerank by descending mention count - nodes mentioned in the most
-    # episodes rank first, matching the reranker's name and the convention
-    # used by the other count-based rerankers.
+    # Sort by mention count in descending order.
     sorted_uuids.sort(key=lambda cur_uuid: scores[cur_uuid], reverse=True)
 
     return [uuid for uuid in sorted_uuids if scores[uuid] >= min_score], [

@@ -140,6 +140,7 @@ async def test_attribute_extraction_uses_the_most_specific_type(monkeypatch):
         _clients(),
         [node],
         _episode(),
+        None,
         entity_types={'Person': person_type, 'Employee': employee_type},
     )
 
@@ -178,6 +179,7 @@ async def test_subtype_attribute_extraction_includes_parent_identity_fields(monk
         _clients(),
         [node],
         _episode(),
+        None,
         entity_types={'Person': person_type, 'Employee': employee_type},
     )
 
