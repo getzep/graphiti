@@ -39,8 +39,24 @@ jobs:
         run: |
           cd server
           uv sync --all-extras
+      - name: Install checkout graphiti-core
+        working-directory: server
+        run: uv pip install -e "..[falkordb]"
+      - name: Verify checkout graphiti-core
+        working-directory: server
+        env:
+          UV_NO_SYNC: "1"
+        run: >-
+          uv run --frozen --no-sync python -c "import graphiti_core, importlib.metadata, pathlib, sys;
+          path = pathlib.Path(graphiti_core.__file__).resolve();
+          root = pathlib.Path('$GITHUB_WORKSPACE/graphiti_core').resolve();
+          print('graphiti_core.__file__=' + str(path));
+          print('graphiti-core version=' + importlib.metadata.version('graphiti-core'));
+          sys.exit(0 if path.is_relative_to(root) else 1)"
       - name: Run Pyright for graph-service
         shell: bash
+        env:
+          UV_NO_SYNC: "1"
         run: |
           cd server
-          uv run pyright .
+          uv run --frozen --no-sync pyright .
