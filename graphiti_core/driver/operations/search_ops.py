@@ -955,14 +955,12 @@ class SearchOperations:
     MATCH (center:Entity {uuid: $center_uuid})-[:RELATES_TO]-(n:Entity {uuid: node_uuid})
     RETURN 1 AS score, node_uuid AS uuid
     """
-        results, header, _ = await driver.execute_query(
+        results, _, _ = await driver.execute_query(
             query,
             node_uuids=node_uuids,
             center_uuid=center_node_uuid,
             routing_='r',
         )
-        if driver.provider == GraphProvider.FALKORDB:
-            results = [dict(zip(header, row, strict=True)) for row in results]
         return results
 
     async def get_episode_mention_counts(
