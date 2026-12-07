@@ -10,6 +10,7 @@ requires-python = ">=3.11"
 dependencies = [
     "fastapi>=0.115.0",
     "graphiti-core>=0.32.0",
+    "python-dotenv>=1.2.2",
     "pydantic-settings>=2.4.0",
     "uvicorn>=0.44.0",
     "httpx>=0.28.1",
@@ -20,7 +21,6 @@ dev = [
     "pydantic>=2.8.2",
     "pyright>=1.1.380",
     "pytest>=9.0.3",
-    "python-dotenv>=1.2.2",
     "pytest-asyncio>=0.24.0",
     "pytest-xdist>=3.6.1",
     "ruff>=0.6.2",

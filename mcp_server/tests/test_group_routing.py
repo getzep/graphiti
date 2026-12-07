@@ -1,7 +1,7 @@
 """Unit tests for per-group driver routing in the MCP tools.
 
-graphiti-core 0.30.2 stores each non-default group_id in its own backend graph
-(FalkorDB clones the driver per database). These tests verify that the tools
+FalkorDB stores each non-default group_id in its own graph (FalkorDriver.clone).
+These tests verify that the tools
 route their reads and writes through a driver bound to the requested group.
 """
 
