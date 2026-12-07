@@ -368,6 +368,8 @@ See [Removed helpers and parameters](#removed-helpers-and-parameters) for more r
 
 `CommunityEdgeNamespace.save_bulk` saves multiple community edges. Every edge type has a `delete_by_group_id` method.
 
+Each `delete_by_group_id` call deletes every edge of its type in the group. Call it only when you want to remove all of these edges.
+
 ```python
 from graphiti_core import Graphiti
 from graphiti_core.edges import CommunityEdge
@@ -401,6 +403,8 @@ async def update_records(
     )
     await graphiti.edges.community.save_bulk(community_edges)
 
+
+async def delete_group_edges(graphiti: Graphiti) -> None:
     await graphiti.edges.entity.delete_by_group_id(GROUP_ID)
     await graphiti.edges.episodic.delete_by_group_id(GROUP_ID)
     await graphiti.edges.community.delete_by_group_id(GROUP_ID)
