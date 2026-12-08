@@ -125,6 +125,46 @@ def test_decode_nested_attribute_values_keeps_json_numbers_in_string_union():
     assert decode_nested_attribute_values({'value': '123'}, Attributes) == {'value': '123'}
 
 
+def test_decode_nested_attribute_values_does_not_mutate_input():
+    class Attributes(BaseModel):
+        address: dict[str, str]
+        settings: dict[str, Any]
+
+        @model_validator(mode='before')
+        @classmethod
+        def add_flag(cls, data: Any) -> Any:
+            settings = data.get('settings') if isinstance(data, dict) else None
+            if isinstance(settings, dict):
+                settings['flag'] = True
+            return data
+
+    attributes = {
+        'address': '{"city": "X"}',
+        'settings': {'theme': 'light'},
+    }
+
+    decoded = decode_nested_attribute_values(attributes, Attributes)
+
+    assert decoded == {'address': {'city': 'X'}, 'settings': {'theme': 'light'}}
+    assert attributes == {'address': '{"city": "X"}', 'settings': {'theme': 'light'}}
+
+
+def test_decode_nested_attribute_values_handles_model_error_without_field_location():
+    class Attributes(BaseModel):
+        address: dict[str, str]
+
+        @model_validator(mode='before')
+        @classmethod
+        def reject_string_address(cls, data: Any) -> Any:
+            if isinstance(data, dict) and isinstance(data.get('address'), str):
+                raise ValueError('Address must be decoded.')
+            return data
+
+    assert decode_nested_attribute_values({'address': '{"city": "X"}'}, Attributes) == {
+        'address': {'city': 'X'}
+    }
+
+
 def test_lucene_sanitize():
     queries = [
         (

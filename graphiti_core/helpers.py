@@ -15,6 +15,7 @@ limitations under the License.
 """
 
 import asyncio
+import copy
 import json
 import re
 from collections.abc import Coroutine
@@ -56,9 +57,12 @@ def _invalid_attribute_fields(
     model: type[BaseModel], attributes: dict[str, Any]
 ) -> set[str] | None:
     try:
-        model.model_validate(attributes)
+        model.model_validate(copy.deepcopy(attributes))
     except ValidationError as error:
-        return {str(item['loc'][0]) for item in error.errors() if item['loc']}
+        errors = error.errors()
+        if any(not item['loc'] for item in errors):
+            return None
+        return {str(item['loc'][0]) for item in errors}
     except Exception:
         return None
     return set()
