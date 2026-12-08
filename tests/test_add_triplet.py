@@ -928,6 +928,7 @@ async def test_add_triplet_passes_caller_episode_to_edge_dedupe(
 ):
     graph_driver = Mock()
     graph_driver.__class__ = GraphDriver
+    graph_driver._database = group_id
     graphiti = Graphiti(
         graph_driver=graph_driver,
         llm_runtime=make_llm_runtime(mock_llm_client),
@@ -1016,6 +1017,7 @@ async def test_add_triplet_builds_dedupe_episode_when_caller_omits_it(
 ):
     graph_driver = Mock()
     graph_driver.__class__ = GraphDriver
+    graph_driver._database = group_id
     graphiti = Graphiti(
         graph_driver=graph_driver,
         llm_runtime=make_llm_runtime(mock_llm_client),
