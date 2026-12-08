@@ -81,6 +81,12 @@ def _strip_nul_bytes(value: Any) -> Any:
     return value
 
 
+def _redact_query_error(exc: Exception) -> None:
+    error_message = str(exc)
+    if 'errCtx:' in error_message:
+        exc.args = (f'{error_message.split("errCtx:", 1)[0]}errCtx: <redacted>',)
+
+
 class FalkorDriverSession(GraphDriverSession):
     def __init__(self, graph: FalkorGraph):
         self.graph = graph
@@ -89,9 +95,19 @@ class FalkorDriverSession(GraphDriverSession):
         self.query_timeout_ms: int | None = None
 
     async def _query(self, cypher: str, params: Any) -> Any:
-        if self.query_timeout_ms is None:
-            return await self.graph.query(cypher, params)  # type: ignore[reportUnknownArgumentType]
-        return await self.graph.query(cypher, params, timeout=self.query_timeout_ms)  # type: ignore[reportUnknownArgumentType]
+        try:
+            if self.query_timeout_ms is None:
+                return await self.graph.query(cypher, params)  # type: ignore[reportUnknownArgumentType]
+            return await self.graph.query(cypher, params, timeout=self.query_timeout_ms)  # type: ignore[reportUnknownArgumentType]
+        except Exception as exc:
+            _redact_query_error(exc)
+            logger.error(
+                'Error executing FalkorDB session query (%s); query: %s; parameter count: %d',
+                type(exc).__name__,
+                cypher,
+                len(params) if params is not None else 0,
+            )
+            raise
 
     async def __aenter__(self):
         return self
@@ -251,11 +267,22 @@ class FalkorDriver(GraphDriver):
         try:
             result = await graph.query(cypher_query_, params)  # type: ignore[reportUnknownArgumentType]
         except Exception as e:
-            if 'already indexed' in str(e) or 'Stopwords are already set' in str(e):
-                # check if index already exists
-                logger.info(f'Index already exists: {e}')
+            error_message = str(e)
+            if 'already indexed' in error_message or 'Stopwords are already set' in error_message:
+                logger.info(
+                    'FalkorDB index condition already exists (%s); query: %s; parameter count: %d',
+                    type(e).__name__,
+                    cypher_query_,
+                    len(params),
+                )
                 return None
-            logger.error(f'Error executing FalkorDB query: {e}\n{cypher_query_}\n{params}')
+            _redact_query_error(e)
+            logger.error(
+                'Error executing FalkorDB query (%s); query: %s; parameter count: %d',
+                type(e).__name__,
+                cypher_query_,
+                len(params),
+            )
             raise
 
         # Convert the result header to a list of strings
