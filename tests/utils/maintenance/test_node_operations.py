@@ -34,6 +34,7 @@ from graphiti_core.utils.maintenance.dedup_helpers import (
 )
 from graphiti_core.utils.maintenance.node_operations import (
     _collect_exact_name_candidate_nodes,
+    _extract_entity_attributes,
     _extract_entity_summaries_batch,
     _resolve_with_llm,
     _semantic_candidate_search,
@@ -1060,6 +1061,36 @@ async def test_extract_attributes_from_nodes_keeps_initial_nulls_from_response()
         'last_name': 'Smith',
         'favorite_color': None,
     }
+
+
+@pytest.mark.asyncio
+async def test_extract_entity_attributes_decodes_prior_nested_attributes():
+    class Address(BaseModel):
+        city: str
+
+    class Contact(BaseModel):
+        address: Address | None = None
+        nickname: str | None = None
+
+    clients, llm_generate = _make_clients()
+    llm_generate.return_value = {'nickname': 'Rae'}
+    node = EntityNode(
+        name='Rae',
+        group_id='group',
+        labels=['Entity', 'Contact'],
+        attributes={'address': '{"city": "X"}'},
+    )
+
+    attributes = await _extract_entity_attributes(
+        node,
+        _make_episode(),
+        [],
+        Contact,
+        clients=clients,
+        validate_shape=True,
+    )
+
+    assert attributes == {'address': {'city': 'X'}, 'nickname': 'Rae'}
 
 
 @pytest.mark.asyncio

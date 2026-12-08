@@ -16,8 +16,10 @@ limitations under the License.
 
 from datetime import datetime
 
+from pydantic import BaseModel
+
 import graphiti_core.helpers
-from graphiti_core.helpers import lucene_sanitize
+from graphiti_core.helpers import decode_nested_attribute_values, lucene_sanitize
 
 
 def test_graph_safe_attribute_values_preserves_supported_values():
@@ -49,6 +51,33 @@ def test_graph_safe_attribute_values_serializes_nested_values():
         'address': '{"city": "X"}',
         'places': '[{"city": "X"}]',
         'nested_lists': '[[1, 2]]',
+    }
+
+
+def test_decode_nested_attribute_values():
+    class Address(BaseModel):
+        city: str
+
+    class Attributes(BaseModel):
+        address: Address
+        places: list[dict[str, str]]
+        note: str
+        invalid: Address
+
+    attributes = {
+        'address': '{"city": "X"}',
+        'places': '[{"city": "X"}]',
+        'note': '{"city": "X"}',
+        'invalid': 'not-json',
+        'extra': '{"city": "X"}',
+    }
+
+    assert decode_nested_attribute_values(attributes, Attributes) == {
+        'address': {'city': 'X'},
+        'places': [{'city': 'X'}],
+        'note': '{"city": "X"}',
+        'invalid': 'not-json',
+        'extra': '{"city": "X"}',
     }
 
 

@@ -24,7 +24,7 @@ from typing import Any
 import numpy as np
 from neo4j import time as neo4j_time
 from numpy.typing import NDArray
-from pydantic import BaseModel
+from pydantic import BaseModel, TypeAdapter, ValidationError
 
 from graphiti_core.errors import GroupIdValidationError, NodeLabelValidationError
 
@@ -38,7 +38,8 @@ DEFAULT_SEMAPHORE_LIMIT = 20
 def graph_safe_attribute_values(attributes: dict[str, Any]) -> dict[str, Any]:
     """Serialize nested attribute values for graph properties.
 
-    Nested values that are read from the graph are returned as JSON strings.
+    Nested values that are read from the graph are returned as JSON strings. Attribute extraction
+    decodes these values against the entity type.
     """
     return {
         key: (
@@ -49,6 +50,30 @@ def graph_safe_attribute_values(attributes: dict[str, Any]) -> dict[str, Any]:
         )
         for key, value in attributes.items()
     }
+
+
+def decode_nested_attribute_values(
+    attributes: dict[str, Any], model: type[BaseModel]
+) -> dict[str, Any]:
+    """Decode JSON-string attribute values that the model types as nested values."""
+    decoded = dict(attributes)
+    for name, field in model.model_fields.items():
+        value = decoded.get(name)
+        if not isinstance(value, str):
+            continue
+        adapter = TypeAdapter(field.annotation)
+        try:
+            adapter.validate_python(value)
+            continue
+        except ValidationError:
+            pass
+        try:
+            parsed = json.loads(value)
+            adapter.validate_python(parsed)
+        except (ValueError, ValidationError):
+            continue
+        decoded[name] = parsed
+    return decoded
 
 
 def parse_db_date(input_date: neo4j_time.DateTime | str | None) -> datetime | None:
