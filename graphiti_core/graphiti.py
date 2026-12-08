@@ -2204,26 +2204,26 @@ class Graphiti:
                 raise ValueError(
                     f'{value_name} {value.uuid} does not belong to group {edge.group_id}'
                 )
+        group_id, driver, clients = self._resolve_request_scope(group_id)
+
         if edge.episodes:
-            await get_episodes_by_uuids(
-                self.driver, edge.episodes, group_id=edge.group_id, require_all=True
-            )
+            await get_episodes_by_uuids(driver, edge.episodes, group_id=group_id, require_all=True)
 
         if source_node.name_embedding is None:
-            await source_node.generate_name_embedding(self.embedder)
+            await source_node.generate_name_embedding(clients.embedder)
         if target_node.name_embedding is None:
-            await target_node.generate_name_embedding(self.embedder)
+            await target_node.generate_name_embedding(clients.embedder)
         if edge.fact_embedding is None:
-            await edge.generate_embedding(self.embedder)
+            await edge.generate_embedding(clients.embedder)
 
         try:
-            resolved_source = await self.driver.entity_node_ops.get_by_uuid(
-                self.driver, source_node.uuid, group_id
+            resolved_source = await driver.entity_node_ops.get_by_uuid(
+                driver, source_node.uuid, group_id
             )
         except NodeNotFoundError:
-            await _reject_uuid_in_another_group(self.driver, 'Entity', source_node.uuid, group_id)
+            await _reject_uuid_in_another_group(driver, 'Entity', source_node.uuid, group_id)
             resolved_source_nodes, _, _ = await resolve_extracted_nodes(
-                self.clients,
+                clients,
                 [source_node],
                 identity_properties=identity_properties or None,
             )
@@ -2232,13 +2232,13 @@ class Graphiti:
             raise NodeNotFoundError(source_node.uuid)
 
         try:
-            resolved_target = await self.driver.entity_node_ops.get_by_uuid(
-                self.driver, target_node.uuid, group_id
+            resolved_target = await driver.entity_node_ops.get_by_uuid(
+                driver, target_node.uuid, group_id
             )
         except NodeNotFoundError:
-            await _reject_uuid_in_another_group(self.driver, 'Entity', target_node.uuid, group_id)
+            await _reject_uuid_in_another_group(driver, 'Entity', target_node.uuid, group_id)
             resolved_target_nodes, _, _ = await resolve_extracted_nodes(
-                self.clients,
+                clients,
                 [target_node],
                 identity_properties=identity_properties or None,
             )
@@ -2274,9 +2274,7 @@ class Graphiti:
         # If so, generate a new UUID to create a new edge instead of overwriting.
         try:
             # Keep this lookup unscoped so the group check catches a foreign edge before MERGE overwrites it.
-            existing_edge = await self.driver.entity_edge_ops.get_by_uuid(
-                self.driver, edge.uuid, group_id
-            )
+            existing_edge = await driver.entity_edge_ops.get_by_uuid(driver, edge.uuid, group_id)
         except EdgeNotFoundError:
             # Edge doesn't exist yet, proceed normally
             pass
@@ -2297,7 +2295,7 @@ class Graphiti:
                 )
 
         edge_candidates = await gather_edge_candidates(
-            self.clients,
+            clients,
             [edge],
             group_id_filter=True,
             use_semaphore_gather=False,
@@ -2318,7 +2316,7 @@ class Graphiti:
             )
         )
         resolved_edge, invalidated_edges, _ = await resolve_extracted_edge(
-            self.clients,
+            clients,
             edge,
             related_edges,
             existing_edges,
@@ -2330,10 +2328,10 @@ class Graphiti:
         if any(candidate.group_id != edge.group_id for candidate in edges):
             raise ValueError('triplet resolution crossed the requested group boundary')
 
-        await create_entity_edge_embeddings(self.embedder, edges)
-        await create_entity_node_embeddings(self.embedder, nodes)
+        await create_entity_edge_embeddings(clients.embedder, edges)
+        await create_entity_node_embeddings(clients.embedder, nodes)
 
-        await add_nodes_and_edges_bulk(self.driver, [], [], nodes, edges, self.embedder)
+        await add_nodes_and_edges_bulk(driver, [], [], nodes, edges, clients.embedder)
         return AddTripletResults(edges=edges, nodes=nodes)
 
     async def remove_episode(self, episode_uuid: str, group_id: str):

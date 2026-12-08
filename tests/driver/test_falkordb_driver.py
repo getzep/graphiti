@@ -197,6 +197,34 @@ class TestFalkorDriver:
 
     @pytest.mark.asyncio
     @unittest.skipIf(not HAS_FALKORDB, 'FalkorDB is not installed')
+    async def test_execute_query_redacts_error_parameters(self, caplog):
+        mock_graph = MagicMock()
+        mock_graph.query = AsyncMock(
+            side_effect=ValueError(
+                'Query failed errCtx: api_token=secret-value, private=secret-text'
+            )
+        )
+        self.mock_client.select_graph.return_value = mock_graph
+        query = 'MATCH (n) RETURN n'
+        caplog.set_level('ERROR', logger='graphiti_core.driver.falkordb_driver')
+
+        with pytest.raises(ValueError) as exc_info:
+            await self.driver.execute_query(query, api_token='secret-value', private='secret-text')
+
+        assert query in caplog.text
+        assert 'ValueError' in caplog.text
+        assert 'parameter count: 2' in caplog.text
+        assert 'api_token' not in caplog.text
+        assert 'secret-value' not in caplog.text
+        assert 'private' not in caplog.text
+        assert 'secret-text' not in caplog.text
+        assert 'api_token' not in str(exc_info.value)
+        assert 'secret-value' not in str(exc_info.value)
+        assert 'private' not in str(exc_info.value)
+        assert 'secret-text' not in str(exc_info.value)
+
+    @pytest.mark.asyncio
+    @unittest.skipIf(not HAS_FALKORDB, 'FalkorDB is not installed')
     async def test_execute_query_converts_datetime_parameters(self):
         """Test that datetime objects in kwargs are converted to ISO strings."""
         mock_graph = MagicMock()
@@ -339,6 +367,32 @@ class TestFalkorDriverSession:
         self.mock_graph.query.assert_called_once_with(
             'MATCH (n) RETURN n', {'param1': 'value1', 'param2': 'value2'}
         )
+
+    @pytest.mark.asyncio
+    @unittest.skipIf(not HAS_FALKORDB, 'FalkorDB is not installed')
+    async def test_run_redacts_error_parameters(self, caplog):
+        self.mock_graph.query = AsyncMock(
+            side_effect=RuntimeError(
+                'Query failed errCtx: api_token=secret-value, private=secret-text'
+            )
+        )
+        query = 'MATCH (n) RETURN n'
+        caplog.set_level('ERROR', logger='graphiti_core.driver.falkordb_driver')
+
+        with pytest.raises(RuntimeError) as exc_info:
+            await self.session.run(query, api_token='secret-value', private='secret-text')
+
+        assert query in caplog.text
+        assert 'RuntimeError' in caplog.text
+        assert 'parameter count: 2' in caplog.text
+        assert 'api_token' not in caplog.text
+        assert 'secret-value' not in caplog.text
+        assert 'private' not in caplog.text
+        assert 'secret-text' not in caplog.text
+        assert 'api_token' not in str(exc_info.value)
+        assert 'secret-value' not in str(exc_info.value)
+        assert 'private' not in str(exc_info.value)
+        assert 'secret-text' not in str(exc_info.value)
 
     @pytest.mark.asyncio
     @unittest.skipIf(not HAS_FALKORDB, 'FalkorDB is not installed')
@@ -786,4 +840,167 @@ class TestFalkorDriverIntegration:
             assert loaded.target_node_uuid == target.uuid
         finally:
             await driver.execute_query('MATCH (n) DETACH DELETE n')
+            await driver.close()
+
+    @pytest.mark.asyncio
+    @unittest.skipIf(not HAS_FALKORDB, 'FalkorDB is not installed')
+    async def test_public_clear_data_clears_group_graphs_and_skips_missing_graph(self):
+        pytest.importorskip('falkordb')
+        from graphiti_core.utils.maintenance.graph_data_operations import clear_data
+
+        falkor_host = os.getenv('FALKORDB_HOST', 'localhost')
+        falkor_port = os.getenv('FALKORDB_PORT', '6379')
+        prefix = f'test_clear_route_{uuid4().hex}'
+        group_a = f'{prefix}_a'
+        group_b = f'{prefix}_b'
+        missing_group = f'{prefix}_missing'
+        own_uuid = f'{prefix}_own'
+
+        try:
+            driver = FalkorDriver(host=falkor_host, port=falkor_port, database='default_db')
+        except Exception as e:
+            pytest.skip(f'FalkorDB not available for integration test: {e}')
+
+        try:
+            if driver._init_task is not None:
+                await driver._init_task
+            await driver.execute_query(
+                'CREATE (:Entity {uuid: $uuid, group_id: $group_id})',
+                uuid=own_uuid,
+                group_id=group_a,
+            )
+            await driver.client.select_graph(group_a).query(
+                'CREATE (:Entity {uuid: $uuid, group_id: $group_id})',
+                {'uuid': f'{prefix}_a_node', 'group_id': group_a},
+            )
+            await driver.client.select_graph(group_b).query(
+                'CREATE (:Entity {uuid: $uuid, group_id: $group_id})',
+                {'uuid': f'{prefix}_b_node', 'group_id': group_b},
+            )
+
+            await clear_data(driver, group_ids=[group_a, missing_group])
+
+            own_records, _, _ = await driver.execute_query(
+                'MATCH (n:Entity {uuid: $uuid}) RETURN count(n) AS count',
+                uuid=own_uuid,
+            )
+            group_a_result = await driver.client.select_graph(group_a).query(
+                'MATCH (n) RETURN count(n) AS count', {}
+            )
+            group_b_result = await driver.client.select_graph(group_b).query(
+                'MATCH (n) RETURN count(n) AS count', {}
+            )
+            assert own_records[0]['count'] == 0
+            assert group_a_result.result_set[0][0] == 0
+            assert group_b_result.result_set[0][0] == 1
+            assert missing_group not in await driver.client.list_graphs()
+        finally:
+            await driver.execute_query(
+                'MATCH (n:Entity) WHERE n.uuid IN $uuids DETACH DELETE n',
+                uuids=[own_uuid, f'{prefix}_a_node', f'{prefix}_b_node'],
+            )
+            for group_id in (group_a, group_b):
+                if group_id in await driver.client.list_graphs():
+                    await driver.client.select_graph(group_id).delete()
+            await driver.close()
+
+    @pytest.mark.asyncio
+    @unittest.skipIf(not HAS_FALKORDB, 'FalkorDB is not installed')
+    async def test_public_clear_data_without_group_ids_keeps_base_behavior(self):
+        pytest.importorskip('falkordb')
+        from graphiti_core.utils.maintenance.graph_data_operations import clear_data
+
+        falkor_host = os.getenv('FALKORDB_HOST', 'localhost')
+        falkor_port = os.getenv('FALKORDB_PORT', '6379')
+        database = f'test_clear_all_{uuid4().hex}'
+
+        try:
+            driver = FalkorDriver(host=falkor_host, port=falkor_port, database=database)
+        except Exception as e:
+            pytest.skip(f'FalkorDB not available for integration test: {e}')
+
+        try:
+            await driver.execute_query('CREATE (:Entity {uuid: $uuid})', uuid=database)
+
+            await clear_data(driver)
+
+            records, _, _ = await driver.execute_query('MATCH (n) RETURN count(n) AS count')
+            assert records[0]['count'] == 0
+        finally:
+            if database in await driver.client.list_graphs():
+                await driver.client.select_graph(database).delete()
+            await driver.close()
+
+    @pytest.mark.asyncio
+    @unittest.skipIf(not HAS_FALKORDB, 'FalkorDB is not installed')
+    async def test_add_triplet_writes_to_group_graph(self):
+        pytest.importorskip('falkordb')
+        from graphiti_core.cross_encoder.client import CrossEncoderClient
+        from graphiti_core.edges import EntityEdge
+        from graphiti_core.embedder.client import EmbedderClient
+        from graphiti_core.graphiti import Graphiti
+        from graphiti_core.llm_client import LLMClient
+        from graphiti_core.nodes import EntityNode
+        from graphiti_core.utils.datetime_utils import utc_now
+        from tests.llm_runtime_helpers import make_llm_runtime
+
+        falkor_host = os.getenv('FALKORDB_HOST', 'localhost')
+        falkor_port = os.getenv('FALKORDB_PORT', '6379')
+        prefix = f'test_add_triplet_route_{uuid4().hex}'
+        group_id = f'{prefix}_group'
+        database = f'{prefix}_base'
+
+        try:
+            driver = FalkorDriver(host=falkor_host, port=falkor_port, database=database)
+        except Exception as e:
+            pytest.skip(f'FalkorDB not available for integration test: {e}')
+
+        embedder = MagicMock(spec=EmbedderClient)
+        embedder.create = AsyncMock(return_value=[0.1, 0.2, 0.3])
+        embedder.create_batch = AsyncMock(
+            side_effect=lambda items: [[0.1, 0.2, 0.3] for _ in items]
+        )
+        llm = MagicMock(spec=LLMClient)
+        llm.generate_response = AsyncMock(return_value={})
+        cross_encoder = MagicMock(spec=CrossEncoderClient)
+        cross_encoder.rank = AsyncMock(return_value=[])
+        if driver._init_task is not None:
+            await driver._init_task
+        group_driver = driver.clone(database=group_id)
+        group_init_task = getattr(group_driver, '_init_task', None)
+        if group_init_task is not None:
+            await group_init_task
+        driver.clone = lambda database: group_driver
+        graphiti = Graphiti(
+            graph_driver=driver,
+            llm_runtime=make_llm_runtime(llm),
+            embedder=embedder,
+            cross_encoder=cross_encoder,
+        )
+
+        try:
+            source = EntityNode(name='Bob', group_id=group_id, labels=['Entity'])
+            target = EntityNode(name='Beta', group_id=group_id, labels=['Entity'])
+            edge = EntityEdge(
+                source_node_uuid=source.uuid,
+                target_node_uuid=target.uuid,
+                name='OWNS',
+                fact='Bob owns Beta',
+                group_id=group_id,
+                created_at=utc_now(),
+            )
+            await graphiti.add_triplet(source, edge, target)
+
+            base_records, _, _ = await driver.execute_query('MATCH (n) RETURN count(n) AS count')
+            group_records, _, _ = await driver.clone(group_id).execute_query(
+                'MATCH (n:Entity) RETURN count(n) AS count'
+            )
+            assert base_records[0]['count'] == 0
+            assert group_records[0]['count'] == 2
+            search_results = await graphiti.search('Bob owns Beta', group_ids=[group_id])
+            assert [result.uuid for result in search_results.edges] == [edge.uuid]
+        finally:
+            for graph_name in (group_id, database):
+                if graph_name in await driver.client.list_graphs():
+                    await driver.client.select_graph(graph_name).delete()
             await driver.close()

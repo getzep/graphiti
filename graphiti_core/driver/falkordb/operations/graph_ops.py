@@ -15,14 +15,40 @@ limitations under the License.
 """
 
 import asyncio
+from typing import TYPE_CHECKING, cast
 
-from graphiti_core.driver.driver import GraphProvider
+from graphiti_core.driver.driver import GraphDriver, GraphProvider
 from graphiti_core.driver.operations.graph_ops import GraphMaintenanceOperations
 from graphiti_core.driver.query_executor import QueryExecutor
 from graphiti_core.graph_queries import get_fulltext_indices, get_range_indices
 
+if TYPE_CHECKING:
+    from graphiti_core.driver.falkordb_driver import FalkorDriver
+
 
 class FalkorGraphMaintenanceOperations(GraphMaintenanceOperations):
+    async def clear_data(
+        self,
+        driver: GraphDriver,
+        group_ids: list[str] | None = None,
+    ) -> None:
+        if group_ids is None:
+            await super().clear_data(driver, None)
+            return
+
+        falkor_driver = cast('FalkorDriver', driver)
+        await super().clear_data(driver, group_ids)
+
+        existing_graphs = await falkor_driver.client.list_graphs()
+        for group_id in dict.fromkeys(group_ids):
+            if group_id == falkor_driver.database or group_id not in existing_graphs:
+                continue
+
+            group_driver = cast('FalkorDriver', falkor_driver.clone(database=group_id))
+            if group_driver._init_task is not None:
+                await group_driver._init_task
+            await super().clear_data(group_driver, group_ids)
+
     async def build_indices_and_constraints(
         self,
         executor: QueryExecutor,

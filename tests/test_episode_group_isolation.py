@@ -468,6 +468,11 @@ async def test_add_triplet_rejects_endpoint_uuid_in_another_group(monkeypatch):
     graphiti = make_bare_graphiti()
     graphiti.driver = driver
     graphiti.clients = SimpleNamespace()
+    graphiti._resolve_request_scope = lambda group_id: (  # type: ignore[method-assign]
+        group_id,
+        driver,
+        graphiti.clients,
+    )
     graphiti.embedder = object()
     graphiti.llm_runtime = make_llm_runtime(object())
     resolve_nodes = AsyncMock(return_value=([source_node], [], []))
@@ -689,6 +694,11 @@ async def test_add_triplet_rejects_foreign_edge_uuid_without_saving(monkeypatch)
     graphiti = make_bare_graphiti()
     graphiti.driver = graph_driver
     graphiti.clients = SimpleNamespace()
+    graphiti._resolve_request_scope = lambda group_id: (  # type: ignore[method-assign]
+        group_id,
+        graphiti.driver,
+        graphiti.clients,
+    )
     graphiti.embedder = object()
 
     with pytest.raises(EdgeNotFoundError, match='edge-b'):
