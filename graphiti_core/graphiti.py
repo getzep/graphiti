@@ -2273,7 +2273,7 @@ class Graphiti:
         # Check if an edge with this UUID already exists with different source/target nodes.
         # If so, generate a new UUID to create a new edge instead of overwriting.
         try:
-            # Keep this lookup unscoped so the group check catches a foreign edge before MERGE overwrites it.
+            # Check for a UUID collision within the edge's group.
             existing_edge = await driver.entity_edge_ops.get_by_uuid(driver, edge.uuid, group_id)
         except EdgeNotFoundError:
             # Edge doesn't exist yet, proceed normally
