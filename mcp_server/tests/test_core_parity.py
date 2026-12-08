@@ -226,7 +226,7 @@ class TestQueueServiceThreading:
 
 
 class TestQueueServiceRetries:
-    async def test_retries_transient_error_then_succeeds(self):
+    async def test_retries_transient_error_then_succeeds(self, caplog):
         service = QueueService(max_retries=2, retry_base_delay=0)
         attempts = 0
 
@@ -236,10 +236,16 @@ class TestQueueServiceRetries:
             if attempts == 1:
                 raise RateLimitError('try again')
 
-        await service.add_episode_task('g1', process)
-        await service._episode_queues['g1'].join()
+        with caplog.at_level(logging.WARNING, logger='services.queue_service'):
+            await service.add_episode_task('g1', process)
+            await service._episode_queues['g1'].join()
 
         assert attempts == 2
+        assert 'group_id g1' in caplog.text
+        assert 'attempt 2' in caplog.text
+        assert '0.00 seconds' in caplog.text
+        assert 'RateLimitError' in caplog.text
+        assert 'try again' not in caplog.text
 
     async def test_does_not_retry_non_transient_error(self):
         service = QueueService(max_retries=3, retry_base_delay=0)

@@ -120,6 +120,14 @@ class QueueService:
                                 delay = min(
                                     self.retry_base_delay * 3**retries, self.retry_max_delay
                                 )
+                                logger.warning(
+                                    'Retrying queued episode for group_id %s on attempt %d '
+                                    'after %.2f seconds (%s)',
+                                    group_id,
+                                    retries + 2,
+                                    delay,
+                                    type(e).__name__,
+                                )
                                 await asyncio.sleep(delay)
                                 retries += 1
                                 continue
