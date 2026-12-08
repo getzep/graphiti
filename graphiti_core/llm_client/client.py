@@ -20,6 +20,7 @@ import typing
 from abc import ABC, abstractmethod
 
 import httpx
+import openai
 from pydantic import BaseModel
 from tenacity import retry, retry_if_exception, stop_after_attempt, wait_random_exponential
 
@@ -51,6 +52,8 @@ def is_server_or_retry_error(exception):
         return True
 
     return (
+        isinstance(exception, openai.APIStatusError) and 500 <= exception.status_code < 600
+    ) or (
         isinstance(exception, httpx.HTTPStatusError) and 500 <= exception.response.status_code < 600
     )
 

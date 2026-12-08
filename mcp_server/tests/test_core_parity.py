@@ -7,20 +7,26 @@ default (non-integration) suite.
 """
 
 import inspect
+import logging
 import sys
 from datetime import UTC, datetime
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
+import httpx
+import openai
 import pytest
 from graphiti_core import Graphiti
 from graphiti_core.edges import EntityEdge
+from graphiti_core.llm_client.errors import RateLimitError
 from graphiti_core.nodes import EntityNode, EpisodeType
 from graphiti_core.search.search_filters import ComparisonOperator, SearchFilters
 
 # Add the src directory to the path (mirrors the other unit tests)
 sys.path.insert(0, str(Path(__file__).parent.parent / 'src'))
 
+import services.queue_service as queue_service  # noqa: E402
 from config.schema import (  # noqa: E402
     EdgeTypeConfig,
     EdgeTypeMapEntry,
@@ -217,6 +223,162 @@ class TestQueueServiceThreading:
 
         kwargs = client.add_episode.await_args.kwargs
         assert before <= kwargs['reference_time'] <= after
+
+
+class TestQueueServiceRetries:
+    async def test_add_episode_keeps_reference_time_across_retries(self):
+        client = AsyncMock(spec=Graphiti)
+        client.add_episode.side_effect = [RateLimitError('try again'), None]
+        service = QueueService(max_retries=1, retry_base_delay=0)
+        service.initialize(client)
+
+        await service.add_episode(
+            group_id='g_retry',
+            name='episode',
+            content='body',
+            source_description='test',
+            episode_type=EpisodeType.text,
+            entity_types=None,
+            uuid='episode-uuid',
+        )
+        await service._episode_queues['g_retry'].join()
+
+        reference_times = [
+            call.kwargs['reference_time'] for call in client.add_episode.await_args_list
+        ]
+        assert len(reference_times) == 2
+        assert reference_times[0] == reference_times[1]
+
+    async def test_retries_transient_error_then_succeeds(self, caplog):
+        service = QueueService(max_retries=2, retry_base_delay=0)
+        attempts = 0
+
+        async def process():
+            nonlocal attempts
+            attempts += 1
+            if attempts == 1:
+                raise RateLimitError('try again')
+
+        with caplog.at_level(logging.WARNING, logger='services.queue_service'):
+            await service.add_episode_task('g1', process)
+            await service._episode_queues['g1'].join()
+
+        assert attempts == 2
+        assert 'group_id g1' in caplog.text
+        assert 'attempt 2' in caplog.text
+        assert '0.00 seconds' in caplog.text
+        assert 'RateLimitError' in caplog.text
+        assert 'try again' not in caplog.text
+
+    async def test_does_not_retry_non_transient_error(self):
+        service = QueueService(max_retries=3, retry_base_delay=0)
+        attempts = 0
+
+        async def process():
+            nonlocal attempts
+            attempts += 1
+            raise ValueError('invalid episode')
+
+        await service.add_episode_task('g1', process)
+        await service._episode_queues['g1'].join()
+
+        assert attempts == 1
+
+    async def test_stops_after_max_retries_and_logs_drop(self, caplog):
+        service = QueueService(max_retries=2, retry_base_delay=0)
+        attempts = 0
+
+        async def process():
+            nonlocal attempts
+            attempts += 1
+            raise RateLimitError('try again')
+
+        with caplog.at_level(logging.ERROR, logger='services.queue_service'):
+            await service.add_episode_task('g1', process)
+            await service._episode_queues['g1'].join()
+
+        assert attempts == 3
+        assert 'dropped' in caplog.text.lower()
+        assert '3 attempts' in caplog.text
+        assert 'RateLimitError' in caplog.text
+
+    async def test_keeps_group_order_during_retry(self):
+        service = QueueService(max_retries=1, retry_base_delay=0)
+        attempts = 0
+        order = []
+
+        async def first():
+            nonlocal attempts
+            attempts += 1
+            order.append(f'first-attempt-{attempts}')
+            if attempts == 1:
+                raise RateLimitError('try again')
+            order.append('first-success')
+
+        async def second():
+            order.append('second')
+
+        await service.add_episode_task('g1', first)
+        await service.add_episode_task('g1', second)
+        await service._episode_queues['g1'].join()
+
+        assert order == ['first-attempt-1', 'first-attempt-2', 'first-success', 'second']
+
+
+def _status_error(**attributes):
+    error = RuntimeError('provider error')
+    for name, value in attributes.items():
+        setattr(error, name, value)
+    return error
+
+
+def test_is_transient_error_recognizes_provider_errors_and_status_codes():
+    request = httpx.Request('GET', 'https://example.com')
+    rate_limit = openai.RateLimitError(
+        message='rate limited',
+        response=httpx.Response(429, request=request),
+        body=None,
+    )
+    errors = [
+        RateLimitError('rate limited'),
+        rate_limit,
+        openai.APIConnectionError(request=request),
+        openai.APITimeoutError(request=request),
+        _status_error(status_code=500),
+        _status_error(code=429),
+        _status_error(response=SimpleNamespace(status_code=503)),
+    ]
+
+    assert all(queue_service._is_transient_error(error) for error in errors)
+
+
+def test_is_transient_error_checks_exception_chains_and_guards_cycles():
+    outer = RuntimeError('wrapped')
+    middle = ValueError('context')
+    outer.__cause__ = middle
+    middle.__context__ = RateLimitError('rate limited')
+
+    first = RuntimeError('first')
+    second = ValueError('second')
+    first.__cause__ = second
+    second.__context__ = first
+
+    assert queue_service._is_transient_error(outer)
+    assert not queue_service._is_transient_error(first)
+
+
+@pytest.mark.parametrize(
+    'error',
+    [
+        _status_error(status_code=400),
+        _status_error(code=401),
+        _status_error(response=SimpleNamespace(status_code=400)),
+        _status_error(code='503'),
+        ValueError('invalid episode'),
+    ],
+)
+def test_is_transient_error_rejects_client_errors(error):
+    assert not queue_service._is_transient_error(error)
 
 
 class TestCoreSignatureCompatibility:

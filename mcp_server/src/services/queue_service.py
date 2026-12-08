@@ -5,18 +5,67 @@ import logging
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
 
+import openai
 from graphiti_core.graphiti import Graphiti
+from graphiti_core.llm_client.errors import RateLimitError
 from graphiti_core.nodes import EpisodeType
 from pydantic import BaseModel
 
 logger = logging.getLogger(__name__)
 
 
+def _is_transient_error(exception: BaseException) -> bool:
+    pending = [exception]
+    visited: set[int] = set()
+
+    while pending:
+        current = pending.pop()
+        if id(current) in visited:
+            continue
+        visited.add(id(current))
+
+        if isinstance(
+            current,
+            (
+                RateLimitError,
+                openai.RateLimitError,
+                openai.APIConnectionError,
+                openai.APITimeoutError,
+            ),
+        ):
+            return True
+
+        status_codes = [
+            getattr(current, 'status_code', None),
+            getattr(current, 'code', None),
+        ]
+        response = getattr(current, 'response', None)
+        if response is not None:
+            status_codes.append(getattr(response, 'status_code', None))
+        if any(
+            isinstance(status_code, int) and (status_code == 429 or 500 <= status_code < 600)
+            for status_code in status_codes
+        ):
+            return True
+
+        if current.__cause__ is not None:
+            pending.append(current.__cause__)
+        if current.__context__ is not None:
+            pending.append(current.__context__)
+
+    return False
+
+
 class QueueService:
     """Service for managing sequential episode processing queues by group_id."""
 
-    def __init__(self):
+    def __init__(
+        self, max_retries: int = 3, retry_base_delay: float = 10.0, retry_max_delay: float = 120.0
+    ):
         """Initialize the queue service."""
+        self.max_retries = max_retries
+        self.retry_base_delay = retry_base_delay
+        self.retry_max_delay = retry_max_delay
         # Dictionary to store queues for each group_id
         self._episode_queues: dict[str, asyncio.Queue[Callable[[], Awaitable[None]]]] = {}
         # Dictionary to track if a worker is running for each group_id
@@ -43,6 +92,7 @@ class QueueService:
 
         # Start a worker for this queue if one isn't already running
         if not self._queue_workers.get(group_id, False):
+            self._queue_workers[group_id] = True
             asyncio.create_task(self._process_episode_queue(group_id))
 
     async def _process_episode_queue(self, group_id: str) -> None:
@@ -61,12 +111,34 @@ class QueueService:
                 process_func = await self._episode_queues[group_id].get()
 
                 try:
-                    # Process the episode
-                    await process_func()
-                except Exception as e:
-                    logger.error(
-                        f'Error processing queued episode for group_id {group_id}: {str(e)}'
-                    )
+                    retries = 0
+                    while True:
+                        try:
+                            await process_func()
+                        except Exception as e:
+                            if _is_transient_error(e) and retries < self.max_retries:
+                                delay = min(
+                                    self.retry_base_delay * 3**retries, self.retry_max_delay
+                                )
+                                logger.warning(
+                                    'Retrying queued episode for group_id %s on attempt %d '
+                                    'after %.2f seconds (%s)',
+                                    group_id,
+                                    retries + 2,
+                                    delay,
+                                    type(e).__name__,
+                                )
+                                await asyncio.sleep(delay)
+                                retries += 1
+                                continue
+
+                            logger.error(
+                                'Dropped queued episode for group_id %s after %d attempts (%s)',
+                                group_id,
+                                retries + 1,
+                                type(e).__name__,
+                            )
+                        break
                 finally:
                     # Mark the task as done regardless of success/failure
                     self._episode_queues[group_id].task_done()
@@ -134,6 +206,8 @@ class QueueService:
         if graphiti_client is None:
             raise RuntimeError('Queue service not initialized. Call initialize() first.')
 
+        effective_reference_time = reference_time or datetime.now(UTC)
+
         async def process_episode():
             """Process the episode using the graphiti client."""
             try:
@@ -146,7 +220,7 @@ class QueueService:
                     source_description=source_description,
                     source=episode_type,
                     group_id=group_id,
-                    reference_time=reference_time or datetime.now(UTC),
+                    reference_time=effective_reference_time,
                     entity_types=entity_types,
                     edge_types=edge_types,
                     edge_type_map=edge_type_map,

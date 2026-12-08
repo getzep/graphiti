@@ -148,6 +148,27 @@ def test_empty_response_error_is_retryable():
     assert is_server_or_retry_error(EmptyResponseError('empty')) is True
 
 
+@pytest.mark.parametrize(
+    ('error_type', 'status_code', 'expected'),
+    [
+        (openai.InternalServerError, 500, True),
+        (openai.InternalServerError, 503, True),
+        (openai.BadRequestError, 400, False),
+        (openai.AuthenticationError, 401, False),
+    ],
+)
+def test_openai_status_error_retry_classification(error_type, status_code, expected):
+    from graphiti_core.llm_client.client import is_server_or_retry_error
+
+    error = error_type(
+        message='provider error',
+        response=SimpleNamespace(status_code=status_code, headers={}, request=None),
+        body=None,
+    )
+
+    assert is_server_or_retry_error(error) is expected
+
+
 @pytest.mark.asyncio
 async def test_strips_markdown_code_fence_before_parsing():
     # Local/compatible models (e.g. Ollama/gemma) often wrap JSON in a ```json fence even
