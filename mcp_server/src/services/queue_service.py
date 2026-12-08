@@ -206,6 +206,8 @@ class QueueService:
         if graphiti_client is None:
             raise RuntimeError('Queue service not initialized. Call initialize() first.')
 
+        effective_reference_time = reference_time or datetime.now(UTC)
+
         async def process_episode():
             """Process the episode using the graphiti client."""
             try:
@@ -218,7 +220,7 @@ class QueueService:
                     source_description=source_description,
                     source=episode_type,
                     group_id=group_id,
-                    reference_time=reference_time or datetime.now(UTC),
+                    reference_time=effective_reference_time,
                     entity_types=entity_types,
                     edge_types=edge_types,
                     edge_type_map=edge_type_map,

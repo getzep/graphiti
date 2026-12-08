@@ -226,6 +226,29 @@ class TestQueueServiceThreading:
 
 
 class TestQueueServiceRetries:
+    async def test_add_episode_keeps_reference_time_across_retries(self):
+        client = AsyncMock(spec=Graphiti)
+        client.add_episode.side_effect = [RateLimitError('try again'), None]
+        service = QueueService(max_retries=1, retry_base_delay=0)
+        service.initialize(client)
+
+        await service.add_episode(
+            group_id='g_retry',
+            name='episode',
+            content='body',
+            source_description='test',
+            episode_type=EpisodeType.text,
+            entity_types=None,
+            uuid='episode-uuid',
+        )
+        await service._episode_queues['g_retry'].join()
+
+        reference_times = [
+            call.kwargs['reference_time'] for call in client.add_episode.await_args_list
+        ]
+        assert len(reference_times) == 2
+        assert reference_times[0] == reference_times[1]
+
     async def test_retries_transient_error_then_succeeds(self, caplog):
         service = QueueService(max_retries=2, retry_base_delay=0)
         attempts = 0
