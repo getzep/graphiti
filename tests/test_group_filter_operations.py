@@ -26,12 +26,17 @@ GROUP_IDS = [GROUP_ID]
 class RecordingExecutor:
     def __init__(self) -> None:
         self.calls: list[tuple[str, dict[str, Any]]] = []
+        self.client = SimpleNamespace(list_graphs=AsyncMock(return_value=[]))
+        self.database = 'default_db'
 
     async def execute_query(
         self, cypher_query: str, **params: Any
     ) -> tuple[list[Any], None, list[str]]:
         self.calls.append((cypher_query, params))
         return [], None, []
+
+    async def execute_write(self, func: Any, *args: Any, **kwargs: Any) -> Any:
+        return await func(RecordingSession(self), *args, **kwargs)
 
     def clone(self, **_kwargs: Any) -> RecordingExecutor:
         return self
