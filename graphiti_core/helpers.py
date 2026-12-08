@@ -15,6 +15,8 @@ limitations under the License.
 """
 
 import asyncio
+import copy
+import json
 import re
 from collections.abc import Coroutine
 from datetime import datetime
@@ -23,7 +25,7 @@ from typing import Any
 import numpy as np
 from neo4j import time as neo4j_time
 from numpy.typing import NDArray
-from pydantic import BaseModel
+from pydantic import BaseModel, ValidationError
 
 from graphiti_core.errors import GroupIdValidationError, NodeLabelValidationError
 
@@ -32,6 +34,68 @@ SAFE_CYPHER_IDENTIFIER_PATTERN = re.compile(r'^[A-Za-z_][A-Za-z0-9_]*$')
 # Default cap on the number of coroutines that can run concurrently inside
 # `semaphore_gather`. Callers should pass `max_coroutines` to override it.
 DEFAULT_SEMAPHORE_LIMIT = 20
+
+
+def graph_safe_attribute_values(attributes: dict[str, Any]) -> dict[str, Any]:
+    """Serialize nested attribute values for graph properties.
+
+    Nested values that are read from the graph are returned as JSON strings. Attribute extraction
+    decodes these values against the entity type.
+    """
+    return {
+        key: (
+            json.dumps(value, default=str)
+            if isinstance(value, dict)
+            or (isinstance(value, list) and any(isinstance(item, (dict, list)) for item in value))
+            else value
+        )
+        for key, value in attributes.items()
+    }
+
+
+def _invalid_attribute_fields(
+    model: type[BaseModel], attributes: dict[str, Any]
+) -> set[str] | None:
+    try:
+        model.model_validate(copy.deepcopy(attributes))
+    except ValidationError as error:
+        errors = error.errors()
+        if any(not item['loc'] for item in errors):
+            return None
+        return {str(item['loc'][0]) for item in errors}
+    except Exception:
+        return None
+    return set()
+
+
+def decode_nested_attribute_values(
+    attributes: dict[str, Any], model: type[BaseModel]
+) -> dict[str, Any]:
+    """Decode JSON-string attribute values that the model rejects as strings.
+
+    A value is decoded only when the JSON is a dict or a list, and the model accepts the
+    decoded value for that field. ``None`` from the check means that a validator raised
+    an error that is not a ``ValidationError``, so the field is treated as invalid.
+    """
+    decoded = dict(attributes)
+    for name in model.model_fields:
+        value = decoded.get(name)
+        if not isinstance(value, str):
+            continue
+        invalid = _invalid_attribute_fields(model, decoded)
+        if invalid is not None and name not in invalid:
+            continue
+        try:
+            parsed = json.loads(value)
+        except ValueError:
+            continue
+        if not isinstance(parsed, (dict, list)):
+            continue
+        candidate = {**decoded, name: parsed}
+        invalid_after = _invalid_attribute_fields(model, candidate)
+        if invalid_after is not None and name not in invalid_after:
+            decoded = candidate
+    return decoded
 
 
 def parse_db_date(input_date: neo4j_time.DateTime | str | None) -> datetime | None:

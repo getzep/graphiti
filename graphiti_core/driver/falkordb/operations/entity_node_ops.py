@@ -22,6 +22,7 @@ from graphiti_core.driver.operations.entity_node_ops import EntityNodeOperations
 from graphiti_core.driver.query_executor import QueryExecutor, Transaction
 from graphiti_core.driver.record_parsers import entity_node_from_record
 from graphiti_core.errors import NodeNotFoundError
+from graphiti_core.helpers import graph_safe_attribute_values
 from graphiti_core.models.nodes.node_db_queries import (
     get_entity_node_return_query,
     get_entity_node_save_bulk_query,
@@ -47,7 +48,7 @@ class FalkorEntityNodeOperations(EntityNodeOperations):
             'summary': node.summary,
             'created_at': node.created_at,
         }
-        entity_data.update(node.attributes or {})
+        entity_data.update(graph_safe_attribute_values(node.attributes or {}))
         labels = ':'.join(list(set(node.labels + ['Entity'])))
 
         query = get_entity_node_save_query(GraphProvider.FALKORDB, labels)
@@ -76,7 +77,7 @@ class FalkorEntityNodeOperations(EntityNodeOperations):
                 'name_embedding': node.name_embedding,
                 'labels': list(set(node.labels + ['Entity'])),
             }
-            entity_data.update(node.attributes or {})
+            entity_data.update(graph_safe_attribute_values(node.attributes or {}))
             prepared.append(entity_data)
 
         # FalkorDB returns a list of (query, params) tuples for bulk save

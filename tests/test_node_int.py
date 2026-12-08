@@ -141,6 +141,42 @@ async def test_entity_node(sample_entity_node, graph_driver):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize('bulk_save', [False, True])
+async def test_entity_node_nested_attribute_values_round_trip(graph_driver, bulk_save):
+    node = EntityNode(
+        name='Nested Attribute Entity',
+        group_id=group_id,
+        name_embedding=[0.1, 0.2],
+        attributes={
+            'address': {'city': 'X'},
+            'places': [{'city': 'X'}],
+        },
+    )
+    driver = graph_driver
+    if driver.provider == GraphProvider.FALKORDB:
+        driver = driver.clone(database=group_id)
+        init_task = getattr(driver, '_init_task', None)
+        if init_task is not None:
+            await init_task
+
+    try:
+        if bulk_save:
+            await driver.entity_node_ops.save_bulk(driver, [node])
+        else:
+            await driver.entity_node_ops.save(driver, node)
+
+        retrieved = await driver.entity_node_ops.get_by_uuid(driver, node.uuid, group_id=group_id)
+        assert retrieved.attributes == {
+            'address': '{"city": "X"}',
+            'places': '[{"city": "X"}]',
+        }
+    finally:
+        await driver.entity_node_ops.delete_by_uuids(driver, [node.uuid], group_id=group_id)
+        if driver is not graph_driver:
+            await driver.close()
+
+
+@pytest.mark.asyncio
 async def test_community_node(sample_community_node, graph_driver):
     if graph_driver.provider == GraphProvider.FALKORDB:
         graph_driver = graph_driver.clone(database=group_id)

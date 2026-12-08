@@ -23,7 +23,7 @@ from pydantic import BaseModel
 
 from graphiti_core.edges import EntityEdge
 from graphiti_core.graphiti_types import GraphitiClients, generate_prompt_response
-from graphiti_core.helpers import semaphore_gather
+from graphiti_core.helpers import decode_nested_attribute_values, semaphore_gather
 from graphiti_core.llm_client.config import ModelSize
 from graphiti_core.nodes import (
     NODE_DEDUP_CANDIDATE_LIMIT,
@@ -1130,12 +1130,13 @@ async def _extract_entity_attributes(
         # {} here would clear attributes a previous typed pass stored on a deduplicated node.
         return dict(node.attributes or {})
 
+    prior_attributes = decode_nested_attribute_values(node.attributes or {}, entity_type)
     attributes_context = _build_episode_context(
         # should not include summary
         node_data={
             'name': node.name,
             'entity_types': _entity_type_labels_for_node(node, entity_types),
-            'attributes': node.attributes,
+            'attributes': prior_attributes,
         },
         episode=episode,
         previous_episodes=previous_episodes,
@@ -1154,7 +1155,7 @@ async def _extract_entity_attributes(
     merged, _ = apply_capped_attributes(
         llm_response,
         entity_type,
-        node.attributes,
+        prior_attributes,
         merge_mode='overlay',
         prompt_name='extract_nodes.extract_attributes',
         entity_uuid=node.uuid,

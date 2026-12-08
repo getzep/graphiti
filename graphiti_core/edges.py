@@ -24,7 +24,7 @@ from uuid import uuid4
 from pydantic import BaseModel, Field
 
 from graphiti_core.embedder import EmbedderClient
-from graphiti_core.helpers import parse_db_date
+from graphiti_core.helpers import graph_safe_attribute_values, parse_db_date
 from graphiti_core.nodes import Node
 
 logger = logging.getLogger(__name__)
@@ -134,11 +134,8 @@ class NextEpisodeEdge(Edge):
 
 # Edge helpers
 def entity_edge_attributes_without_endpoint_keys(edge: EntityEdge) -> dict[str, Any]:
-    return {
-        key: value
-        for key, value in (edge.attributes or {}).items()
-        if key not in ENTITY_EDGE_ENDPOINT_KEYS
-    }
+    attributes = graph_safe_attribute_values(edge.attributes or {})
+    return {key: value for key, value in attributes.items() if key not in ENTITY_EDGE_ENDPOINT_KEYS}
 
 
 def get_entity_edge_from_record(record: Any) -> EntityEdge:
