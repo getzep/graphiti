@@ -14,9 +14,10 @@ See the License for the specific language governing permissions and
 limitations under the License.
 """
 
+import json
 from typing import Any
 
-from graphiti_core.edges import EntityEdge
+from graphiti_core.edges import EntityEdge, strip_entity_edge_reserved_keys
 from graphiti_core.helpers import parse_db_date
 from graphiti_core.nodes import CommunityNode, EntityNode, EpisodeType, EpisodicNode
 
@@ -52,20 +53,7 @@ def entity_node_from_record(record: Any) -> EntityNode:
 
 def entity_edge_from_record(record: Any) -> EntityEdge:
     """Parse an entity edge from a database record."""
-    attributes = record['attributes']
-    attributes.pop('uuid', None)
-    attributes.pop('source_node_uuid', None)
-    attributes.pop('target_node_uuid', None)
-    attributes.pop('fact', None)
-    attributes.pop('fact_embedding', None)
-    attributes.pop('name', None)
-    attributes.pop('group_id', None)
-    attributes.pop('episodes', None)
-    attributes.pop('created_at', None)
-    attributes.pop('expired_at', None)
-    attributes.pop('valid_at', None)
-    attributes.pop('invalid_at', None)
-    attributes.pop('reference_time', None)
+    attributes = strip_entity_edge_reserved_keys(record['attributes'])
 
     return EntityEdge(
         uuid=record['uuid'],
@@ -95,6 +83,10 @@ def episodic_node_from_record(record: Any) -> EpisodicNode:
     if valid_at is None:
         raise ValueError(f'valid_at cannot be None for episode {record.get("uuid", "unknown")}')
 
+    episode_metadata = record.get('episode_metadata')
+    if isinstance(episode_metadata, str):
+        episode_metadata = json.loads(episode_metadata)
+
     return EpisodicNode(
         content=record['content'],
         created_at=created_at,
@@ -105,6 +97,7 @@ def episodic_node_from_record(record: Any) -> EpisodicNode:
         name=record['name'],
         source_description=record['source_description'],
         entity_edges=record['entity_edges'],
+        episode_metadata=episode_metadata,
     )
 
 

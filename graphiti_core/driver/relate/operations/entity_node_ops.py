@@ -18,10 +18,15 @@ import logging
 from typing import Any
 
 from graphiti_core.driver.driver import GraphProvider
-from graphiti_core.driver.operations.entity_node_ops import EntityNodeOperations
+from graphiti_core.driver.operations.entity_node_ops import (
+    EntityNodeOperations,
+    validate_attribute_lookup,
+)
+from graphiti_core.driver.operations.query_runner import _run
 from graphiti_core.driver.query_executor import QueryExecutor, Transaction
 from graphiti_core.driver.record_parsers import entity_node_from_record
 from graphiti_core.errors import NodeNotFoundError
+from graphiti_core.helpers import graph_safe_attribute_values
 from graphiti_core.models.nodes.node_db_queries import (
     get_entity_node_return_query,
     get_entity_node_save_bulk_query,
@@ -48,16 +53,13 @@ class RelateEntityNodeOperations(EntityNodeOperations):
             'summary': node.summary,
             'created_at': node.created_at,
         }
-        for key, value in (node.attributes or {}).items():
+        for key, value in graph_safe_attribute_values(node.attributes or {}).items():
             if key not in entity_data:
                 entity_data[key] = value
         labels = ':'.join(list(set(node.labels + ['Entity'])))
 
         query = get_entity_node_save_query(GraphProvider.RELATE, labels)
-        if tx is not None:
-            await tx.run(query, entity_data=entity_data)
-        else:
-            await executor.execute_query(query, entity_data=entity_data)
+        await _run(executor, tx, query, entity_data=entity_data)
 
         logger.debug(f'Saved Node to Graph: {node.uuid}')
 
@@ -66,7 +68,6 @@ class RelateEntityNodeOperations(EntityNodeOperations):
         executor: QueryExecutor,
         nodes: list[EntityNode],
         tx: Transaction | None = None,
-        batch_size: int = 100,  # noqa: ARG002
     ) -> None:
         if not nodes:
             return
@@ -82,7 +83,7 @@ class RelateEntityNodeOperations(EntityNodeOperations):
                 'name_embedding': node.name_embedding,
                 'labels': list(set(node.labels + ['Entity'])),
             }
-            for key, value in (node.attributes or {}).items():
+            for key, value in graph_safe_attribute_values(node.attributes or {}).items():
                 if key not in entity_data:
                     entity_data[key] = value
             prepared.append(entity_data)
@@ -99,7 +100,7 @@ class RelateEntityNodeOperations(EntityNodeOperations):
         if not records:
             return
         query = get_entity_node_save_bulk_query(GraphProvider.RELATE, records)
-        await self._run(executor, tx, query, nodes=records)
+        await _run(executor, tx, query, nodes=records)
 
     async def update_bulk_records(
         self,
@@ -111,16 +112,7 @@ class RelateEntityNodeOperations(EntityNodeOperations):
         if not records:
             return
         query = get_entity_node_update_bulk_query(GraphProvider.RELATE, records)
-        await self._run(executor, tx, query, nodes=records)
-
-    @staticmethod
-    async def _run(
-        executor: QueryExecutor, tx: Transaction | None, query: Any, **params: Any
-    ) -> None:
-        if tx is not None:
-            await tx.run(query, **params)
-        else:
-            await executor.execute_query(query, **params)
+        await _run(executor, tx, query, nodes=records)
 
     async def get_by_attribute_values(
         self,
@@ -136,6 +128,7 @@ class RelateEntityNodeOperations(EntityNodeOperations):
         """
         if not attributes:
             return []
+        validate_attribute_lookup(attributes, node_labels)
         names = list(attributes)
         label_query = ''.join(f':{label}' for label in (node_labels or []) if label != 'Entity')
         conditions = ' '.join(f'AND n.`{name}` = $attribute_{i}' for i, name in enumerate(names))
@@ -166,17 +159,14 @@ class RelateEntityNodeOperations(EntityNodeOperations):
         tx: Transaction | None = None,
     ) -> None:
         query = """
-            MATCH (n {uuid: $uuid})
-            WHERE n:Entity OR n:Episodic OR n:Community
+            MATCH (n {uuid: $uuid, group_id: $group_id})
+            WHERE (n:Entity OR n:Episodic OR n:Community) AND n.group_id = $group_id
             OPTIONAL MATCH (n)-[r]-()
             WITH collect(r.uuid) AS edge_uuids, n
             DETACH DELETE n
             RETURN edge_uuids
         """
-        if tx is not None:
-            await tx.run(query, uuid=node.uuid)
-        else:
-            await executor.execute_query(query, uuid=node.uuid)
+        await _run(executor, tx, query, uuid=node.uuid, group_id=node.group_id)
 
         logger.debug(f'Deleted Node: {node.uuid}')
 
@@ -191,15 +181,13 @@ class RelateEntityNodeOperations(EntityNodeOperations):
             MATCH (n:Entity {group_id: $group_id})
             DETACH DELETE n
         """
-        if tx is not None:
-            await tx.run(query, group_id=group_id)
-        else:
-            await executor.execute_query(query, group_id=group_id)
+        await _run(executor, tx, query, group_id=group_id)
 
     async def delete_by_uuids(
         self,
         executor: QueryExecutor,
         uuids: list[str],
+        group_id: str,
         tx: Transaction | None = None,
         batch_size: int = 100,  # noqa: ARG002
     ) -> None:
@@ -207,24 +195,22 @@ class RelateEntityNodeOperations(EntityNodeOperations):
             return
         query = """
             MATCH (n:Entity)
-            WHERE n.uuid IN $uuids
+            WHERE n.uuid IN $uuids AND n.group_id = $group_id
             DETACH DELETE n
         """
-        if tx is not None:
-            await tx.run(query, uuids=uuids)
-        else:
-            await executor.execute_query(query, uuids=uuids)
+        await _run(executor, tx, query, uuids=uuids, group_id=group_id)
 
     async def get_by_uuid(
         self,
         executor: QueryExecutor,
         uuid: str,
+        group_id: str,
     ) -> EntityNode:
         query = """
-            MATCH (n:Entity {uuid: $uuid})
+            MATCH (n:Entity {uuid: $uuid, group_id: $group_id})
             RETURN
             """ + get_entity_node_return_query(GraphProvider.RELATE)
-        records, _, _ = await executor.execute_query(query, uuid=uuid)
+        records, _, _ = await executor.execute_query(query, uuid=uuid, group_id=group_id)
         nodes = [entity_node_from_record(r) for r in records]
         if len(nodes) == 0:
             raise NodeNotFoundError(uuid)
@@ -234,16 +220,18 @@ class RelateEntityNodeOperations(EntityNodeOperations):
         self,
         executor: QueryExecutor,
         uuids: list[str],
+        group_id: str,
     ) -> list[EntityNode]:
         if not uuids:
             return []
         query = """
             MATCH (n:Entity)
-            WHERE n.uuid IN $uuids
+            WHERE n.uuid IN $uuids AND n.group_id = $group_id
             RETURN
             """ + get_entity_node_return_query(GraphProvider.RELATE)
-        records, _, _ = await executor.execute_query(query, uuids=uuids)
-        return [entity_node_from_record(r) for r in records]
+        records, _, _ = await executor.execute_query(query, uuids=uuids, group_id=group_id)
+        nodes = [entity_node_from_record(r) for r in records]
+        return [node for node in nodes if node.group_id == group_id]
 
     async def get_by_group_ids(
         self,
@@ -251,9 +239,17 @@ class RelateEntityNodeOperations(EntityNodeOperations):
         group_ids: list[str],
         limit: int | None = None,
         uuid_cursor: str | None = None,
+        with_embeddings: bool = False,
     ) -> list[EntityNode]:
         cursor_clause = 'AND n.uuid < $uuid' if uuid_cursor else ''
         limit_clause = 'LIMIT $limit' if limit is not None else ''
+        with_embeddings_clause = (
+            """,
+            n.name_embedding AS name_embedding
+            """
+            if with_embeddings
+            else ''
+        )
         query = (
             """
             MATCH (n:Entity)
@@ -264,6 +260,7 @@ class RelateEntityNodeOperations(EntityNodeOperations):
             RETURN
             """
             + get_entity_node_return_query(GraphProvider.RELATE)
+            + with_embeddings_clause
             + """
             ORDER BY n.uuid DESC
             """
@@ -281,12 +278,13 @@ class RelateEntityNodeOperations(EntityNodeOperations):
         self,
         executor: QueryExecutor,
         node: EntityNode,
+        group_id: str,
     ) -> None:
         query = """
-            MATCH (n:Entity {uuid: $uuid})
+            MATCH (n:Entity {uuid: $uuid, group_id: $group_id})
             RETURN n.name_embedding AS name_embedding
         """
-        records, _, _ = await executor.execute_query(query, uuid=node.uuid)
+        records, _, _ = await executor.execute_query(query, uuid=node.uuid, group_id=group_id)
         if len(records) == 0:
             raise NodeNotFoundError(node.uuid)
         node.name_embedding = records[0]['name_embedding']
@@ -295,17 +293,17 @@ class RelateEntityNodeOperations(EntityNodeOperations):
         self,
         executor: QueryExecutor,
         nodes: list[EntityNode],
-        batch_size: int = 100,  # noqa: ARG002
+        group_id: str,
     ) -> None:
         if not nodes:
             return
         uuids = [n.uuid for n in nodes]
         query = """
             MATCH (n:Entity)
-            WHERE n.uuid IN $uuids
+            WHERE n.uuid IN $uuids AND n.group_id = $group_id
             RETURN DISTINCT n.uuid AS uuid, n.name_embedding AS name_embedding
         """
-        records, _, _ = await executor.execute_query(query, uuids=uuids)
+        records, _, _ = await executor.execute_query(query, uuids=uuids, group_id=group_id)
         embedding_map = {r['uuid']: r['name_embedding'] for r in records}
         for node in nodes:
             if node.uuid in embedding_map:

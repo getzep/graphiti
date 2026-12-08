@@ -76,9 +76,11 @@ class YamlSettingsSource(PydanticBaseSettingsSource):
 class ServerConfig(BaseModel):
     """Server configuration."""
 
-    transport: str = Field(
+    # The removed 'sse' value fails validation when the configuration loads, before CLI
+    # overrides apply. This is intended: a configuration that sets 'sse' must be changed.
+    transport: Literal['http', 'stdio'] = Field(
         default='http',
-        description='Transport type: http (default, recommended), stdio, or sse (deprecated)',
+        description='Transport type: http (default, recommended) or stdio',
     )
     host: str = Field(default='127.0.0.1', description='Server host')
     port: int = Field(default=8000, description='Server port')
@@ -89,7 +91,6 @@ class OpenAIProviderConfig(BaseModel):
 
     api_key: str | None = None
     api_url: str = 'https://api.openai.com/v1'
-    organization_id: str | None = None
 
 
 class AzureOpenAIProviderConfig(BaseModel):
@@ -97,25 +98,18 @@ class AzureOpenAIProviderConfig(BaseModel):
 
     api_key: str | None = None
     api_url: str | None = None
-    api_version: str = '2024-10-21'
-    deployment_name: str | None = None
-    use_azure_ad: bool = False
 
 
 class AnthropicProviderConfig(BaseModel):
     """Anthropic provider configuration."""
 
     api_key: str | None = None
-    api_url: str = 'https://api.anthropic.com'
-    max_retries: int = 3
 
 
 class GeminiProviderConfig(BaseModel):
     """Gemini provider configuration."""
 
     api_key: str | None = None
-    project_id: str | None = None
-    location: str = 'us-central1'
 
 
 class GroqProviderConfig(BaseModel):
@@ -129,8 +123,6 @@ class VoyageProviderConfig(BaseModel):
     """Voyage AI provider configuration."""
 
     api_key: str | None = None
-    api_url: str = 'https://api.voyageai.com/v1'
-    model: str = 'voyage-3'
 
 
 class LLMProvidersConfig(BaseModel):
@@ -188,7 +180,6 @@ class Neo4jProviderConfig(BaseModel):
     username: str = 'neo4j'
     password: str | None = None
     database: str = 'neo4j'
-    use_parallel_runtime: bool = False
 
 
 class FalkorDBProviderConfig(BaseModel):
@@ -220,7 +211,7 @@ class EntityTypeConfig(BaseModel):
     If ``name`` matches a model registered in ``models.entity_types.ENTITY_TYPES``,
     the rich Pydantic model (with its attributes and extraction instructions) is
     registered with graphiti-core. Otherwise a documentation-only model is built
-    from ``name`` + ``description`` for backward compatibility.
+    from ``name`` + ``description``.
     """
 
     name: str
@@ -258,17 +249,9 @@ class EdgeTypeMapEntry(BaseModel):
 class GraphitiAppConfig(BaseModel):
     """Graphiti-specific configuration."""
 
-    group_id: str = Field(default='main', description='Group ID')
-    episode_id_prefix: str | None = Field(default='', description='Episode ID prefix')
-    user_id: str = Field(default='mcp_user', description='User ID')
     entity_types: list[EntityTypeConfig] = Field(default_factory=list)
     edge_types: list[EdgeTypeConfig] = Field(default_factory=list)
     edge_type_map: list[EdgeTypeMapEntry] = Field(default_factory=list)
-
-    def model_post_init(self, __context) -> None:
-        """Convert None to empty string for episode_id_prefix."""
-        if self.episode_id_prefix is None:
-            self.episode_id_prefix = ''
 
 
 class GraphitiConfig(BaseSettings):
@@ -308,33 +291,30 @@ class GraphitiConfig(BaseSettings):
     def apply_cli_overrides(self, args) -> None:
         """Apply CLI argument overrides to configuration."""
         # Override server settings
-        if hasattr(args, 'transport') and args.transport:
+        if getattr(args, 'transport', None):
             self.server.transport = args.transport
-        if hasattr(args, 'host') and args.host:
+        if getattr(args, 'host', None):
             self.server.host = args.host
-        if hasattr(args, 'port') and args.port is not None:
+        if getattr(args, 'port', None) is not None:
             self.server.port = args.port
 
         # Override LLM settings
-        if hasattr(args, 'llm_provider') and args.llm_provider:
+        if getattr(args, 'llm_provider', None):
             self.llm.provider = args.llm_provider
-        if hasattr(args, 'model') and args.model:
+        if getattr(args, 'model', None):
             self.llm.model = args.model
-        if hasattr(args, 'temperature') and args.temperature is not None:
+        if getattr(args, 'temperature', None) is not None:
             self.llm.temperature = args.temperature
 
         # Override embedder settings
-        if hasattr(args, 'embedder_provider') and args.embedder_provider:
+        if getattr(args, 'embedder_provider', None):
             self.embedder.provider = args.embedder_provider
-        if hasattr(args, 'embedder_model') and args.embedder_model:
+        if getattr(args, 'embedder_model', None):
             self.embedder.model = args.embedder_model
 
         # Override database settings
-        if hasattr(args, 'database_provider') and args.database_provider:
+        if getattr(args, 'database_provider', None):
             self.database.provider = args.database_provider
 
-        # Override Graphiti settings
-        if hasattr(args, 'group_id') and args.group_id:
-            self.graphiti.group_id = args.group_id
-        if hasattr(args, 'user_id') and args.user_id:
-            self.graphiti.user_id = args.user_id
+        if getattr(args, 'destroy_graph', None) is not None:
+            self.destroy_graph = args.destroy_graph
