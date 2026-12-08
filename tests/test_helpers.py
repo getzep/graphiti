@@ -14,7 +14,42 @@ See the License for the specific language governing permissions and
 limitations under the License.
 """
 
+from datetime import datetime
+
+import graphiti_core.helpers
 from graphiti_core.helpers import lucene_sanitize
+
+
+def test_graph_safe_attribute_values_preserves_supported_values():
+    timestamp = datetime.now()
+    attributes = {
+        'name': 'Example',
+        'count': 3,
+        'ratio': 0.5,
+        'enabled': True,
+        'missing': None,
+        'labels': ['one', 2, False, None],
+        'created_at': timestamp,
+    }
+
+    result = graphiti_core.helpers.graph_safe_attribute_values(attributes)
+
+    assert result == attributes
+    assert result['created_at'] is timestamp
+
+
+def test_graph_safe_attribute_values_serializes_nested_values():
+    attributes = {
+        'address': {'city': 'X'},
+        'places': [{'city': 'X'}],
+        'nested_lists': [[1, 2]],
+    }
+
+    assert graphiti_core.helpers.graph_safe_attribute_values(attributes) == {
+        'address': '{"city": "X"}',
+        'places': '[{"city": "X"}]',
+        'nested_lists': '[[1, 2]]',
+    }
 
 
 def test_lucene_sanitize():

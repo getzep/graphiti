@@ -24,15 +24,15 @@ from pydantic import BaseModel, Field
 
 from graphiti_core.driver.driver import GraphDriver, GraphDriverSession
 from graphiti_core.edges import (
-    ENTITY_EDGE_ENDPOINT_KEYS,
     Edge,
     EntityEdge,
     EpisodicEdge,
     create_entity_edge_embeddings,
+    entity_edge_attributes_without_endpoint_keys,
 )
 from graphiti_core.embedder import EmbedderClient
 from graphiti_core.graphiti_types import GraphitiClients
-from graphiti_core.helpers import normalize_l2, semaphore_gather
+from graphiti_core.helpers import graph_safe_attribute_values, normalize_l2, semaphore_gather
 from graphiti_core.nodes import EntityNode, EpisodeType, EpisodicNode
 from graphiti_core.utils.maintenance.dedup_helpers import (
     DedupResolutionState,
@@ -162,7 +162,7 @@ async def _entity_node_record(node: EntityNode, embedder: EmbedderClient) -> dic
         'labels': list(set(node.labels + ['Entity'])),
     }
 
-    for k, v in (node.attributes or {}).items():
+    for k, v in graph_safe_attribute_values(node.attributes or {}).items():
         if k not in entity_data:
             entity_data[k] = v
 
@@ -193,8 +193,8 @@ async def _entity_edge_record(edge: EntityEdge, embedder: EmbedderClient) -> dic
     # Attributes may contain stale string versions of typed fields
     # (e.g. reference_time as ISO string) that would replace the
     # datetime values set above.
-    for k, v in (edge.attributes or {}).items():
-        if k not in edge_data and k not in ENTITY_EDGE_ENDPOINT_KEYS:
+    for k, v in entity_edge_attributes_without_endpoint_keys(edge).items():
+        if k not in edge_data:
             edge_data[k] = v
 
     return edge_data

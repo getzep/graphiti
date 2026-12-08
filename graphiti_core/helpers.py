@@ -15,6 +15,7 @@ limitations under the License.
 """
 
 import asyncio
+import json
 import re
 from collections.abc import Coroutine
 from datetime import datetime
@@ -32,6 +33,22 @@ SAFE_CYPHER_IDENTIFIER_PATTERN = re.compile(r'^[A-Za-z_][A-Za-z0-9_]*$')
 # Default cap on the number of coroutines that can run concurrently inside
 # `semaphore_gather`. Callers should pass `max_coroutines` to override it.
 DEFAULT_SEMAPHORE_LIMIT = 20
+
+
+def graph_safe_attribute_values(attributes: dict[str, Any]) -> dict[str, Any]:
+    """Serialize nested attribute values for graph properties.
+
+    Nested values that are read from the graph are returned as JSON strings.
+    """
+    return {
+        key: (
+            json.dumps(value, default=str)
+            if isinstance(value, dict)
+            or (isinstance(value, list) and any(isinstance(item, (dict, list)) for item in value))
+            else value
+        )
+        for key, value in attributes.items()
+    }
 
 
 def parse_db_date(input_date: neo4j_time.DateTime | str | None) -> datetime | None:
