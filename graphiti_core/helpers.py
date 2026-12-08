@@ -24,7 +24,7 @@ from typing import Any
 import numpy as np
 from neo4j import time as neo4j_time
 from numpy.typing import NDArray
-from pydantic import BaseModel, TypeAdapter, ValidationError
+from pydantic import BaseModel, ValidationError
 
 from graphiti_core.errors import GroupIdValidationError, NodeLabelValidationError
 
@@ -52,27 +52,45 @@ def graph_safe_attribute_values(attributes: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _invalid_attribute_fields(
+    model: type[BaseModel], attributes: dict[str, Any]
+) -> set[str] | None:
+    try:
+        model.model_validate(attributes)
+    except ValidationError as error:
+        return {str(item['loc'][0]) for item in error.errors() if item['loc']}
+    except Exception:
+        return None
+    return set()
+
+
 def decode_nested_attribute_values(
     attributes: dict[str, Any], model: type[BaseModel]
 ) -> dict[str, Any]:
-    """Decode JSON-string attribute values that the model types as nested values."""
+    """Decode JSON-string attribute values that the model rejects as strings.
+
+    A value is decoded only when the JSON is a dict or a list, and the model accepts the
+    decoded value for that field. ``None`` from the check means that a validator raised
+    an error that is not a ``ValidationError``, so the field is treated as invalid.
+    """
     decoded = dict(attributes)
-    for name, field in model.model_fields.items():
+    for name in model.model_fields:
         value = decoded.get(name)
         if not isinstance(value, str):
             continue
-        adapter = TypeAdapter(field.annotation)
-        try:
-            adapter.validate_python(value)
+        invalid = _invalid_attribute_fields(model, decoded)
+        if invalid is not None and name not in invalid:
             continue
-        except ValidationError:
-            pass
         try:
             parsed = json.loads(value)
-            adapter.validate_python(parsed)
-        except (ValueError, ValidationError):
+        except ValueError:
             continue
-        decoded[name] = parsed
+        if not isinstance(parsed, (dict, list)):
+            continue
+        candidate = {**decoded, name: parsed}
+        invalid_after = _invalid_attribute_fields(model, candidate)
+        if invalid_after is not None and name not in invalid_after:
+            decoded = candidate
     return decoded
 
 

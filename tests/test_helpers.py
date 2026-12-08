@@ -15,8 +15,9 @@ limitations under the License.
 """
 
 from datetime import datetime
+from typing import Any, Self
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Json, model_validator
 
 import graphiti_core.helpers
 from graphiti_core.helpers import decode_nested_attribute_values, lucene_sanitize
@@ -79,6 +80,49 @@ def test_decode_nested_attribute_values():
         'invalid': 'not-json',
         'extra': '{"city": "X"}',
     }
+
+
+def test_decode_nested_attribute_values_handles_recursive_self_annotations():
+    class Node(BaseModel):
+        child: Self | None = None
+
+    attributes = {'child': '{"child": null}'}
+
+    assert decode_nested_attribute_values(attributes, Node) == {'child': {'child': None}}
+
+
+def test_decode_nested_attribute_values_handles_before_model_validator():
+    class Address(BaseModel):
+        city: str
+
+        @model_validator(mode='before')
+        @classmethod
+        def validate_city(cls, data: Any) -> Any:
+            data.get('city')
+            return data
+
+    class Attributes(BaseModel):
+        address: Address | None = None
+
+    assert decode_nested_attribute_values({'address': '{"city": "X"}'}, Attributes) == {
+        'address': {'city': 'X'}
+    }
+
+
+def test_decode_nested_attribute_values_keeps_json_string_fields():
+    class Attributes(BaseModel):
+        metadata: Json[dict[str, str]]
+
+    value = '{"city": "X"}'
+
+    assert decode_nested_attribute_values({'metadata': value}, Attributes) == {'metadata': value}
+
+
+def test_decode_nested_attribute_values_keeps_json_numbers_in_string_union():
+    class Attributes(BaseModel):
+        value: str | int
+
+    assert decode_nested_attribute_values({'value': '123'}, Attributes) == {'value': '123'}
 
 
 def test_lucene_sanitize():
