@@ -502,7 +502,7 @@ the read and the save of one apply loses its change.
 
 **C7b. Host hook.** If `before_commit_write` is set, the commit calls it with
 the change set. The hook returns the change set to write. The hook can raise
-`ChangeSetRejected`. The unit then fails and releases its position.
+any exception. The unit then fails and releases its position.
 
 **C7c. Make the final change set durable.** `save_final(group_id, seq, fence,
 payload)`. This call is before the first graph write of the commit. After this call the unit
@@ -512,7 +512,7 @@ set stays a part of the delta of later units in the two cases.
 **C8. Apply the operations to the current state.**
 
 1. Read the current record for each edge UUID in the operations, in one
-   `EntityEdge.get_by_uuids` call.
+   `graphiti.edges.entity.get_by_uuids` call.
 2. If a record does not exist, drop its operations and count them. A writer
    outside the sequence deleted the record. The commit does not create it
    again.
@@ -631,9 +631,9 @@ writes it.
 1. The unit calls `ready_enrich(group_id, seq)`. The store returns the nodes
    of the unit for which no earlier unit has enrichment that is not complete.
 2. If the list is empty, the unit waits and calls again.
-3. The unit reads the current nodes with `EntityNode.get_by_uuids`.
+3. The unit reads the current nodes with `graphiti.nodes.entity.get_by_uuids`.
 4. The unit applies each `PatchNode` of those nodes with
-   `_promote_resolved_node`.
+   `promote_resolved_node`.
 5. The unit calls `extract_attributes_from_nodes` for those nodes in one call,
    with the episode, the previous episodes, and the edges that the unit
    created. A bulk unit uses the first episode of each node and passes no
@@ -905,7 +905,8 @@ JSON and about 10 kB after compression, from a test with random values.
 
 A host with its own orchestration does not use the scheduler. It calls the
 phase functions of `graphiti_core/ingestion/phases.py` from its own tasks.
-Each function takes the `Graphiti` object, the store, and the configuration.
+The phase functions take the `Graphiti` object and the store. Functions that
+need the concurrent-ingestion configuration also take it.
 The functions use the same methods of `Graphiti` as serial ingestion (for
 example the episode retrieval, the edge extraction, and the saga methods), so
 the first parameter is the object and not only its clients. The scheduler uses
@@ -914,8 +915,8 @@ the same functions.
 ```text
 admit_episode(graphiti, store, config, *, unit_id, group_id, ...) -> AdmittedUnit
 admit_bulk(graphiti, store, config, *, unit_id, group_id, ...) -> AdmittedUnit
-analyze_episode(graphiti, store, config, unit, *, entity_types, ...) -> ChangeSet
-analyze_bulk(graphiti, store, config, unit, *, entity_types, ...) -> ChangeSet
+analyze_episode(graphiti, store, unit, *, entity_types, ...) -> ChangeSet
+analyze_bulk(graphiti, store, unit, *, entity_types, ...) -> ChangeSet
 commit_unit(graphiti, store, config, unit, change_set, *, entity_types, ...)
     -> CommitResult
 enrich_unit(graphiti, store, config, unit, commit_result, *, entity_types, ...)
@@ -1004,10 +1005,13 @@ Graphiti(..., concurrent_ingestion: ConcurrentIngestionConfig | None = None)
 
 ```python
 from graphiti_core import Graphiti
+from graphiti_core.driver.neo4j_driver import Neo4jDriver
 from graphiti_core.ingestion import ConcurrentIngestionConfig
 
-graphiti = Graphiti(uri, user, password,
-                    concurrent_ingestion=ConcurrentIngestionConfig(window=8))
+graphiti = Graphiti(
+    graph_driver=Neo4jDriver(uri, user, password),
+    concurrent_ingestion=ConcurrentIngestionConfig(window=8),
+)
 
 results = await asyncio.gather(
     *[graphiti.add_episode(name=m.id, episode_body=m.text,
@@ -1017,14 +1021,14 @@ results = await asyncio.gather(
 )
 ```
 
-The signatures and the result types of `add_episode` and `add_episode_bulk` do
-not change. `AddEpisodeResults.nodes` has the nodes after enrichment.
+The result types do not change. `add_episode` requires `group_id` as a
+keyword-only parameter. `add_episode_bulk` requires `group_id` as its second
+parameter. `AddEpisodeResults.nodes` has the nodes after enrichment.
 `AddEpisodeResults.edges` has the created edges and the stored edges that the
 commit changed.
 
 Errors, in `graphiti_core/errors.py`, each a subclass of `GraphitiError`:
-`UnitExpiredError`, `UnitInProgressError`, `StaleCommitError`,
-`ChangeSetRejected`.
+`UnitExpiredError`, `UnitInProgressError`, and `StaleCommitError`.
 
 ## 11. Opt-in and limited test
 
@@ -1056,15 +1060,15 @@ candidate reads use three kinds of query.
 | Query | How it reads | Can it miss a completed write? |
 |---|---|---|
 | Exact name of a node | A property match in the graph (`node_operations.py` 554). | No. It reads the graph data. |
-| Cosine search for nodes and edges | On Neo4j and FalkorDB: a query function on the matched records (`graph_queries.py` 143-151, `search_utils.py` 422 and 760). On Neptune: the code reads the embeddings from the graph and computes the score in Python (`search_utils.py` 354-372, `driver/neptune/operations/search_ops.py` 135 and 325). No backend uses a vector index. | No. It reads the graph data. |
+| Cosine search for nodes and edges | On Neo4j and FalkorDB: a query function on the matched records (`graph_queries.py` 143-151, `driver/operations/search_ops.py`). On Neptune: the code reads the embeddings from the graph and computes the score in Python (`driver/operations/search_ops.py`). No backend uses a vector index. | No. It reads the graph data. |
 | Full-text search | A full-text index of the database, or a separate search service. | See the next table. |
 
 | Backend | Full-text search | Result |
 |---|---|---|
 | Neo4j | `db.index.fulltext.queryNodes` and `queryRelationships` (`graph_queries.py` 140, 163). | The Graphiti code does not show when the database updates the index. Not verified. |
 | FalkorDB | `db.idx.fulltext.queryNodes` and `queryRelationships` (`graph_queries.py` 134, 157). | Not verified, for the same reason. |
-| Neptune | A separate search service, read with `run_aoss_query` (`search_utils.py` 237 and 606). | Yes. `save_to_aoss` is called only for community nodes (`nodes.py` 739, `driver/neptune/operations/community_node_ops.py` 64). The ingestion write (`bulk_utils.py` 225-260) does not call it. The code gives no time after which a full-text search returns an entity record. |
-| A driver with `search_interface` | The implementation of the host (`search_utils.py` 192, 310, 579, 676). | Unknown. The host must set the value. |
+| Neptune | A separate search service, read with `run_aoss_query` (`driver/operations/search_ops.py`). | Yes. `save_to_aoss` is called only for community nodes (`nodes.py` 739, `driver/neptune/operations/community_node_ops.py` 64). The ingestion write (`bulk_utils.py` 225-260) does not call it. The code gives no time after which a full-text search returns an entity record. |
+| Search operations | The shared `SearchOperations` implementation branches on the driver provider. | The provider-specific search path runs through `driver.search_ops`. |
 
 The Graphiti code does not show the full-text freshness of any backend. The default of `index_lag_seconds` is thus the same safe value for each
 backend: 300 seconds. With this value, the delta of a unit has each unit that
@@ -1101,10 +1105,10 @@ not use the sequence. This spec does not change them.
 |---|---|
 | `Graphiti.add_triplet` (`graphiti.py` 2033-2172) | One write (2172). Full replace of the source node and the target node, with the summary and the attributes that the caller gave. Create of the edge, or full replace of a stored edge that is a duplicate. Full replace of each stored edge that it invalidates. |
 | `Graphiti.remove_episode` (2174-2251) | Removes the episode from `episodes` of each edge of the episode, with a full replace (2208-2210). Deletes an edge that has no other episode (2212). Deletes a node that only this episode mentions (2213). Deletes the episode node (2214). Builds the summary of each node that stays again, with a full replace (2216-2251). |
-| `graphiti.nodes.entity`: `save`, `save_bulk` (`namespaces/nodes.py` 42-57) and `EntityNode.save` (`nodes.py` 546) | Full replace of a node. |
-| `graphiti.nodes.entity`: `delete`, `delete_by_uuids`, `delete_by_group_id` (`namespaces/nodes.py` 59-80) and the model methods with the same names | Delete of nodes. |
-| `graphiti.edges.entity`: `save`, `save_bulk` (`namespaces/edges.py` 47-62) and `EntityEdge.save` (`edges.py` 340) | Full replace of an edge. |
-| `graphiti.edges.entity`: `delete`, `delete_by_uuids` (`namespaces/edges.py` 64-76) and the model methods with the same names | Delete of edges. |
+| `graphiti.nodes.entity`: `save`, `save_bulk` (`namespaces/nodes.py` 42-57) | Full replace of a node. |
+| `graphiti.nodes.entity`: `delete`, `delete_by_uuids`, `delete_by_group_id` (`namespaces/nodes.py` 59-80) | Delete of nodes. |
+| `graphiti.edges.entity`: `save`, `save_bulk` (`namespaces/edges.py` 47-62) | Full replace of an edge. |
+| `graphiti.edges.entity`: `delete`, `delete_by_uuids` (`namespaces/edges.py` 64-76) | Delete of edges. |
 | `clear_data` (`graph_data_operations.py` 34-66) | Delete of all nodes, or of all nodes of the given groups. |
 | `Graphiti.build_communities` (1867-1911) | Community nodes and community edges only. It changes no entity node and no entity edge. |
 
@@ -1137,14 +1141,9 @@ Consequences and rules:
 - The window is for one process. With a shared store and more than one
   process, each process has its own window.
 - After a failed unit, the episode node stays in the graph with no entities.
-- A driver with `graph_operations_interface` must implement six operations
-  of the interface: `episodic_node_save_bulk`, `node_save_bulk`,
-  `episodic_edge_save_bulk`, `edge_save_bulk`, `node_update_bulk`, and
-  `edge_update_bulk`. The last two are new. They update records that exist and
-  create no record. The Admit phase examines the interface before
-  `begin_admit`. An operation that the interface class does not override is
-  missing. If an operation is missing, the phase raises `ValueError` with the
-  names of the missing operations, and the unit writes nothing to the graph.
+- The commit and enrichment phases call `driver.graph_ops` for bulk writes and
+  updates. The base operations provide the shared Cypher path. Relate uses
+  provider operations for these calls.
 - The repair runs in the serial phase. If most units of a graph collide, the
   gain is small. A graph in which each episode uses the same nodes and facts
   is the probable worst case.
@@ -1230,7 +1229,7 @@ One addition is new code and is used only on the new path:
 and one `asyncio.Condition` for each `group_id`.
 
 ```text
-async def add_episode(...):
+async def add_episode(..., *, group_id: str):
     validate the arguments; reject update_communities=True
     async with window_slot[group_id]:          # first await of the call
         async with admit_lock[group_id]:       # FIFO: call order = seq order
@@ -1322,8 +1321,8 @@ database.
 - Write time limit: a unit with less than `write_margin_seconds` to its local
   deadline writes nothing and raises `UnitExpiredError`. On Neo4j, the write
   call gets the remaining time as its transaction timeout.
-- Hooks: a change by `before_commit_write` is in the write.
-  `ChangeSetRejected` fails the unit and releases its position.
+- Hooks: a change by `before_commit_write` is in the write. Any exception
+  from the hook fails the unit and releases its position.
 - Flag: with `concurrent_ingestion=None`, `add_episode` does not import or
   call the scheduler. With `enabled_for_group` that returns `False`, the same
   is true.
@@ -1514,9 +1513,9 @@ commit. Each line that this table names was read.
 | 51 | The entity namespaces have save and delete methods. | `graphiti_core/namespaces/nodes.py` 42-80; `graphiti_core/namespaces/edges.py` 47-76 |
 | 52 | The full-text query of each provider. | `graphiti_core/graph_queries.py` 134-140, 157-163 |
 | 53 | The Neptune search service is written only for community nodes. | `graphiti_core/nodes.py` 739; `graphiti_core/driver/neptune/operations/community_node_ops.py` 64 |
-| 54 | A driver can replace each search with `search_interface`. | `graphiti_core/search/search_utils.py` 192, 310, 579, 676 |
-| 55 | The Neptune cosine search reads the embeddings from the graph. | `graphiti_core/search/search_utils.py` 354-372; `graphiti_core/driver/neptune/operations/search_ops.py` 135, 325 |
-| 56 | The exact-name candidates come from `EntityNode.get_by_names`. | `graphiti_core/utils/maintenance/node_operations.py` 554 |
+| 54 | Each driver uses the shared search operations implementation, with provider-specific query branches. | `graphiti_core/driver/operations/search_ops.py` |
+| 55 | The Neptune cosine search reads the embeddings from the graph. | `graphiti_core/driver/operations/search_ops.py` |
+| 56 | The exact-name candidates come from the entity node operations. | `graphiti_core/utils/maintenance/node_operations.py` 554 |
 | 57 | The bulk edge query finds the two endpoint nodes with `MATCH` before the `MERGE` of the edge. | `graphiti_core/models/edges/edge_db_queries.py` 129-132, 142-145 |
 
 ## 18. Claims that are not verified
@@ -1539,7 +1538,7 @@ commit. Each line that this table names was read.
 - The isolation rules of FalkorDB and Neptune are not verified.
 - The statements about `add_triplet`, `remove_episode`, and
   `build_communities` come from the code of these methods. For the namespace
-  methods and the model methods of section 12.2, the source is the method
+  methods of section 12.2, the source is the method
   names and the save queries. Each delete query was not read.
 - "An edge query writes no edge when an endpoint node does not exist" comes
   from the `MATCH` clauses of the bulk edge query. No test ran it.

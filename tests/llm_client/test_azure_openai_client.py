@@ -1,43 +1,9 @@
-from types import SimpleNamespace
-
 import pytest
 from pydantic import BaseModel
 
 from graphiti_core.llm_client.azure_openai_client import AzureOpenAILLMClient
 from graphiti_core.llm_client.config import LLMConfig
-
-
-class DummyResponses:
-    def __init__(self):
-        self.parse_calls: list[dict] = []
-
-    async def parse(self, **kwargs):
-        self.parse_calls.append(kwargs)
-        return SimpleNamespace(output_text='{}')
-
-
-class DummyChatCompletions:
-    def __init__(self):
-        self.create_calls: list[dict] = []
-        self.parse_calls: list[dict] = []
-
-    async def create(self, **kwargs):
-        self.create_calls.append(kwargs)
-        message = SimpleNamespace(content='{}')
-        choice = SimpleNamespace(message=message)
-        return SimpleNamespace(choices=[choice])
-
-    async def parse(self, **kwargs):
-        self.parse_calls.append(kwargs)
-        parsed_model = kwargs.get('response_format')
-        message = SimpleNamespace(parsed=parsed_model(foo='bar'))
-        choice = SimpleNamespace(message=message)
-        return SimpleNamespace(choices=[choice])
-
-
-class DummyChat:
-    def __init__(self):
-        self.completions = DummyChatCompletions()
+from tests.llm_client.openai_fakes import DummyChat, DummyResponses
 
 
 class DummyBeta:
@@ -57,7 +23,7 @@ class DummyResponseModel(BaseModel):
 
 
 def test_gpt_6_supports_reasoning_features():
-    assert AzureOpenAILLMClient._supports_reasoning_features('gpt-6-luna')
+    assert AzureOpenAILLMClient._is_reasoning_model('gpt-6-luna')
 
 
 @pytest.mark.asyncio
@@ -105,7 +71,7 @@ async def test_reasoning_fields_forwarded_for_supported_models():
     )
 
     await client._create_structured_completion(
-        model='o1-custom',
+        model='o3-custom',
         messages=[],
         temperature=0.7,
         max_tokens=128,
@@ -120,7 +86,7 @@ async def test_reasoning_fields_forwarded_for_supported_models():
     assert call_args['text'] == {'verbosity': 'high'}
 
     await client._create_completion(
-        model='o1-custom',
+        model='o3-custom',
         messages=[],
         temperature=0.7,
         max_tokens=128,

@@ -107,7 +107,6 @@ class LiveMCPClient:
     async def __aenter__(self) -> 'LiveMCPClient':
         env = {
             **os.environ,
-            'GRAPHITI_GROUP_ID': self.group_id,
             'FALKORDB_URI': FALKORDB_URI,
         }
         params = StdioServerParameters(
