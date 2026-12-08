@@ -34,7 +34,6 @@ The example uses Google Gemini (`gemini-2.5-flash-lite`) for the LLM and embeddi
 
 - `graphiti_core.llm_client.openai_client.OpenAIClient`
 - `graphiti_core.llm_client.anthropic_client.AnthropicClient`
-- `graphiti_core.llm_client.groq_client.GroqClient`
 - `graphiti_core.embedder.openai.OpenAIEmbedder`
 - `graphiti_core.embedder.voyage.VoyageAIEmbedder`
 

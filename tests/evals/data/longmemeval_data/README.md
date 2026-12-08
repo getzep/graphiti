@@ -1,3 +1,3 @@
-The `longmemeval_oracle` dataset is an open-source dataset that we are using.
-We did not create this dataset and it can be found
-here: https://huggingface.co/datasets/xiaowu0162/longmemeval/blob/main/longmemeval_oracle.
+The `longmemeval_oracle` dataset is an open-source dataset. We did not create it.
+Before you run the evaluation, download `longmemeval_oracle.json` from
+https://huggingface.co/datasets/xiaowu0162/longmemeval and put it in this folder.

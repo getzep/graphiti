@@ -170,7 +170,6 @@ class RelateStore:
         self._gate = _LeaseGate()
         self._connection: Any = None
         self._close_task: asyncio.Task[None] | None = None
-        self._native_close_calls = 0
 
     @classmethod
     async def open(
@@ -312,7 +311,6 @@ class RelateStore:
         await _observe_shared(self._close_task)
 
     def _close_native(self) -> None:
-        self._native_close_calls += 1
         if self._connection is not None:
             self._connection.close()
 

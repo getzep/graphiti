@@ -1,13 +1,13 @@
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_serializer
 
 from graph_service.dto.common import Message
 
 
 class SearchQuery(BaseModel):
-    group_ids: list[str] | None = Field(
-        None, description='The group ids for the memories to search'
+    group_ids: list[str] = Field(
+        ..., min_length=1, description='The group ids for the memories to search'
     )
     query: str
     max_facts: int = Field(default=10, description='The maximum number of facts to retrieve')
@@ -25,8 +25,11 @@ class FactResult(BaseModel):
     target_node_uuid: str
     episodes: list[str] = Field(default_factory=list)
 
-    class Config:
-        json_encoders = {datetime: lambda v: v.astimezone(timezone.utc).isoformat()}
+    @field_serializer('valid_at', 'invalid_at', 'created_at', 'expired_at')
+    def serialize_datetime(self, value: datetime | None) -> str | None:
+        if value is None:
+            return None
+        return value.astimezone(UTC).isoformat()
 
 
 class SearchResults(BaseModel):

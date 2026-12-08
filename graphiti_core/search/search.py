@@ -18,6 +18,7 @@ import logging
 from collections import defaultdict
 from collections.abc import Generator
 from contextlib import contextmanager
+from enum import Enum
 from time import time
 from typing import Any
 
@@ -27,22 +28,17 @@ from graphiti_core.edges import EntityEdge
 from graphiti_core.embedder.client import EMBEDDING_DIM
 from graphiti_core.errors import SearchRerankerError
 from graphiti_core.graphiti_types import GraphitiClients
-from graphiti_core.helpers import semaphore_gather, validate_group_ids
+from graphiti_core.helpers import require_group_ids, semaphore_gather
 from graphiti_core.nodes import CommunityNode, EntityNode, EpisodicNode
 from graphiti_core.search.search_config import (
     DEFAULT_SEARCH_LIMIT,
-    CommunityReranker,
     CommunitySearchConfig,
-    CommunitySearchMethod,
-    EdgeReranker,
     EdgeSearchConfig,
-    EdgeSearchMethod,
-    EpisodeReranker,
     EpisodeSearchConfig,
-    NodeReranker,
     NodeSearchConfig,
-    NodeSearchMethod,
+    Reranker,
     SearchConfig,
+    SearchMethod,
     SearchResults,
 )
 from graphiti_core.search.search_filters import SearchFilters
@@ -69,8 +65,8 @@ from graphiti_core.tracer import NoOpTracer, Tracer
 logger = logging.getLogger(__name__)
 
 
-def _enum_value(value: Any) -> Any:
-    return value.value if hasattr(value, 'value') else value
+def _enum_value(value: Enum) -> Any:
+    return value.value
 
 
 def _resolve_tracer(search_tracer: Tracer | None) -> Tracer:
@@ -98,16 +94,25 @@ def _trace_phase(
 async def search(
     clients: GraphitiClients,
     query: str,
-    group_ids: list[str] | None,
+    *,
+    group_ids: list[str],
     config: SearchConfig,
-    search_filter: SearchFilters,
+    search_filter: SearchFilters | None = None,
     center_node_uuid: str | None = None,
     bfs_origin_node_uuids: list[str] | None = None,
     query_vector: list[float] | None = None,
     driver: GraphDriver | None = None,
 ) -> SearchResults:
+    """Search graph data across the requested groups.
+
+    Each group ID must be non-empty, and records saved with an empty group ID before version 1.0
+    must be moved to a named group before search can find them. On FalkorDB, each group ID selects
+    the graph with that name.
+    """
     start = time()
-    validate_group_ids(group_ids)
+    group_ids = require_group_ids(group_ids)
+    if search_filter is None:
+        search_filter = SearchFilters()
 
     driver = driver or clients.driver
     embedder = clients.embedder
@@ -119,21 +124,18 @@ async def search(
         return SearchResults()
 
     if (
-        (
-            config.edge_config
-            and EdgeSearchMethod.cosine_similarity in config.edge_config.search_methods
-        )
-        or (config.edge_config and EdgeReranker.mmr == config.edge_config.reranker)
+        (config.edge_config and SearchMethod.cosine_similarity in config.edge_config.search_methods)
+        or (config.edge_config and Reranker.mmr == config.edge_config.reranker)
         or (
             config.node_config
-            and NodeSearchMethod.cosine_similarity in config.node_config.search_methods
+            and SearchMethod.cosine_similarity in config.node_config.search_methods
         )
-        or (config.node_config and NodeReranker.mmr == config.node_config.reranker)
+        or (config.node_config and Reranker.mmr == config.node_config.reranker)
         or (
             config.community_config
-            and CommunitySearchMethod.cosine_similarity in config.community_config.search_methods
+            and SearchMethod.cosine_similarity in config.community_config.search_methods
         )
-        or (config.community_config and CommunityReranker.mmr == config.community_config.reranker)
+        or (config.community_config and Reranker.mmr == config.community_config.reranker)
     ):
         with _trace_phase(
             search_tracer,
@@ -152,8 +154,6 @@ async def search(
     else:
         search_vector = [0.0] * EMBEDDING_DIM
 
-    # if group_ids is empty, set it to None
-    group_ids = group_ids if group_ids and group_ids != [''] else None
     with _trace_phase(
         search_tracer,
         'search.execute_scopes',
@@ -209,7 +209,6 @@ async def search(
                 search_vector,
                 group_ids,
                 config.episode_config,
-                search_filter,
                 config.limit,
                 config.reranker_min_score,
                 search_tracer,
@@ -288,24 +287,22 @@ async def edge_search(
     ) as span:
         # Build search tasks based on configured search methods
         search_tasks = []
-        if EdgeSearchMethod.bm25 in config.search_methods:
+        if SearchMethod.bm25 in config.search_methods:
             search_tasks.append(
                 edge_fulltext_search(driver, query, search_filter, group_ids, 2 * limit)
             )
-        if EdgeSearchMethod.cosine_similarity in config.search_methods:
+        if SearchMethod.cosine_similarity in config.search_methods:
             search_tasks.append(
                 edge_similarity_search(
                     driver,
                     query_vector,
-                    None,
-                    None,
                     search_filter,
                     group_ids,
                     2 * limit,
                     config.sim_min_score,
                 )
             )
-        if EdgeSearchMethod.bfs in config.search_methods:
+        if SearchMethod.bfs in config.search_methods and bfs_origin_node_uuids is not None:
             search_tasks.append(
                 edge_bfs_search(
                     driver,
@@ -338,7 +335,7 @@ async def edge_search(
                     }
                 )
 
-        if EdgeSearchMethod.bfs in config.search_methods and bfs_origin_node_uuids is None:
+        if SearchMethod.bfs in config.search_methods and bfs_origin_node_uuids is None:
             source_node_uuids = [
                 edge.source_node_uuid for result in search_results for edge in result
             ]
@@ -374,14 +371,11 @@ async def edge_search(
                 'reranker': _enum_value(config.reranker),
             },
         ):
-            if (
-                config.reranker == EdgeReranker.rrf
-                or config.reranker == EdgeReranker.episode_mentions
-            ):
+            if config.reranker == Reranker.rrf or config.reranker == Reranker.episode_mentions:
                 search_result_uuids = [[edge.uuid for edge in result] for result in search_results]
 
                 reranked_uuids, edge_scores = rrf(search_result_uuids, min_score=reranker_min_score)
-            elif config.reranker == EdgeReranker.mmr:
+            elif config.reranker == Reranker.mmr:
                 with _trace_phase(
                     search_tracer,
                     'search.edge_search.load_embeddings',
@@ -401,7 +395,7 @@ async def edge_search(
                         config.mmr_lambda,
                         reranker_min_score,
                     )
-            elif config.reranker == EdgeReranker.cross_encoder:
+            elif config.reranker == Reranker.cross_encoder:
                 search_result_uuids = [[edge.uuid for edge in result] for result in search_results]
                 rrf_result_uuids, _ = rrf(search_result_uuids, min_score=reranker_min_score)
                 rrf_edges = [edge_uuid_map[uuid] for uuid in rrf_result_uuids][: 2 * limit]
@@ -418,7 +412,7 @@ async def edge_search(
                     if score >= reranker_min_score
                 ]
                 edge_scores = [score for _, score in reranked_facts if score >= reranker_min_score]
-            elif config.reranker == EdgeReranker.node_distance:
+            elif config.reranker == Reranker.node_distance:
                 if center_node_uuid is None:
                     raise SearchRerankerError('No center node provided for Node Distance reranker')
 
@@ -447,16 +441,18 @@ async def edge_search(
                         'center_node_uuid.provided': center_node_uuid is not None,
                     },
                 ):
-                    reranked_node_uuids, edge_scores = await node_distance_reranker(
+                    reranked_node_uuids, node_scores = await node_distance_reranker(
                         driver, source_uuids, center_node_uuid, min_score=reranker_min_score
                     )
 
-                for node_uuid in reranked_node_uuids:
-                    reranked_uuids.extend(source_to_edge_uuid_map[node_uuid])
+                for node_uuid, node_score in zip(reranked_node_uuids, node_scores, strict=True):
+                    edge_uuids = source_to_edge_uuid_map[node_uuid]
+                    reranked_uuids.extend(edge_uuids)
+                    edge_scores.extend([node_score] * len(edge_uuids))
 
         reranked_edges = [edge_uuid_map[uuid] for uuid in reranked_uuids]
 
-        if config.reranker == EdgeReranker.episode_mentions:
+        if config.reranker == Reranker.episode_mentions:
             reranked_edges.sort(reverse=True, key=lambda edge: len(edge.episodes))
 
         span.add_attributes(
@@ -502,11 +498,11 @@ async def node_search(
     ) as span:
         # Build search tasks based on configured search methods
         search_tasks = []
-        if NodeSearchMethod.bm25 in config.search_methods:
+        if SearchMethod.bm25 in config.search_methods:
             search_tasks.append(
                 node_fulltext_search(driver, query, search_filter, group_ids, 2 * limit)
             )
-        if NodeSearchMethod.cosine_similarity in config.search_methods:
+        if SearchMethod.cosine_similarity in config.search_methods:
             search_tasks.append(
                 node_similarity_search(
                     driver,
@@ -517,7 +513,7 @@ async def node_search(
                     config.sim_min_score,
                 )
             )
-        if NodeSearchMethod.bfs in config.search_methods:
+        if SearchMethod.bfs in config.search_methods and bfs_origin_node_uuids is not None:
             search_tasks.append(
                 node_bfs_search(
                     driver,
@@ -550,7 +546,7 @@ async def node_search(
                     }
                 )
 
-        if NodeSearchMethod.bfs in config.search_methods and bfs_origin_node_uuids is None:
+        if SearchMethod.bfs in config.search_methods and bfs_origin_node_uuids is None:
             origin_node_uuids = [node.uuid for result in search_results for node in result]
             with _trace_phase(
                 search_tracer,
@@ -585,9 +581,9 @@ async def node_search(
                 'reranker': _enum_value(config.reranker),
             },
         ):
-            if config.reranker == NodeReranker.rrf:
+            if config.reranker == Reranker.rrf:
                 reranked_uuids, node_scores = rrf(search_result_uuids, min_score=reranker_min_score)
-            elif config.reranker == NodeReranker.mmr:
+            elif config.reranker == Reranker.mmr:
                 with _trace_phase(
                     search_tracer,
                     'search.node_search.load_embeddings',
@@ -608,7 +604,7 @@ async def node_search(
                         config.mmr_lambda,
                         reranker_min_score,
                     )
-            elif config.reranker == NodeReranker.cross_encoder:
+            elif config.reranker == Reranker.cross_encoder:
                 name_to_uuid_map = {node.name: node.uuid for node in list(node_uuid_map.values())}
 
                 with _trace_phase(
@@ -627,7 +623,7 @@ async def node_search(
                 node_scores = [
                     score for _, score in reranked_node_names if score >= reranker_min_score
                 ]
-            elif config.reranker == NodeReranker.episode_mentions:
+            elif config.reranker == Reranker.episode_mentions:
                 with _trace_phase(
                     search_tracer,
                     'search.node_search.episode_mentions_rank',
@@ -636,7 +632,7 @@ async def node_search(
                     reranked_uuids, node_scores = await episode_mentions_reranker(
                         driver, search_result_uuids, min_score=reranker_min_score
                     )
-            elif config.reranker == NodeReranker.node_distance:
+            elif config.reranker == Reranker.node_distance:
                 if center_node_uuid is None:
                     raise SearchRerankerError('No center node provided for Node Distance reranker')
                 with _trace_phase(
@@ -680,7 +676,6 @@ async def episode_search(
     _query_vector: list[float],
     group_ids: list[str] | None,
     config: EpisodeSearchConfig | None,
-    search_filter: SearchFilters,
     limit=DEFAULT_SEARCH_LIMIT,
     reranker_min_score: float = 0,
     search_tracer: Tracer | None = None,
@@ -707,7 +702,7 @@ async def episode_search(
             search_results: list[list[EpisodicNode]] = list(
                 await semaphore_gather(
                     *[
-                        episode_fulltext_search(driver, query, search_filter, group_ids, 2 * limit),
+                        episode_fulltext_search(driver, query, group_ids, 2 * limit),
                     ],
                     max_coroutines=max_coroutines,
                 )
@@ -729,11 +724,11 @@ async def episode_search(
                 'reranker': _enum_value(config.reranker),
             },
         ):
-            if config.reranker == EpisodeReranker.rrf:
+            if config.reranker == Reranker.rrf:
                 reranked_uuids, episode_scores = rrf(
                     search_result_uuids, min_score=reranker_min_score
                 )
-            elif config.reranker == EpisodeReranker.cross_encoder:
+            elif config.reranker == Reranker.cross_encoder:
                 with _trace_phase(
                     search_tracer,
                     'search.episode_search.seed_rrf',
@@ -800,22 +795,35 @@ async def community_search(
             'search_methods': [_enum_value(method) for method in config.search_methods],
         },
     ) as span:
-        with _trace_phase(
-            search_tracer,
-            'search.community_search.execute_methods',
-            {'candidate_limit': 2 * limit},
-        ):
-            search_results: list[list[CommunityNode]] = list(
-                await semaphore_gather(
-                    *[
-                        community_fulltext_search(driver, query, group_ids, 2 * limit),
-                        community_similarity_search(
-                            driver, query_vector, group_ids, 2 * limit, config.sim_min_score
-                        ),
-                    ],
-                    max_coroutines=max_coroutines,
+        search_tasks = []
+        if SearchMethod.bm25 in config.search_methods:
+            search_tasks.append(community_fulltext_search(driver, query, group_ids, 2 * limit))
+        if SearchMethod.cosine_similarity in config.search_methods:
+            search_tasks.append(
+                community_similarity_search(
+                    driver, query_vector, group_ids, 2 * limit, config.sim_min_score
                 )
             )
+
+        search_results: list[list[CommunityNode]] = []
+        if search_tasks:
+            with _trace_phase(
+                search_tracer,
+                'search.community_search.execute_methods',
+                {
+                    'method_count': len(search_tasks),
+                    'candidate_limit': 2 * limit,
+                },
+            ) as method_span:
+                search_results = list(
+                    await semaphore_gather(*search_tasks, max_coroutines=max_coroutines)
+                )
+                method_span.add_attributes(
+                    {
+                        'result_set_count': len(search_results),
+                        'non_empty_result_sets': sum(1 for result in search_results if result),
+                    }
+                )
 
         search_result_uuids = [
             [community.uuid for community in result] for result in search_results
@@ -835,11 +843,11 @@ async def community_search(
                 'reranker': _enum_value(config.reranker),
             },
         ):
-            if config.reranker == CommunityReranker.rrf:
+            if config.reranker == Reranker.rrf:
                 reranked_uuids, community_scores = rrf(
                     search_result_uuids, min_score=reranker_min_score
                 )
-            elif config.reranker == CommunityReranker.mmr:
+            elif config.reranker == Reranker.mmr:
                 with _trace_phase(
                     search_tracer,
                     'search.community_search.load_embeddings',
@@ -860,7 +868,7 @@ async def community_search(
                         config.mmr_lambda,
                         reranker_min_score,
                     )
-            elif config.reranker == CommunityReranker.cross_encoder:
+            elif config.reranker == Reranker.cross_encoder:
                 name_to_uuid_map = {
                     node.name: node.uuid for result in search_results for node in result
                 }

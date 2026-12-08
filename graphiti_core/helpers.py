@@ -15,53 +15,87 @@ limitations under the License.
 """
 
 import asyncio
-import os
+import copy
+import json
 import re
 from collections.abc import Coroutine
 from datetime import datetime
 from typing import Any
 
 import numpy as np
-from dotenv import load_dotenv
 from neo4j import time as neo4j_time
-from numpy._typing import NDArray
-from pydantic import BaseModel
+from numpy.typing import NDArray
+from pydantic import BaseModel, ValidationError
 
-from graphiti_core.driver.driver import GraphProvider
 from graphiti_core.errors import GroupIdValidationError, NodeLabelValidationError
-
-load_dotenv()
 
 SAFE_CYPHER_IDENTIFIER_PATTERN = re.compile(r'^[A-Za-z_][A-Za-z0-9_]*$')
 
-USE_PARALLEL_RUNTIME = bool(os.getenv('USE_PARALLEL_RUNTIME', False))
-
 # Default cap on the number of coroutines that can run concurrently inside
-# `semaphore_gather`. This is a *fallback* default — callers should pass
-# `max_coroutines` explicitly (typically sourced from
-# `Graphiti(max_coroutines=...)` or `GraphitiClients.max_coroutines`) to override
-# it on a per-instance basis. The `SEMAPHORE_LIMIT` environment variable is
-# still respected for backwards compatibility, but is no longer the primary way
-# to configure concurrency.
+# `semaphore_gather`. Callers should pass `max_coroutines` to override it.
 DEFAULT_SEMAPHORE_LIMIT = 20
-SEMAPHORE_LIMIT = int(os.getenv('SEMAPHORE_LIMIT', DEFAULT_SEMAPHORE_LIMIT))
-DEFAULT_PAGE_LIMIT = 20
 
-# Content chunking configuration for entity extraction
-# Density-based chunking: only chunk high-density content (many entities per token)
-# This targets the failure case (large entity-dense inputs) while preserving
-# context for prose/narrative content
-CHUNK_TOKEN_SIZE = int(os.getenv('CHUNK_TOKEN_SIZE', 3000))
-CHUNK_OVERLAP_TOKENS = int(os.getenv('CHUNK_OVERLAP_TOKENS', 200))
-# Minimum tokens before considering chunking - short content processes fine regardless of density
-CHUNK_MIN_TOKENS = int(os.getenv('CHUNK_MIN_TOKENS', 1000))
-# Entity density threshold: chunk if estimated density > this value
-# For JSON: elements per 1000 tokens > threshold * 1000 (e.g., 0.15 = 150 elements/1000 tokens)
-# For Text: capitalized words per 1000 tokens > threshold * 500 (e.g., 0.15 = 75 caps/1000 tokens)
-# Higher values = more conservative (less chunking), targets P95+ density cases
-# Examples that trigger chunking at 0.15: AWS cost data (12mo), bulk data imports, entity-dense JSON
-# Examples that DON'T chunk at 0.15: meeting transcripts, news articles, documentation
-CHUNK_DENSITY_THRESHOLD = float(os.getenv('CHUNK_DENSITY_THRESHOLD', 0.15))
+
+def graph_safe_attribute_values(attributes: dict[str, Any]) -> dict[str, Any]:
+    """Serialize nested attribute values for graph properties.
+
+    Nested values that are read from the graph are returned as JSON strings. Attribute extraction
+    decodes these values against the entity type.
+    """
+    return {
+        key: (
+            json.dumps(value, default=str)
+            if isinstance(value, dict)
+            or (isinstance(value, list) and any(isinstance(item, (dict, list)) for item in value))
+            else value
+        )
+        for key, value in attributes.items()
+    }
+
+
+def _invalid_attribute_fields(
+    model: type[BaseModel], attributes: dict[str, Any]
+) -> set[str] | None:
+    try:
+        model.model_validate(copy.deepcopy(attributes))
+    except ValidationError as error:
+        errors = error.errors()
+        if any(not item['loc'] for item in errors):
+            return None
+        return {str(item['loc'][0]) for item in errors}
+    except Exception:
+        return None
+    return set()
+
+
+def decode_nested_attribute_values(
+    attributes: dict[str, Any], model: type[BaseModel]
+) -> dict[str, Any]:
+    """Decode JSON-string attribute values that the model rejects as strings.
+
+    A value is decoded only when the JSON is a dict or a list, and the model accepts the
+    decoded value for that field. ``None`` from the check means that a validator raised
+    an error that is not a ``ValidationError``, so the field is treated as invalid.
+    """
+    decoded = dict(attributes)
+    for name in model.model_fields:
+        value = decoded.get(name)
+        if not isinstance(value, str):
+            continue
+        invalid = _invalid_attribute_fields(model, decoded)
+        if invalid is not None and name not in invalid:
+            continue
+        try:
+            parsed = json.loads(value)
+        except ValueError:
+            continue
+        if not isinstance(parsed, (dict, list)):
+            continue
+        candidate = {**decoded, name: parsed}
+        invalid_after = _invalid_attribute_fields(model, candidate)
+        if invalid_after is not None and name not in invalid_after:
+            decoded = candidate
+    return decoded
 
 
 def parse_db_date(input_date: neo4j_time.DateTime | str | None) -> datetime | None:
@@ -74,15 +108,12 @@ def parse_db_date(input_date: neo4j_time.DateTime | str | None) -> datetime | No
     return input_date
 
 
-def get_default_group_id(provider: GraphProvider) -> str:
-    """
-    This function differentiates the default group id based on the database type.
-    For most databases, the default group id is an empty string, while there are database types that require a specific default group id.
-    """
-    if provider == GraphProvider.FALKORDB:
-        return '_'
-    else:
-        return ''
+def default_edge_type_map(
+    edge_types: dict[str, type[BaseModel]] | None,
+) -> dict[tuple[str, str], list[str]]:
+    if edge_types is not None:
+        return {('Entity', 'Entity'): list(edge_types.keys())}
+    return {('Entity', 'Entity'): []}
 
 
 def lucene_sanitize(query: str) -> str:
@@ -133,7 +164,7 @@ async def semaphore_gather(
     *coroutines: Coroutine,
     max_coroutines: int | None = None,
 ) -> list[Any]:
-    semaphore = asyncio.Semaphore(max_coroutines or SEMAPHORE_LIMIT)
+    semaphore = asyncio.Semaphore(max_coroutines or DEFAULT_SEMAPHORE_LIMIT)
 
     async def _wrap_coroutine(coroutine):
         async with semaphore:
@@ -178,6 +209,23 @@ def validate_group_ids(group_ids: list[str] | None) -> bool:
         validate_group_id(group_id)
 
     return True
+
+
+def require_group_id(group_id: str | None) -> str:
+    """Validate and return a required group id."""
+    if group_id is None or group_id == '':
+        raise GroupIdValidationError(group_id)
+    validate_group_id(group_id)
+    return group_id
+
+
+def require_group_ids(group_ids: list[str] | None) -> list[str]:
+    """Validate and return a non-empty list of required group ids."""
+    if not group_ids:
+        raise GroupIdValidationError(None)
+    for group_id in group_ids:
+        require_group_id(group_id)
+    return group_ids
 
 
 def validate_node_labels(node_labels: list[str] | None) -> bool:
