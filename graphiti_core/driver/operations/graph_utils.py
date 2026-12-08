@@ -14,9 +14,12 @@ See the License for the specific language governing permissions and
 limitations under the License.
 """
 
+import logging
 from collections import defaultdict
 
 from pydantic import BaseModel
+
+logger = logging.getLogger(__name__)
 
 
 class Neighbor(BaseModel):
@@ -24,15 +27,20 @@ class Neighbor(BaseModel):
     edge_count: int
 
 
-def label_propagation(projection: dict[str, list[Neighbor]]) -> list[list[str]]:
+def label_propagation(
+    projection: dict[str, list[Neighbor]], max_sweeps: int | None = None
+) -> list[list[str]]:
     """Assign communities by neighbor edge counts until assignments stop changing.
 
     Ties select the community with the highest index. When the best weight is at
-    most 1, the node keeps the greater of the candidate and current indices.
+    most 1, the node keeps the greater of the candidate and current indices. The
+    algorithm stops after max_sweeps iterations when the assignments keep changing.
     """
     community_map = {uuid: i for i, uuid in enumerate(projection.keys())}
+    sweep_limit = max_sweeps if max_sweeps is not None else max(100, len(projection))
+    converged = False
 
-    while True:
+    for _ in range(sweep_limit):
         no_change = True
 
         for uuid, neighbors in projection.items():
@@ -58,7 +66,11 @@ def label_propagation(projection: dict[str, list[Neighbor]]) -> list[list[str]]:
                 no_change = False
 
         if no_change:
+            converged = True
             break
+
+    if not converged:
+        logger.warning('Label propagation did not converge after %d sweeps', sweep_limit)
 
     community_cluster_map: dict[int, list[str]] = defaultdict(list)
     for uuid, community in community_map.items():
