@@ -42,27 +42,22 @@ class OpenAIClient(BaseOpenAIClient):
     def __init__(
         self,
         config: LLMConfig | None = None,
-        cache: bool = False,
         client: typing.Any = None,
         max_tokens: int = DEFAULT_MAX_TOKENS,
-        reasoning: str = DEFAULT_REASONING,
-        verbosity: str = DEFAULT_VERBOSITY,
+        reasoning: str | None = DEFAULT_REASONING,
+        verbosity: str | None = DEFAULT_VERBOSITY,
     ):
         """
-        Initialize the OpenAIClient with the provided configuration, cache setting, and client.
+        Initialize the OpenAIClient with the provided configuration and client.
 
         Args:
             config (LLMConfig | None): The configuration for the LLM client, including API key, model, base URL, temperature, and max tokens.
-            cache (bool): Whether to use caching for responses. Defaults to False.
             client (Any | None): An optional async client instance to use. If not provided, a new AsyncOpenAI client is created.
         """
-        super().__init__(config, cache, max_tokens, reasoning, verbosity)
-
-        if config is None:
-            config = LLMConfig()
+        super().__init__(config, max_tokens, reasoning, verbosity)
 
         if client is None:
-            self.client = AsyncOpenAI(api_key=config.api_key, base_url=config.base_url)
+            self.client = AsyncOpenAI(api_key=self.config.api_key, base_url=self.config.base_url)
         else:
             self.client = client
 
@@ -77,7 +72,7 @@ class OpenAIClient(BaseOpenAIClient):
         verbosity: str | None = None,
     ):
         """Create a structured completion using OpenAI's beta parse API."""
-        # Reasoning models (GPT-5+ and o1/o3) don't support temperature.
+        # Reasoning models (GPT-5+ and o3) don't support temperature.
         is_reasoning_model = self._is_reasoning_model(model)
 
         request_kwargs = {
@@ -116,12 +111,9 @@ class OpenAIClient(BaseOpenAIClient):
         messages: list[ChatCompletionMessageParam],
         temperature: float | None,
         max_tokens: int,
-        response_model: type[BaseModel] | None = None,
-        reasoning: str | None = None,
-        verbosity: str | None = None,
     ):
         """Create a regular completion with JSON format."""
-        # Reasoning models (GPT-5+ and o1/o3) reject temperature.
+        # Reasoning models (GPT-5+ and o3) reject temperature.
         is_reasoning_model = self._is_reasoning_model(model)
 
         request_kwargs: dict[str, typing.Any] = {

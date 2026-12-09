@@ -15,7 +15,7 @@ limitations under the License.
 """
 
 from collections.abc import Callable
-from typing import Any, Literal, Protocol
+from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -57,13 +57,6 @@ class Message(BaseModel):
     def _validate_cache_breakpoints(self) -> 'Message':
         validate_cache_breakpoints(self.content, self.cache_breakpoints)
         return self
-
-
-class PromptVersion(Protocol):
-    def __call__(self, context: dict[str, Any]) -> list[Message]: ...
-
-
-PromptFunction = Callable[[dict[str, Any]], list[Message]]
 
 
 class SystemMessage(BaseModel):

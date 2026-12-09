@@ -60,18 +60,11 @@ class BaseOpenAIClient(LLMClient):
     def __init__(
         self,
         config: LLMConfig | None = None,
-        cache: bool = False,
         max_tokens: int = DEFAULT_MAX_TOKENS,
         reasoning: str | None = DEFAULT_REASONING,
         verbosity: str | None = DEFAULT_VERBOSITY,
     ):
-        if cache:
-            raise NotImplementedError('Caching is not implemented for OpenAI-based clients')
-
-        if config is None:
-            config = LLMConfig()
-
-        super().__init__(config, cache)
+        super().__init__(config)
         self.max_tokens = max_tokens
         self.reasoning = reasoning
         self.verbosity = verbosity
@@ -83,7 +76,6 @@ class BaseOpenAIClient(LLMClient):
         messages: list[ChatCompletionMessageParam],
         temperature: float | None,
         max_tokens: int,
-        response_model: type[BaseModel] | None = None,
     ) -> Any:
         """Create a completion using the specific client implementation."""
         pass
@@ -198,8 +190,8 @@ class BaseOpenAIClient(LLMClient):
 
     @staticmethod
     def _is_reasoning_model(model: str) -> bool:
-        """Return True for o1/o3 models and GPT models with major version 5 or later."""
-        if model.startswith(('o1', 'o3')):
+        """Return True for o3 models and GPT models with major version 5 or later."""
+        if model.startswith('o3'):
             return True
         version = re.match(r'gpt-(\d+)', model)
         return version is not None and int(version.group(1)) >= 5
@@ -277,7 +269,7 @@ class BaseOpenAIClient(LLMClient):
         max_tokens: int = DEFAULT_MAX_TOKENS,
         model_size: ModelSize = ModelSize.medium,
         *,
-        model: str | None = None,
+        model: str | None,
     ) -> tuple[dict[str, Any], int, int]:
         """Generate a response using the appropriate client implementation.
 
@@ -336,7 +328,6 @@ class BaseOpenAIClient(LLMClient):
         response_model: type[BaseModel] | None = None,
         max_tokens: int | None = None,
         model_size: ModelSize = ModelSize.medium,
-        group_id: str | None = None,
         prompt_name: str | None = None,
         *,
         attribute_extraction: bool = False,
@@ -353,7 +344,7 @@ class BaseOpenAIClient(LLMClient):
             max_tokens = self.max_tokens
 
         # Add multilingual extraction instructions
-        messages[0].content += get_extraction_language_instruction(group_id)
+        messages[0].content += get_extraction_language_instruction()
 
         # Wrap entire operation in tracing span
         with self.tracer.start_span('llm.generate') as span:
