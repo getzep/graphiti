@@ -27,30 +27,6 @@ class EdgeNotFoundError(GraphitiError):
         super().__init__(self.message)
 
 
-class EdgesNotFoundError(GraphitiError):
-    """Raised when a list of edges is not found."""
-
-    def __init__(self, uuids: list[str]):
-        self.message = f'None of the edges for {uuids} were found.'
-        super().__init__(self.message)
-
-
-class GroupsEdgesNotFoundError(GraphitiError):
-    """Raised when no edges are found for a list of group ids."""
-
-    def __init__(self, group_ids: list[str]):
-        self.message = f'no edges found for group ids {group_ids}'
-        super().__init__(self.message)
-
-
-class GroupsNodesNotFoundError(GraphitiError):
-    """Raised when no nodes are found for a list of group ids."""
-
-    def __init__(self, group_ids: list[str]):
-        self.message = f'no nodes found for group ids {group_ids}'
-        super().__init__(self.message)
-
-
 class NodeNotFoundError(GraphitiError):
     """Raised when a node is not found."""
 
@@ -60,7 +36,7 @@ class NodeNotFoundError(GraphitiError):
 
 
 class SearchRerankerError(GraphitiError):
-    """Raised when a node is not found."""
+    """Raised when distance reranking has no center node."""
 
     def __init__(self, text: str):
         self.message = text
@@ -86,7 +62,7 @@ class IdentityPropertyValidationError(GraphitiError):
 class GroupIdValidationError(GraphitiError):
     """Raised when a group_id contains invalid characters."""
 
-    def __init__(self, group_id: str):
+    def __init__(self, group_id: str | None):
         self.message = f'group_id "{group_id}" must contain only alphanumeric characters, dashes, or underscores'
         super().__init__(self.message)
 
@@ -132,12 +108,4 @@ class StaleCommitError(GraphitiError):
 
     def __init__(self, group_id: str, seq: int):
         self.message = f'commit attempt for ingestion unit {seq} of group {group_id} is stale'
-        super().__init__(self.message)
-
-
-class ChangeSetRejected(GraphitiError):
-    """Raised by a host hook to reject the change set of an ingestion unit before the write."""
-
-    def __init__(self, reason: str = 'change set rejected'):
-        self.message = reason
         super().__init__(self.message)

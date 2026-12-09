@@ -33,11 +33,15 @@ import pytest
 
 from graphiti_core.cross_encoder.client import CrossEncoderClient
 from graphiti_core.driver.driver import GraphDriver, GraphProvider
+from graphiti_core.driver.neptune_driver import NeptuneDriver
 from graphiti_core.embedder.client import EmbedderClient
+from graphiti_core.errors import GroupIdValidationError
 from graphiti_core.graphiti import Graphiti
 from graphiti_core.graphiti_types import GraphitiClients
 from graphiti_core.llm_client import LLMClient
 from graphiti_core.tracer import Tracer
+from tests.graphiti_test_helpers import make_bare_graphiti
+from tests.llm_runtime_helpers import make_llm_runtime
 
 pytest_plugins = ('pytest_asyncio',)
 
@@ -55,6 +59,51 @@ class FakeDriver(GraphDriver):
     def __init__(self, database: str = 'default_db'):
         self._database = database
         self.clone_calls: list[str] = []
+        self._operations = Mock()
+
+    @property
+    def entity_node_ops(self) -> Any:
+        return self._operations
+
+    @property
+    def episode_node_ops(self) -> Any:
+        return self._operations
+
+    @property
+    def community_node_ops(self) -> Any:
+        return self._operations
+
+    @property
+    def saga_node_ops(self) -> Any:
+        return self._operations
+
+    @property
+    def entity_edge_ops(self) -> Any:
+        return self._operations
+
+    @property
+    def episodic_edge_ops(self) -> Any:
+        return self._operations
+
+    @property
+    def community_edge_ops(self) -> Any:
+        return self._operations
+
+    @property
+    def has_episode_edge_ops(self) -> Any:
+        return self._operations
+
+    @property
+    def next_episode_edge_ops(self) -> Any:
+        return self._operations
+
+    @property
+    def search_ops(self) -> Any:
+        return self._operations
+
+    @property
+    def graph_ops(self) -> Any:
+        return self._operations
 
     def clone(self, database: str) -> 'FakeDriver':
         self.clone_calls.append(database)
@@ -85,27 +134,22 @@ def _make_graphiti(database: str = 'default_db') -> tuple[Graphiti, FakeDriver]:
     driver = FakeDriver(database=database)
     clients = GraphitiClients(  # type: ignore[call-arg]
         driver=driver,
-        llm_client=Mock(spec=LLMClient),
+        llm_runtime=make_llm_runtime(Mock(spec=LLMClient)),
         embedder=Mock(spec=EmbedderClient),
         cross_encoder=Mock(spec=CrossEncoderClient),
         tracer=Mock(spec=Tracer),
     )
-    graphiti = Graphiti.__new__(Graphiti)
+    graphiti = make_bare_graphiti()
     graphiti.driver = driver
     graphiti.clients = clients
     return graphiti, driver
 
 
-def test_resolve_request_scope_none_group_id_reuses_shared_driver():
+def test_resolve_request_scope_rejects_missing_group_id():
     graphiti, driver = _make_graphiti()
 
-    group_id, scoped_driver, scoped_clients = graphiti._resolve_request_scope(None)
-
-    # Default group id for Neo4j is the empty string.
-    assert group_id == ''
-    # No clone occurred and the shared instances are reused as-is.
-    assert scoped_driver is driver
-    assert scoped_clients is graphiti.clients
+    with pytest.raises(GroupIdValidationError):
+        graphiti._resolve_request_scope(None)
     assert driver.clone_calls == []
 
 
@@ -118,6 +162,21 @@ def test_resolve_request_scope_matching_group_id_reuses_shared_driver():
     assert scoped_driver is driver
     assert scoped_clients is graphiti.clients
     assert driver.clone_calls == []
+
+
+def test_resolve_request_scope_supports_neptune_without_database_attribute():
+    graphiti, _ = _make_graphiti()
+    driver = NeptuneDriver.__new__(NeptuneDriver)
+    driver.clone = Mock(return_value=driver)
+    graphiti.driver = driver
+    graphiti.clients = graphiti.clients.model_copy(update={'driver': driver})
+
+    group_id, scoped_driver, scoped_clients = graphiti._resolve_request_scope('tenant_a')
+
+    assert group_id == 'tenant_a'
+    assert scoped_driver is driver
+    assert scoped_clients.driver is driver
+    driver.clone.assert_called_once_with(database='tenant_a')
 
 
 def test_resolve_request_scope_different_group_id_does_not_mutate_shared_state():
