@@ -1,27 +1,21 @@
 # syntax=docker/dockerfile:1
-# Combined FalkorDB + Graphiti MCP Server Image
-# This extends the official FalkorDB image to include the MCP server
+# The image adds a uv-managed Python and the MCP environment to the FalkorDB image.
+# It does not run apt, because FalkorDB removes perl, which apt package scripts need.
 
-FROM falkordb/falkordb:latest AS falkordb-base
+FROM falkordb/falkordb:latest
 
-# Install Python and system dependencies
-# Note: Debian 13 "trixie" (FalkorDB base) ships with Python 3.13.
-# procps is omitted: its postinst runs update-rc.d (a perl script), and the
-# FalkorDB base image no longer ships perl (purged upstream for CVE reduction).
-RUN apt-get update && apt-get install -y --no-install-recommends \
-    python3 \
-    python3-dev \
-    python3-pip \
-    curl \
-    ca-certificates \
-    && rm -rf /var/lib/apt/lists/*
+# Copy uv into the image
+COPY --from=ghcr.io/astral-sh/uv:latest /uv /uvx /usr/local/bin/
 
-# Install uv for Python package management
-ADD https://astral.sh/uv/install.sh /uv-installer.sh
-RUN sh /uv-installer.sh && rm /uv-installer.sh
+# Configure uv for optimal Docker usage
+ENV UV_COMPILE_BYTECODE=1 \
+    UV_LINK_MODE=copy \
+    UV_PYTHON_INSTALL_DIR=/opt/python \
+    UV_PYTHON_PREFERENCE=only-managed \
+    UV_PYTHON=3.13
 
-# Add uv to PATH
-ENV PATH="/root/.local/bin:${PATH}"
+# Download the uv-managed CPython build, not a registry package.
+RUN uv python install 3.13
 
 # Install Socket Firewall (sfw) for dependency fetches when SOCKET_API_KEY is
 # provided as a BuildKit secret. Community builds without the secret fall back
@@ -33,23 +27,19 @@ RUN set -eux; \
       arm64) SFW_ARCH=arm64 ;; \
       *) echo "unsupported TARGETARCH=${TARGETARCH}" >&2; exit 1 ;; \
     esac; \
-    curl -fsSL --retry 3 --proto '=https' --tlsv1.2 \
-      "https://github.com/SocketDev/firewall-release/releases/latest/download/sfw-linux-${SFW_ARCH}" \
-      -o /usr/local/bin/sfw; \
+    sfw_url="https://github.com/SocketDev/firewall-release/releases/latest/download/sfw-linux-${SFW_ARCH}"; \
+    for attempt in 1 2 3; do \
+      "$(uv python find 3.13)" -c "import sys, urllib.request; urllib.request.urlretrieve(sys.argv[1], sys.argv[2])" "$sfw_url" /usr/local/bin/sfw && break; \
+      if [ "$attempt" = 3 ]; then echo "sfw download failed" >&2; exit 1; fi; \
+      sleep 5; \
+    done; \
     chmod +x /usr/local/bin/sfw
-
-# Configure uv for optimal Docker usage
-ENV UV_COMPILE_BYTECODE=1 \
-    UV_LINK_MODE=copy \
-    UV_PYTHON_DOWNLOADS=never \
-    SERVER__HOST="0.0.0.0" \
-    PYTHONUNBUFFERED=1
 
 # Set up MCP server directory
 WORKDIR /app/mcp
 
 # Accept graphiti-core version as build argument
-ARG GRAPHITI_CORE_VERSION=0.29.1
+ARG GRAPHITI_CORE_VERSION=0.32.0
 ARG SOCKET_FIREWALL_ENABLED=false
 # Unique per release run so enforced builds re-resolve and re-download instead
 # of reusing cached layers, which sfw would never see.
@@ -58,8 +48,7 @@ ARG SOCKET_SCAN_ID=
 # Copy project files for dependency installation
 COPY pyproject.toml uv.lock ./
 
-# Remove the local path override for graphiti-core in Docker builds
-# and regenerate lock file to match the PyPI version.
+# Pin graphiti-core to GRAPHITI_CORE_VERSION and regenerate the lock file.
 # When socket_api_key is mounted (official releases), route through sfw.
 RUN --mount=type=secret,id=socket_api_key \
     set -eu; \
@@ -78,7 +67,6 @@ RUN --mount=type=secret,id=socket_api_key \
       echo "socket_api_key absent; installing without Socket Firewall"; \
       UV_CMD="uv"; \
     fi; \
-    sed -i '/\[tool\.uv\.sources\]/,/graphiti-core/d' pyproject.toml; \
     if [ -n "${GRAPHITI_CORE_VERSION}" ]; then \
       sed -i "s/graphiti-core\[falkordb\][>=]\+[0-9]\+\.[0-9]\+\.[0-9]\+/graphiti-core[falkordb]==${GRAPHITI_CORE_VERSION}/" pyproject.toml; \
     fi; \
@@ -107,10 +95,7 @@ RUN --mount=type=cache,target=/root/.cache/uv \
       echo "socket_api_key absent; installing without Socket Firewall"; \
       UV_CMD="uv"; \
     fi; \
-    $UV_CMD sync --no-group dev --extra providers --extra azure
-
-# Store graphiti-core version
-RUN echo "${GRAPHITI_CORE_VERSION}" > /app/mcp/.graphiti-core-version
+    $UV_CMD sync --no-group dev --extra providers
 
 # Copy MCP server application code
 COPY main.py ./
@@ -119,6 +104,12 @@ COPY config/ ./config/
 
 # Copy FalkorDB combined config (uses localhost since both services in same container)
 COPY config/config-docker-falkordb-combined.yaml /app/mcp/config/config.yaml
+
+ENV PATH="/app/mcp/.venv/bin:${PATH}" \
+    SERVER__HOST="0.0.0.0" \
+    PYTHONUNBUFFERED=1
+
+WORKDIR /app/mcp
 
 # Create log and data directories
 RUN mkdir -p /var/log/graphiti /var/lib/falkordb/data
@@ -163,12 +154,13 @@ fi
 # Start MCP server in foreground
 echo "Starting MCP server..."
 cd /app/mcp
-exec /root/.local/bin/uv run --no-sync main.py
+exec /app/mcp/.venv/bin/python main.py
 EOF
 
 RUN chmod +x /start-services.sh
 
 # Add Docker labels with version information
+ARG GRAPHITI_CORE_VERSION=0.32.0
 ARG MCP_SERVER_VERSION=1.1.3
 ARG BUILD_DATE
 ARG VCS_REF

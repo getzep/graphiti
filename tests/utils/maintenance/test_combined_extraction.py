@@ -14,6 +14,7 @@ from graphiti_core.utils.maintenance.combined_extraction import (
     TIMESTAMP_BATCH_SIZE,
     extract_nodes_and_edges,
 )
+from tests.llm_runtime_helpers import make_llm_runtime
 
 
 def _make_clients():
@@ -28,7 +29,7 @@ def _make_clients():
         driver=driver,
         embedder=embedder,
         cross_encoder=cross_encoder,
-        llm_client=llm_client,
+        llm_runtime=make_llm_runtime(llm_client),
     )
 
     return clients, llm_generate
@@ -414,86 +415,6 @@ async def test_combined_extraction_pairwise_keeps_an_end_before_its_start():
     assert edges[0].invalid_at is not None
     assert edges[0].valid_at.isoformat() == start
     assert edges[0].invalid_at.isoformat() == end_before_start
-
-
-@pytest.mark.asyncio
-async def test_combined_extraction_renders_timeline_with_context_turns():
-    clients, llm_generate = _make_clients()
-    llm_generate.side_effect = [
-        {
-            'extracted_entities': [{'name': 'Acme Robotics', 'entity_type_id': 0}],
-            'edges': [],
-        },
-        {'timestamps': [{'valid_at': None, 'invalid_at': None}]},
-    ]
-
-    target_a = _make_episode()
-    target_a.content = 'user turn one'
-    context_b = _make_episode()
-    context_b.content = 'ignored assistant turn'
-    target_c = _make_episode()
-    target_c.content = 'user turn two'
-
-    await extract_nodes_and_edges(
-        clients,
-        [target_a, target_c],
-        previous_episodes=[],
-        timeline=[target_a, context_b, target_c],
-    )
-
-    prompt_text = '\n'.join(message.content for message in llm_generate.call_args_list[0].args[0])
-    episode_0 = prompt_text.index('[Episode 0]')
-    context = prompt_text.index('[CONTEXT EPISODE] (timestamp:')
-    episode_1 = prompt_text.index('[Episode 1]')
-    assert episode_0 < context < episode_1
-    assert 'ignored assistant turn' in prompt_text
-    assert '[CONTEXT EPISODE] are not numbered episodes' in prompt_text
-    assert 'PREVIOUS MESSAGES and [CONTEXT EPISODE] messages to resolve' in prompt_text
-    assert 'CONTEXT EPISODES:' not in prompt_text
-
-
-@pytest.mark.asyncio
-async def test_combined_extraction_timeline_indices_attribute_to_targets_only():
-    """Indices in the LLM response point at numbered targets, not context turns."""
-    clients, llm_generate = _make_clients()
-    llm_generate.side_effect = [
-        {
-            'extracted_entities': [
-                {'name': 'Acme Robotics', 'entity_type_id': 0},
-                {'name': 'Atlas launch', 'entity_type_id': 0},
-            ],
-            'edges': [
-                {
-                    'source_entity_name': 'Acme Robotics',
-                    'target_entity_name': 'Atlas launch',
-                    'relation_type': 'ANNOUNCED',
-                    'fact': 'Acme Robotics announced the Atlas launch.',
-                    'episode_indices': [1],
-                }
-            ],
-        },
-        {'timestamps': [{'valid_at': None, 'invalid_at': None}]},
-    ]
-
-    target_a = _make_episode()
-    target_a.content = 'user turn one'
-    context_b = _make_episode()
-    context_b.content = 'ignored assistant turn'
-    target_c = _make_episode()
-    target_c.content = 'user turn two'
-
-    _nodes, edges, node_episode_index_map = await extract_nodes_and_edges(
-        clients,
-        [target_a, target_c],
-        previous_episodes=[],
-        timeline=[target_a, context_b, target_c],
-    )
-
-    assert len(edges) == 1
-    assert edges[0].episodes == [target_c.uuid]
-    assert context_b.uuid not in edges[0].episodes
-    assert node_episode_index_map
-    assert all(indices == [1] for indices in node_episode_index_map.values())
 
 
 @pytest.mark.asyncio

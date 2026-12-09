@@ -71,7 +71,7 @@ async def test_analysis_failure_releases_the_position(monkeypatch):
     unit_1 = await h.admit('u1')
 
     with pytest.raises(RuntimeError):
-        await analyze_episode(h.graphiti, h.store, h.config, unit_1)
+        await analyze_episode(h.graphiti, h.store, unit_1)
 
     assert status(h, unit_1.seq) == STATUS_FAILED
     assert h.graph.nodes == {}
@@ -84,7 +84,6 @@ async def test_analysis_failure_releases_the_position(monkeypatch):
 async def test_admission_lease_expiry_fails_the_holder(monkeypatch):
     clock = FakeClock()
     h = Harness(monkeypatch, clock=clock)
-    h.graphiti.retrieve_episodes = AsyncMock(return_value=[])
     # Unit 1 gets the admit lease and stops.
     stopped = await h.store.begin_admit(GROUP, 'u1', h.config.lease_seconds)
     assert await h.store.begin_admit(GROUP, 'u2', h.config.lease_seconds) is None
@@ -153,7 +152,9 @@ def patch_bulk_context(monkeypatch) -> None:
     monkeypatch.setattr(
         phases,
         'retrieve_previous_episodes_bulk',
-        AsyncMock(side_effect=lambda driver, episodes, **kwargs: [(e, []) for e in episodes]),
+        AsyncMock(
+            side_effect=lambda driver, episodes, **kwargs: [(episode, []) for episode in episodes]
+        ),
     )
 
 
@@ -552,11 +553,11 @@ async def test_second_analysis_of_a_unit_does_not_fail_the_unit(monkeypatch):
     )
     h.graphiti._extract_and_resolve_edges = AsyncMock(return_value=([], [], []))
     unit = await h.admit('u1')
-    first = await analyze_episode(h.graphiti, h.store, h.config, unit)
+    first = await analyze_episode(h.graphiti, h.store, unit)
 
     # A retry of the analysis task gets an error, and the unit keeps its position.
     with pytest.raises(StaleCommitError):
-        await analyze_episode(h.graphiti, h.store, h.config, unit)
+        await analyze_episode(h.graphiti, h.store, unit)
 
     assert status(h, unit.seq) == STATUS_ANALYZED
     result = await h.commit(unit, first)

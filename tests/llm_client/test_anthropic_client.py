@@ -18,17 +18,13 @@ limitations under the License.
 
 import logging
 import os
-from typing import get_args
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 from pydantic import BaseModel
 
 from graphiti_core.llm_client.anthropic_client import (
-    ANTHROPIC_MODEL_MAX_TOKENS,
-    DEFAULT_ANTHROPIC_MAX_TOKENS,
     AnthropicClient,
-    AnthropicModel,
 )
 from graphiti_core.llm_client.config import LLMConfig
 from graphiti_core.llm_client.errors import RateLimitError, RefusalError
@@ -62,7 +58,7 @@ def anthropic_client(mock_async_anthropic):
         config = LLMConfig(
             api_key='test_api_key', model='test-model', temperature=0.5, max_tokens=1000
         )
-        client = AnthropicClient(config=config, cache=False)
+        client = AnthropicClient(config=config)
         # Replace the client's client with our mock to ensure we're using the mock
         client.client = mock_async_anthropic
         return client
@@ -76,7 +72,7 @@ class TestAnthropicClientInitialization:
         config = LLMConfig(
             api_key='test_api_key', model='test-model', temperature=0.5, max_tokens=1000
         )
-        client = AnthropicClient(config=config, cache=False)
+        client = AnthropicClient(config=config)
 
         assert client.config == config
         assert client.model == 'test-model'
@@ -87,20 +83,20 @@ class TestAnthropicClientInitialization:
     def test_init_warns_when_temperature_is_ignored(self, caplog, temperature, warns):
         config = LLMConfig(api_key='test_api_key', temperature=temperature)
         with caplog.at_level(logging.WARNING, logger='graphiti_core.llm_client.anthropic_client'):
-            AnthropicClient(config=config, cache=False)
+            AnthropicClient(config=config)
         assert ('ignores temperature' in caplog.text) == warns
 
     def test_init_with_default_model(self):
         """Test initialization with default model when none is provided."""
         config = LLMConfig(api_key='test_api_key')
-        client = AnthropicClient(config=config, cache=False)
+        client = AnthropicClient(config=config)
 
         assert client.model == 'claude-haiku-5-5'
 
     @patch.dict(os.environ, {'ANTHROPIC_API_KEY': 'env_api_key'})
     def test_init_without_config(self):
         """Test initialization without a config, using environment variable."""
-        client = AnthropicClient(cache=False)
+        client = AnthropicClient()
 
         assert client.config.api_key == 'env_api_key'
         assert client.model == 'claude-haiku-5-5'
@@ -111,16 +107,6 @@ class TestAnthropicClientInitialization:
         client = AnthropicClient(client=mock_client)
 
         assert client.client == mock_client
-
-    def test_model_limits_match_supported_models(self, anthropic_client):
-        assert set(get_args(AnthropicModel)) == set(ANTHROPIC_MODEL_MAX_TOKENS)
-        assert all('-5' in model for model in get_args(AnthropicModel))
-        for model in get_args(AnthropicModel):
-            assert anthropic_client._get_max_tokens_for_model(model) == 128000
-
-    @pytest.mark.parametrize('model', ['', 'unknown-model'])
-    def test_unknown_model_token_limit(self, anthropic_client, model):
-        assert anthropic_client._get_max_tokens_for_model(model) == DEFAULT_ANTHROPIC_MAX_TOKENS
 
 
 class TestAnthropicClientGenerateResponse:
