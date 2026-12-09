@@ -130,6 +130,8 @@ class AzureOpenAILLMClient(BaseOpenAIClient):
         For reasoning models (responses.parse): uses response.output_text
         For regular models (beta.chat.completions.parse): uses response.choices[0].message.parsed
         """
+        self._check_truncation(response)
+
         # Check if this is a ParsedChatCompletion (from beta.chat.completions.parse)
         if hasattr(response, 'choices') and response.choices:
             # Standard ParsedChatCompletion format

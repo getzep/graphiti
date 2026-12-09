@@ -26,7 +26,7 @@ from pydantic import BaseModel, ValidationError
 from ..prompts.models import Message
 from .client import LLMClient
 from .config import DEFAULT_MAX_TOKENS, DEFAULT_TEMPERATURE, LLMConfig, ModelSize
-from .errors import RateLimitError, RefusalError
+from .errors import OutputTruncatedError, RateLimitError, RefusalError
 
 if TYPE_CHECKING:
     import anthropic
@@ -213,12 +213,17 @@ class AnthropicClient(LLMClient):
                 tool_choice=tool_choice,
             )
 
-            # Extract token usage from the response
-            input_tokens = 0
-            output_tokens = 0
-            if hasattr(result, 'usage') and result.usage:
-                input_tokens = getattr(result.usage, 'input_tokens', 0) or 0
-                output_tokens = getattr(result.usage, 'output_tokens', 0) or 0
+            # Extract and record token usage immediately before stop_reason or parsing checks
+            usage = getattr(result, 'usage', None)
+            input_tokens = self._coerce_token_count(getattr(usage, 'input_tokens', 0))
+            output_tokens = self._coerce_token_count(getattr(usage, 'output_tokens', 0))
+            self._record_attempt_usage(input_tokens, output_tokens)
+
+            if getattr(result, 'stop_reason', None) == 'max_tokens':
+                raise OutputTruncatedError(
+                    f'Output length exceeded max tokens ({max_creation_tokens})',
+                    max_tokens=max_creation_tokens,
+                )
 
             # Extract the tool output from the response
             for content_item in result.content:
@@ -307,23 +312,19 @@ class AnthropicClient(LLMClient):
             retry_count = 0
             max_retries = 2
             last_error: Exception | None = None
-            total_input_tokens = 0
-            total_output_tokens = 0
 
             while retry_count <= max_retries:
                 try:
-                    response, input_tokens, output_tokens = await self._generate_response(
-                        messages,
-                        response_model,
-                        max_tokens,
-                        model_size,
-                        model=model,
-                    )
-                    total_input_tokens += input_tokens
-                    total_output_tokens += output_tokens
-
-                    # Record token usage
-                    self.token_tracker.record(prompt_name, total_input_tokens, total_output_tokens)
+                    with self._track_attempt_usage(prompt_name) as recorded:
+                        response, input_tokens, output_tokens = await self._generate_response(
+                            messages,
+                            response_model,
+                            max_tokens,
+                            model_size,
+                            model=model,
+                        )
+                    if not recorded[0]:
+                        self.token_tracker.record(prompt_name, input_tokens, output_tokens)
 
                     # If we have a response_model, attempt to validate the response
                     if response_model is not None:
@@ -334,9 +335,9 @@ class AnthropicClient(LLMClient):
                     # If no validation needed, return the response
                     return response
 
-                except (RateLimitError, RefusalError):
+                except (RateLimitError, RefusalError, OutputTruncatedError) as e:
                     # These errors should not trigger retries
-                    span.set_status('error', str(last_error))
+                    span.set_status('error', str(e))
                     raise
                 except Exception as e:
                     last_error = e

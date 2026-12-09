@@ -27,7 +27,7 @@ from graphiti_core.llm_client.anthropic_client import (
     AnthropicClient,
 )
 from graphiti_core.llm_client.config import LLMConfig
-from graphiti_core.llm_client.errors import RateLimitError, RefusalError
+from graphiti_core.llm_client.errors import OutputTruncatedError, RateLimitError, RefusalError
 from graphiti_core.prompts.models import Message
 
 
@@ -260,6 +260,108 @@ class TestAnthropicClientGenerateResponse:
         # Should have called create twice due to retry
         assert mock_async_anthropic.messages.create.call_count == 2
         assert result['test_field'] == 'correct_value'
+
+    @pytest.mark.asyncio
+    async def test_validation_error_retry_does_not_double_count_tokens(
+        self, anthropic_client, mock_async_anthropic
+    ):
+        """Failed Pydantic validation followed by success must record each attempt once."""
+        content_item1 = MagicMock()
+        content_item1.type = 'tool_use'
+        content_item1.input = {'wrong_field': 'wrong_value'}
+
+        content_item2 = MagicMock()
+        content_item2.type = 'tool_use'
+        content_item2.input = {'test_field': 'correct_value'}
+
+        mock_response1 = MagicMock()
+        mock_response1.stop_reason = 'tool_use'
+        mock_response1.content = [content_item1]
+        mock_response1.usage = MagicMock(input_tokens=11, output_tokens=2)
+
+        mock_response2 = MagicMock()
+        mock_response2.stop_reason = 'tool_use'
+        mock_response2.content = [content_item2]
+        mock_response2.usage = MagicMock(input_tokens=20, output_tokens=3)
+
+        mock_async_anthropic.messages.create.side_effect = [mock_response1, mock_response2]
+
+        messages = [Message(role='user', content='Test message')]
+        await anthropic_client.generate_response(
+            messages, response_model=ResponseModel, prompt_name='test_prompt'
+        )
+
+        usage = anthropic_client.token_tracker.get_usage()['test_prompt']
+        assert usage.call_count == 2
+        assert usage.total_input_tokens == 31
+        assert usage.total_output_tokens == 5
+
+    @pytest.mark.asyncio
+    async def test_text_parse_failure_retry_records_both_attempts(
+        self, anthropic_client, mock_async_anthropic
+    ):
+        """Text fallback parse errors must still record usage for the billed failed attempt."""
+        content_item1 = MagicMock()
+        content_item1.type = 'text'
+        content_item1.text = 'not json'
+
+        content_item2 = MagicMock()
+        content_item2.type = 'text'
+        content_item2.text = '{"test_field": "ok"}'
+
+        mock_response1 = MagicMock()
+        mock_response1.stop_reason = 'end_turn'
+        mock_response1.content = [content_item1]
+        mock_response1.usage = MagicMock(input_tokens=11, output_tokens=2)
+
+        mock_response2 = MagicMock()
+        mock_response2.stop_reason = 'end_turn'
+        mock_response2.content = [content_item2]
+        mock_response2.usage = MagicMock(input_tokens=20, output_tokens=3)
+
+        mock_async_anthropic.messages.create.side_effect = [mock_response1, mock_response2]
+
+        messages = [Message(role='user', content='Test message')]
+        result = await anthropic_client.generate_response(
+            messages, response_model=ResponseModel, prompt_name='test_prompt'
+        )
+
+        assert result['test_field'] == 'ok'
+        usage = anthropic_client.token_tracker.get_usage()['test_prompt']
+        assert usage.call_count == 2
+        assert usage.total_input_tokens == 31
+        assert usage.total_output_tokens == 5
+
+    @pytest.mark.asyncio
+    async def test_max_tokens_truncation_raises_without_retry_and_records_tokens(
+        self, anthropic_client, mock_async_anthropic
+    ):
+        """A stop_reason='max_tokens' response must fail fast instead of resending unchanged."""
+        content_item = MagicMock()
+        content_item.type = 'tool_use'
+        content_item.input = {'wrong_field': 'truncated'}
+
+        mock_response = MagicMock()
+        mock_response.stop_reason = 'max_tokens'
+        mock_response.content = [content_item]
+        mock_response.usage = MagicMock(input_tokens=15, output_tokens=64)
+        mock_async_anthropic.messages.create.return_value = mock_response
+
+        messages = [Message(role='user', content='Test message')]
+        with pytest.raises(OutputTruncatedError) as exc_info:
+            await anthropic_client.generate_response(
+                messages,
+                response_model=ResponseModel,
+                max_tokens=64,
+                prompt_name='test_prompt',
+            )
+
+        assert exc_info.value.max_tokens == 64
+        mock_async_anthropic.messages.create.assert_called_once()
+        usage = anthropic_client.token_tracker.get_usage()['test_prompt']
+        assert usage.call_count == 1
+        assert usage.total_input_tokens == 15
+        assert usage.total_output_tokens == 64
 
 
 if __name__ == '__main__':

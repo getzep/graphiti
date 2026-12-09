@@ -137,8 +137,6 @@ The codebase supports multiple LLM providers but works best with services suppor
 **OpenAI Models:**
 - **GPT-6 Family** (Reasoning models):
   - `gpt-6-luna` - Default OpenAI model; Graphiti sends reasoning effort `none` and turns off prompt caching
-- **GPT-5 Family** (Reasoning models, require temperature=0):
-  - `gpt-5-mini` - Fast reasoning model
 - **GPT-4.1 Family** (Standard models):
   - `gpt-4.1` - Full capability model
   - `gpt-4.1-mini` - Efficient model for most tasks

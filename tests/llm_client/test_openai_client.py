@@ -1,3 +1,6 @@
+from types import SimpleNamespace
+
+import openai
 import pytest
 from pydantic import BaseModel
 
@@ -5,12 +8,14 @@ from graphiti_core.cross_encoder.openai_reranker_client import (
     DEFAULT_MODEL as DEFAULT_RERANKER_MODEL,
 )
 from graphiti_core.llm_client.config import LLMConfig, ModelSize
+from graphiti_core.llm_client.errors import OutputTruncatedError
 from graphiti_core.llm_client.openai_base_client import (
     DEFAULT_MODEL,
     DEFAULT_REASONING,
     BaseOpenAIClient,
 )
 from graphiti_core.llm_client.openai_client import OpenAIClient
+from graphiti_core.prompts.models import Message
 from tests.llm_client.openai_fakes import DummyChat, DummyResponses
 
 
@@ -285,3 +290,135 @@ async def test_create_completion_keeps_temperature_for_non_reasoning_model():
 
     call_args = dummy.chat.completions.create_calls[0]
     assert call_args['temperature'] == 0.4
+
+
+@pytest.mark.asyncio
+async def test_responses_incomplete_max_output_tokens_raises_without_retry():
+    class IncompleteResponses(DummyResponses):
+        async def parse(self, **kwargs):
+            self.parse_calls.append(kwargs)
+            return SimpleNamespace(
+                status='incomplete',
+                incomplete_details=SimpleNamespace(reason='max_output_tokens'),
+                output_text='{"foo": "trunc',
+                usage=SimpleNamespace(input_tokens=14, output_tokens=32),
+            )
+
+    dummy = DummyOpenAIClient()
+    dummy.responses = IncompleteResponses()
+    client = OpenAIClient(config=LLMConfig(), client=dummy)
+
+    with pytest.raises(OutputTruncatedError) as exc_info:
+        await client.generate_response(
+            [Message(role='user', content='hi')],
+            response_model=DummyResponseModel,
+            max_tokens=32,
+            prompt_name='test_prompt',
+        )
+
+    assert exc_info.value.max_tokens == 32
+    assert len(dummy.responses.parse_calls) == 1
+    usage = client.token_tracker.get_usage()['test_prompt']
+    assert usage.call_count == 1
+    assert usage.total_input_tokens == 14
+    assert usage.total_output_tokens == 32
+
+
+@pytest.mark.asyncio
+async def test_length_finish_reason_error_raises_output_truncated_without_retry():
+    class LengthErrorResponses(DummyResponses):
+        async def parse(self, **kwargs):
+            self.parse_calls.append(kwargs)
+            completion = SimpleNamespace(usage=SimpleNamespace(input_tokens=9, output_tokens=48))
+            raise openai.LengthFinishReasonError(completion=completion)  # type: ignore[arg-type]
+
+    dummy = DummyOpenAIClient()
+    dummy.responses = LengthErrorResponses()
+    client = OpenAIClient(config=LLMConfig(), client=dummy)
+
+    with pytest.raises(OutputTruncatedError) as exc_info:
+        await client.generate_response(
+            [Message(role='user', content='hi')],
+            response_model=DummyResponseModel,
+            max_tokens=48,
+            prompt_name='test_prompt',
+        )
+
+    assert exc_info.value.max_tokens == 48
+    assert len(dummy.responses.parse_calls) == 1
+    usage = client.token_tracker.get_usage()['test_prompt']
+    assert usage.call_count == 1
+    assert usage.total_input_tokens == 9
+    assert usage.total_output_tokens == 48
+
+
+@pytest.mark.asyncio
+async def test_chat_finish_reason_length_raises_without_retry():
+    class LengthChat(DummyChat):
+        def __init__(self):
+            super().__init__()
+
+            async def create(**kwargs):
+                self.completions.create_calls.append(kwargs)
+                return SimpleNamespace(
+                    choices=[
+                        SimpleNamespace(
+                            finish_reason='length',
+                            message=SimpleNamespace(content='{"partial": '),
+                        )
+                    ],
+                    usage=SimpleNamespace(prompt_tokens=12, completion_tokens=24),
+                )
+
+            self.completions.create = create  # type: ignore[method-assign]
+
+    dummy = DummyOpenAIClient()
+    dummy.chat = LengthChat()
+    client = OpenAIClient(config=LLMConfig(), client=dummy)
+
+    with pytest.raises(OutputTruncatedError) as exc_info:
+        await client.generate_response(
+            [Message(role='user', content='hi')],
+            max_tokens=24,
+            prompt_name='test_prompt',
+        )
+
+    assert exc_info.value.max_tokens == 24
+    assert len(dummy.chat.completions.create_calls) == 1
+    usage = client.token_tracker.get_usage()['test_prompt']
+    assert usage.call_count == 1
+    assert usage.total_input_tokens == 12
+    assert usage.total_output_tokens == 24
+
+
+@pytest.mark.asyncio
+async def test_failed_parse_retry_records_usage_for_all_attempts():
+    class FlakyResponses(DummyResponses):
+        async def parse(self, **kwargs):
+            self.parse_calls.append(kwargs)
+            if len(self.parse_calls) == 1:
+                return SimpleNamespace(
+                    output_text='not json',
+                    usage=SimpleNamespace(input_tokens=11, output_tokens=2),
+                )
+            return SimpleNamespace(
+                output_text='{"foo": "bar"}',
+                usage=SimpleNamespace(input_tokens=20, output_tokens=3),
+            )
+
+    dummy = DummyOpenAIClient()
+    dummy.responses = FlakyResponses()
+    client = OpenAIClient(config=LLMConfig(), client=dummy)
+
+    result = await client.generate_response(
+        [Message(role='user', content='hi')],
+        response_model=DummyResponseModel,
+        prompt_name='test_prompt',
+    )
+
+    assert result == {'foo': 'bar'}
+    assert len(dummy.responses.parse_calls) == 2
+    usage = client.token_tracker.get_usage()['test_prompt']
+    assert usage.call_count == 2
+    assert usage.total_input_tokens == 31
+    assert usage.total_output_tokens == 5
