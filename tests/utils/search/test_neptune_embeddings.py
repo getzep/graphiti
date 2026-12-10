@@ -20,10 +20,11 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 
 from graphiti_core.driver.driver import GraphDriver, GraphProvider
+from graphiti_core.driver.operations.search_ops import SearchOperations
 from graphiti_core.edges import EntityEdge
 from graphiti_core.nodes import CommunityNode, EntityNode
 from graphiti_core.search.search import node_search
-from graphiti_core.search.search_config import NodeReranker, NodeSearchConfig, NodeSearchMethod
+from graphiti_core.search.search_config import NodeSearchConfig, Reranker, SearchMethod
 from graphiti_core.search.search_filters import SearchFilters
 from graphiti_core.search.search_utils import (
     get_embeddings_for_communities,
@@ -57,8 +58,7 @@ async def test_embedding_loaders_return_numeric_vectors_for_mmr(embedding_loader
     values = ['1.0', '0.0', '-2.5e-1'] if provider == GraphProvider.NEPTUNE else [1.0, 0.0, -0.25]
     driver = MagicMock(spec=GraphDriver)
     driver.provider = provider
-    driver.graph_operations_interface = None
-    driver.search_interface = None
+    driver.search_ops = SearchOperations()
     driver.execute_query = AsyncMock(
         return_value=(
             [
@@ -86,8 +86,7 @@ async def test_neptune_embedding_loaders_accept_empty_results(embedding_loader):
     loader, _, _, _ = embedding_loader
     driver = MagicMock(spec=GraphDriver)
     driver.provider = GraphProvider.NEPTUNE
-    driver.graph_operations_interface = None
-    driver.search_interface = None
+    driver.search_ops = SearchOperations()
     driver.execute_query = AsyncMock(return_value=([], None, None))
 
     assert await loader(driver, []) == {}
@@ -103,7 +102,7 @@ async def test_neptune_node_search_reranks_loaded_string_embeddings(monkeypatch)
     )
     driver = MagicMock(spec=GraphDriver)
     driver.provider = GraphProvider.NEPTUNE
-    driver.graph_operations_interface = None
+    driver.search_ops = SearchOperations()
     driver.execute_query = AsyncMock(
         return_value=(
             [
@@ -122,7 +121,7 @@ async def test_neptune_node_search_reranks_loaded_string_embeddings(monkeypatch)
         query_vector=[1.0, 0.0],
         group_ids=['test'],
         config=NodeSearchConfig(
-            search_methods=[NodeSearchMethod.cosine_similarity], reranker=NodeReranker.mmr
+            search_methods=[SearchMethod.cosine_similarity], reranker=Reranker.mmr
         ),
         search_filter=SearchFilters(),
     )

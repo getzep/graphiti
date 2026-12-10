@@ -22,7 +22,6 @@ Both services are managed by a startup script that launches FalkorDB as a daemon
 OPENAI_API_KEY=your_openai_api_key
 
 # Optional
-GRAPHITI_GROUP_ID=main
 SEMAPHORE_LIMIT=10
 FALKORDB_PASSWORD=
 ```
@@ -31,7 +30,7 @@ FALKORDB_PASSWORD=
 
 ```bash
 cd mcp_server
-docker compose -f docker/docker-compose-falkordb-combined.yml up
+docker compose -f docker/docker-compose.yml up
 ```
 
 3. Access the services:
@@ -47,7 +46,6 @@ docker run -d \
   -p 3000:3000 \
   -p 8000:8000 \
   -e OPENAI_API_KEY=your_key \
-  -e GRAPHITI_GROUP_ID=main \
   -v falkordb_data:/var/lib/falkordb/data \
   zepai/graphiti-falkordb:latest
 ```
@@ -57,18 +55,18 @@ docker run -d \
 ### Build with Default Version
 
 ```bash
-docker compose -f docker/docker-compose-falkordb-combined.yml build
+docker compose -f docker/docker-compose.yml build
 ```
 
 ### Build with Specific Graphiti Version
 
 ```bash
-GRAPHITI_CORE_VERSION=0.22.0 docker compose -f docker/docker-compose-falkordb-combined.yml build
+GRAPHITI_CORE_VERSION=0.32.0 docker compose -f docker/docker-compose.yml build
 ```
 
 ### Build Arguments
 
-- `GRAPHITI_CORE_VERSION`: Version of graphiti-core package (default: 0.22.0)
+- `GRAPHITI_CORE_VERSION`: Version of graphiti-core package (default: 0.32.0)
 - `MCP_SERVER_VERSION`: MCP server version tag (default: 1.0.0rc0)
 - `BUILD_DATE`: Build timestamp
 - `VCS_REF`: Git commit hash
@@ -84,7 +82,6 @@ All environment variables from the standard MCP server are supported:
 
 **Optional:**
 - `BROWSER`: Enable FalkorDB Browser web UI on port 3000 (default: "1", set to "0" to disable)
-- `GRAPHITI_GROUP_ID`: Namespace for graph data (default: "main")
 - `SEMAPHORE_LIMIT`: Concurrency limit for episode processing (default: 10)
 - `FALKORDB_PASSWORD`: Password for FalkorDB (optional)
 - `FALKORDB_DATABASE`: FalkorDB database name (default: "default_db")
@@ -105,20 +102,20 @@ All environment variables from the standard MCP server are supported:
 
 ```bash
 # All logs (both services stdout/stderr)
-docker compose -f docker/docker-compose-falkordb-combined.yml logs -f
+docker compose -f docker/docker-compose.yml logs -f
 
 # Only container logs
-docker compose -f docker/docker-compose-falkordb-combined.yml logs -f graphiti-falkordb
+docker compose -f docker/docker-compose.yml logs -f graphiti-falkordb
 ```
 
 ### Restart Services
 
 ```bash
 # Restart entire container (both services)
-docker compose -f docker/docker-compose-falkordb-combined.yml restart
+docker compose -f docker/docker-compose.yml restart
 
 # Check FalkorDB status
-docker compose -f docker/docker-compose-falkordb-combined.yml exec graphiti-falkordb redis-cli ping
+docker compose -f docker/docker-compose.yml exec graphiti-falkordb redis-cli ping
 
 # Check MCP server status
 curl http://localhost:8000/health
@@ -153,7 +150,7 @@ The container includes a health check that verifies:
 
 Check health status:
 ```bash
-docker compose -f docker/docker-compose-falkordb-combined.yml ps
+docker compose -f docker/docker-compose.yml ps
 ```
 
 ## Architecture
@@ -163,7 +160,7 @@ docker compose -f docker/docker-compose-falkordb-combined.yml ps
 start-services.sh (PID 1)
 ├── redis-server (FalkorDB daemon)
 ├── node server.js (FalkorDB Browser - background, if BROWSER=1)
-└── uv run main.py (MCP server - foreground)
+└── /app/mcp/.venv/bin/python main.py (MCP server - foreground)
 ```
 
 The startup script launches FalkorDB as a background daemon, waits for it to be ready, optionally starts the FalkorDB Browser (if `BROWSER=1`), then starts the MCP server in the foreground. When the MCP server stops, the container exits.
@@ -173,9 +170,8 @@ The startup script launches FalkorDB as a background daemon, waits for it to be 
 /app/mcp/                    # MCP server application
 ├── main.py
 ├── src/
-├── config/
-│   └── config.yaml          # FalkorDB-specific configuration
-└── .graphiti-core-version   # Installed version info
+└── config/
+    └── config.yaml          # FalkorDB-specific configuration
 
 /var/lib/falkordb/data/      # Persistent graph storage
 /var/lib/falkordb/browser/   # FalkorDB Browser web UI
@@ -197,14 +193,14 @@ The startup script launches FalkorDB as a background daemon, waits for it to be 
 
 Check container logs:
 ```bash
-docker compose -f docker/docker-compose-falkordb-combined.yml logs graphiti-falkordb
+docker compose -f docker/docker-compose.yml logs graphiti-falkordb
 ```
 
 ### MCP Server Connection Issues
 
 1. Verify FalkorDB is running:
 ```bash
-docker compose -f docker/docker-compose-falkordb-combined.yml exec graphiti-falkordb redis-cli ping
+docker compose -f docker/docker-compose.yml exec graphiti-falkordb redis-cli ping
 ```
 
 2. Check MCP server health:
@@ -214,18 +210,18 @@ curl http://localhost:8000/health
 
 3. View all container logs:
 ```bash
-docker compose -f docker/docker-compose-falkordb-combined.yml logs -f
+docker compose -f docker/docker-compose.yml logs -f
 ```
 
 ### Port Conflicts
 
-If ports 6379, 3000, or 8000 are already in use, modify the port mappings in `docker-compose-falkordb-combined.yml`:
+If ports 6379, 3000, or 8000 are already in use, modify the port mappings in `docker-compose.yml`:
 
 ```yaml
 ports:
-  - "16379:6379"  # Use different external port
-  - "13000:3000"
-  - "18000:8000"
+  - "127.0.0.1:16379:6379"  # Use a different host port; keep the loopback address
+  - "127.0.0.1:13000:3000"
+  - "127.0.0.1:18000:8000"
 ```
 
 ## Production Considerations

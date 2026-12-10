@@ -16,20 +16,15 @@ limitations under the License.
 
 from __future__ import annotations
 
-import copy
+import asyncio
 import logging
-import os
 from abc import ABC, abstractmethod
-from collections.abc import AsyncIterator, Coroutine
+from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from enum import Enum
 from typing import TYPE_CHECKING, Any
 
-from dotenv import load_dotenv
-
-from graphiti_core.driver.graph_operations.graph_operations import GraphOperationsInterface
 from graphiti_core.driver.query_executor import QueryExecutor, Transaction
-from graphiti_core.driver.search_interface.search_interface import SearchInterface
 
 if TYPE_CHECKING:
     from graphiti_core.driver.operations.community_edge_ops import CommunityEdgeOperations
@@ -46,31 +41,20 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-DEFAULT_SIZE = 10
-
-load_dotenv()
-
-ENTITY_INDEX_NAME = os.environ.get('ENTITY_INDEX_NAME', 'entities')
-EPISODE_INDEX_NAME = os.environ.get('EPISODE_INDEX_NAME', 'episodes')
-COMMUNITY_INDEX_NAME = os.environ.get('COMMUNITY_INDEX_NAME', 'communities')
-ENTITY_EDGE_INDEX_NAME = os.environ.get('ENTITY_EDGE_INDEX_NAME', 'entity_edges')
-
 
 class GraphProvider(Enum):
     NEO4J = 'neo4j'
     FALKORDB = 'falkordb'
     NEPTUNE = 'neptune'
+    RELATE = 'relate'
 
 
 class GraphDriverSession(ABC):
-    provider: GraphProvider
-
     async def __aenter__(self):
         return self
 
     @abstractmethod
     async def __aexit__(self, exc_type, exc, tb):
-        # No cleanup needed for Falkor, but method must exist
         pass
 
     @abstractmethod
@@ -88,17 +72,11 @@ class GraphDriverSession(ABC):
 
 class GraphDriver(QueryExecutor, ABC):
     provider: GraphProvider
-    fulltext_syntax: str = (
-        ''  # Neo4j (default) syntax does not require a prefix for fulltext queries
-    )
     _database: str
     default_group_id: str = ''
-    # Legacy interfaces (kept for backwards compatibility during Phase 1)
-    search_interface: SearchInterface | None = None
-    graph_operations_interface: GraphOperationsInterface | None = None
 
     @abstractmethod
-    def execute_query(self, cypher_query_: str, **kwargs: Any) -> Coroutine:
+    async def execute_query(self, cypher_query_: str, **kwargs: Any) -> Any:
         raise NotImplementedError()
 
     @abstractmethod
@@ -106,26 +84,27 @@ class GraphDriver(QueryExecutor, ABC):
         raise NotImplementedError()
 
     @abstractmethod
-    def close(self):
+    async def close(self) -> None:
         raise NotImplementedError()
 
-    @abstractmethod
-    def delete_all_indexes(self) -> Coroutine:
-        raise NotImplementedError()
+    async def execute_write(self, func, /, *args, timeout: float | None = None, **kwargs):
+        session = self.session()
+        try:
+            if timeout is None:
+                return await session.execute_write(func, *args, **kwargs)
+            return await asyncio.wait_for(session.execute_write(func, *args, **kwargs), timeout)
+        finally:
+            await session.close()
 
-    def with_database(self, database: str) -> GraphDriver:
-        """
-        Returns a shallow copy of this driver with a different default database.
-        Reuses the same connection (e.g. FalkorDB, Neo4j).
-        """
-        cloned = copy.copy(self)
-        cloned._database = database
+    async def delete_all_indexes(self) -> None:
+        await self.graph_ops.delete_all_indexes(self)
 
-        return cloned
-
-    @abstractmethod
     async def build_indices_and_constraints(self, delete_existing: bool = False):
-        raise NotImplementedError()
+        await self.graph_ops.build_indices_and_constraints(self, delete_existing=delete_existing)
+
+    @property
+    def database(self) -> str:
+        return self._database
 
     def clone(self, database: str) -> GraphDriver:
         """Clone the driver with a different database or graph name."""
@@ -140,8 +119,6 @@ class GraphDriver(QueryExecutor, ABC):
         """
         raise NotImplementedError(f'build_fulltext_query not implemented for {self.provider}')
 
-    # --- New operations interfaces ---
-
     @asynccontextmanager
     async def transaction(self) -> AsyncIterator[Transaction]:
         """Return a transaction context manager.
@@ -151,9 +128,8 @@ class GraphDriver(QueryExecutor, ABC):
             async with driver.transaction() as tx:
                 await ops.save(driver, node, tx=tx)
 
-        Drivers with real transaction support (e.g., Neo4j) commit on clean exit
-        and roll back on exception. Drivers without native transactions return a
-        thin wrapper where queries execute immediately.
+        Neo4j and Relate commit on clean exit and roll back on exception.
+        FalkorDB and Neptune run queries immediately without native transactions.
 
         The base implementation provides a no-op wrapper using the session. Drivers
         should override this to provide real transaction semantics where supported.
@@ -165,48 +141,48 @@ class GraphDriver(QueryExecutor, ABC):
             await session.close()
 
     @property
-    def entity_node_ops(self) -> EntityNodeOperations | None:
-        return None
+    @abstractmethod
+    def entity_node_ops(self) -> EntityNodeOperations: ...
 
     @property
-    def episode_node_ops(self) -> EpisodeNodeOperations | None:
-        return None
+    @abstractmethod
+    def episode_node_ops(self) -> EpisodeNodeOperations: ...
 
     @property
-    def community_node_ops(self) -> CommunityNodeOperations | None:
-        return None
+    @abstractmethod
+    def community_node_ops(self) -> CommunityNodeOperations: ...
 
     @property
-    def saga_node_ops(self) -> SagaNodeOperations | None:
-        return None
+    @abstractmethod
+    def saga_node_ops(self) -> SagaNodeOperations: ...
 
     @property
-    def entity_edge_ops(self) -> EntityEdgeOperations | None:
-        return None
+    @abstractmethod
+    def entity_edge_ops(self) -> EntityEdgeOperations: ...
 
     @property
-    def episodic_edge_ops(self) -> EpisodicEdgeOperations | None:
-        return None
+    @abstractmethod
+    def episodic_edge_ops(self) -> EpisodicEdgeOperations: ...
 
     @property
-    def community_edge_ops(self) -> CommunityEdgeOperations | None:
-        return None
+    @abstractmethod
+    def community_edge_ops(self) -> CommunityEdgeOperations: ...
 
     @property
-    def has_episode_edge_ops(self) -> HasEpisodeEdgeOperations | None:
-        return None
+    @abstractmethod
+    def has_episode_edge_ops(self) -> HasEpisodeEdgeOperations: ...
 
     @property
-    def next_episode_edge_ops(self) -> NextEpisodeEdgeOperations | None:
-        return None
+    @abstractmethod
+    def next_episode_edge_ops(self) -> NextEpisodeEdgeOperations: ...
 
     @property
-    def search_ops(self) -> SearchOperations | None:
-        return None
+    @abstractmethod
+    def search_ops(self) -> SearchOperations: ...
 
     @property
-    def graph_ops(self) -> GraphMaintenanceOperations | None:
-        return None
+    @abstractmethod
+    def graph_ops(self) -> GraphMaintenanceOperations: ...
 
 
 class _SessionTransaction(Transaction):
