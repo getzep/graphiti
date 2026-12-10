@@ -39,7 +39,7 @@ RUN set -eux; \
 WORKDIR /app/mcp
 
 # Accept graphiti-core version as build argument
-ARG GRAPHITI_CORE_VERSION=0.32.0
+ARG GRAPHITI_CORE_VERSION=1.0.0rc1
 ARG SOCKET_FIREWALL_ENABLED=false
 # Unique per release run so enforced builds re-resolve and re-download instead
 # of reusing cached layers, which sfw would never see.
@@ -68,7 +68,7 @@ RUN --mount=type=secret,id=socket_api_key \
       UV_CMD="uv"; \
     fi; \
     if [ -n "${GRAPHITI_CORE_VERSION}" ]; then \
-      sed -i "s/graphiti-core\[falkordb\][>=]\+[0-9]\+\.[0-9]\+\.[0-9]\+/graphiti-core[falkordb]==${GRAPHITI_CORE_VERSION}/" pyproject.toml; \
+      sed -i "s/graphiti-core\[falkordb\][>=]\+[0-9]\+\.[0-9]\+\.[0-9]\+[0-9A-Za-z.]*/graphiti-core[falkordb]==${GRAPHITI_CORE_VERSION}/" pyproject.toml; \
     fi; \
     echo "Regenerating lock file for PyPI graphiti-core..."; \
     rm -f uv.lock; \
@@ -160,7 +160,7 @@ EOF
 RUN chmod +x /start-services.sh
 
 # Add Docker labels with version information
-ARG GRAPHITI_CORE_VERSION=0.32.0
+ARG GRAPHITI_CORE_VERSION=1.0.0rc1
 ARG MCP_SERVER_VERSION=1.1.3
 ARG BUILD_DATE
 ARG VCS_REF
