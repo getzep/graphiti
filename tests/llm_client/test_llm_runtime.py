@@ -21,7 +21,7 @@ class FakeLLM(LLMClient):
     """Minimal LLMClient that records the pinned model id per call."""
 
     def __init__(self, model: str = 'gpt-4.1') -> None:
-        super().__init__(LLMConfig(model=model), cache=False)
+        super().__init__(LLMConfig(model=model))
         self.calls: list[dict] = []
         self.tracers: list[object] = []
 
@@ -32,7 +32,7 @@ class FakeLLM(LLMClient):
         max_tokens=None,
         model_size=None,
         *,
-        model=None,
+        model,
     ):
         return {'extracted_entities': []}
 

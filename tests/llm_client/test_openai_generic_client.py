@@ -125,7 +125,9 @@ async def test_rate_limit_error_is_translated():
     # would invoke the inherited tenacity retry wrapper (RateLimitError is retryable), which
     # adds real backoff sleeps and would make this unit test slow.
     with pytest.raises(RateLimitError):
-        await client._generate_response(_messages(), response_model=ResponseModel)
+        await client._generate_response(
+            _messages(), response_model=ResponseModel, model=client.model
+        )
 
 
 @pytest.mark.asyncio
@@ -137,7 +139,9 @@ async def test_empty_content_raises_empty_response_error():
     client, _ = _make_client(content='')
 
     with pytest.raises(EmptyResponseError):
-        await client._generate_response(_messages(), response_model=ResponseModel)
+        await client._generate_response(
+            _messages(), response_model=ResponseModel, model=client.model
+        )
 
 
 def test_empty_response_error_is_retryable():
@@ -146,6 +150,27 @@ def test_empty_response_error_is_retryable():
     from graphiti_core.llm_client.client import is_server_or_retry_error
 
     assert is_server_or_retry_error(EmptyResponseError('empty')) is True
+
+
+@pytest.mark.parametrize(
+    ('error_type', 'status_code', 'expected'),
+    [
+        (openai.InternalServerError, 500, True),
+        (openai.InternalServerError, 503, True),
+        (openai.BadRequestError, 400, False),
+        (openai.AuthenticationError, 401, False),
+    ],
+)
+def test_openai_status_error_retry_classification(error_type, status_code, expected):
+    from graphiti_core.llm_client.client import is_server_or_retry_error
+
+    error = error_type(
+        message='provider error',
+        response=SimpleNamespace(status_code=status_code, headers={}, request=None),
+        body=None,
+    )
+
+    assert is_server_or_retry_error(error) is expected
 
 
 @pytest.mark.asyncio
@@ -172,6 +197,67 @@ async def test_non_retryable_error_is_not_retried():
         await client.generate_response(_messages(), response_model=ResponseModel)
 
     assert len(completions.create_calls) == 1
+
+
+@pytest.mark.asyncio
+async def test_default_model_uses_gpt_6_request_options():
+    completions = DummyChatCompletions()
+    client = OpenAIGenericClient(
+        config=LLMConfig(api_key='test'),
+        client=DummyClient(completions),
+    )
+
+    await client.generate_response(_messages(), response_model=ResponseModel)
+
+    call = completions.create_calls[0]
+    assert call['model'] == 'gpt-6-luna'
+    assert 'max_completion_tokens' in call
+    assert 'max_tokens' not in call
+    assert 'temperature' not in call
+    assert call['extra_body'] == {'prompt_cache_options': {'mode': 'explicit'}}
+
+
+@pytest.mark.parametrize(
+    ('model_name', 'token_parameter'),
+    [
+        ('gpt-5-mini', 'max_completion_tokens'),
+        ('gpt-6-luna', 'max_completion_tokens'),
+        ('gpt-4.1-mini', 'max_tokens'),
+    ],
+)
+@pytest.mark.asyncio
+async def test_model_uses_supported_token_parameter(model_name, token_parameter):
+    completions = DummyChatCompletions()
+    client = OpenAIGenericClient(
+        config=LLMConfig(api_key='test', model=model_name),
+        client=DummyClient(completions),
+    )
+
+    await client.generate_response(_messages(), response_model=ResponseModel)
+
+    call = completions.create_calls[0]
+    other_token_parameter = (
+        'max_tokens' if token_parameter == 'max_completion_tokens' else 'max_completion_tokens'
+    )
+    assert token_parameter in call
+    assert other_token_parameter not in call
+
+
+@pytest.mark.asyncio
+async def test_local_model_keeps_the_existing_request_options():
+    completions = DummyChatCompletions()
+    client = OpenAIGenericClient(
+        config=LLMConfig(api_key='test', model='llama3.1', temperature=0.25),
+        client=DummyClient(completions),
+    )
+
+    await client.generate_response(_messages(), response_model=ResponseModel)
+
+    call = completions.create_calls[0]
+    assert call['model'] == 'llama3.1'
+    assert 'max_tokens' in call
+    assert call['temperature'] == 0.25
+    assert 'extra_body' not in call
 
 
 @pytest.mark.parametrize('mode', ['json_schema', 'json_object'])
@@ -267,7 +353,7 @@ async def test_failed_call_does_not_leak_prompt_name_to_later_direct_call():
 
     completions._error = None
     completions.usage = SimpleNamespace(prompt_tokens=7, completion_tokens=2)
-    await client._generate_response(_messages())
+    await client._generate_response(_messages(), model=client.model)
     usage = client.token_tracker.get_usage()
     assert set(usage) == {'unknown'}
     assert usage['unknown'].total_tokens == 9

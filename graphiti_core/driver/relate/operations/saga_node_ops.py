@@ -18,6 +18,7 @@ import logging
 from typing import Any
 
 from graphiti_core.driver.driver import GraphProvider
+from graphiti_core.driver.operations.query_runner import _run
 from graphiti_core.driver.operations.saga_node_ops import SagaNodeOperations
 from graphiti_core.driver.query_executor import QueryExecutor, Transaction
 from graphiti_core.errors import NodeNotFoundError
@@ -46,10 +47,7 @@ class RelateSagaNodeOperations(SagaNodeOperations):
             'last_summarized_at': node.last_summarized_at,
             'last_summarized_episode_valid_at': node.last_summarized_episode_valid_at,
         }
-        if tx is not None:
-            await tx.run(query, **params)
-        else:
-            await executor.execute_query(query, **params)
+        await _run(executor, tx, query, **params)
 
         logger.debug(f'Saved Saga Node to Graph: {node.uuid}')
 
@@ -58,7 +56,6 @@ class RelateSagaNodeOperations(SagaNodeOperations):
         executor: QueryExecutor,
         nodes: list[SagaNode],
         tx: Transaction | None = None,
-        batch_size: int = 100,  # noqa: ARG002
     ) -> None:
         for node in nodes:
             await self.save(executor, node, tx=tx)
@@ -70,13 +67,10 @@ class RelateSagaNodeOperations(SagaNodeOperations):
         tx: Transaction | None = None,
     ) -> None:
         query = """
-            MATCH (n:Saga {uuid: $uuid})
+            MATCH (n:Saga {uuid: $uuid, group_id: $group_id})
             DETACH DELETE n
         """
-        if tx is not None:
-            await tx.run(query, uuid=node.uuid)
-        else:
-            await executor.execute_query(query, uuid=node.uuid)
+        await _run(executor, tx, query, uuid=node.uuid, group_id=node.group_id)
 
         logger.debug(f'Deleted Node: {node.uuid}')
 
@@ -91,15 +85,13 @@ class RelateSagaNodeOperations(SagaNodeOperations):
             MATCH (n:Saga {group_id: $group_id})
             DETACH DELETE n
         """
-        if tx is not None:
-            await tx.run(query, group_id=group_id)
-        else:
-            await executor.execute_query(query, group_id=group_id)
+        await _run(executor, tx, query, group_id=group_id)
 
     async def delete_by_uuids(
         self,
         executor: QueryExecutor,
         uuids: list[str],
+        group_id: str,
         tx: Transaction | None = None,
         batch_size: int = 100,  # noqa: ARG002
     ) -> None:
@@ -107,27 +99,25 @@ class RelateSagaNodeOperations(SagaNodeOperations):
             return
         query = """
             MATCH (n:Saga)
-            WHERE n.uuid IN $uuids
+            WHERE n.uuid IN $uuids AND n.group_id = $group_id
             DETACH DELETE n
         """
-        if tx is not None:
-            await tx.run(query, uuids=uuids)
-        else:
-            await executor.execute_query(query, uuids=uuids)
+        await _run(executor, tx, query, uuids=uuids, group_id=group_id)
 
     async def get_by_uuid(
         self,
         executor: QueryExecutor,
         uuid: str,
+        group_id: str,
     ) -> SagaNode:
         query = (
             """
-            MATCH (s:Saga {uuid: $uuid})
+            MATCH (s:Saga {uuid: $uuid, group_id: $group_id})
             RETURN
             """
             + SAGA_NODE_RETURN
         )
-        records, _, _ = await executor.execute_query(query, uuid=uuid)
+        records, _, _ = await executor.execute_query(query, uuid=uuid, group_id=group_id)
         nodes = [get_saga_node_from_record(r) for r in records]
         if len(nodes) == 0:
             raise NodeNotFoundError(uuid)
@@ -137,18 +127,19 @@ class RelateSagaNodeOperations(SagaNodeOperations):
         self,
         executor: QueryExecutor,
         uuids: list[str],
+        group_id: str,
     ) -> list[SagaNode]:
         if not uuids:
             return []
         query = (
             """
             MATCH (s:Saga)
-            WHERE s.uuid IN $uuids
+            WHERE s.uuid IN $uuids AND s.group_id = $group_id
             RETURN
             """
             + SAGA_NODE_RETURN
         )
-        records, _, _ = await executor.execute_query(query, uuids=uuids)
+        records, _, _ = await executor.execute_query(query, uuids=uuids, group_id=group_id)
         return [get_saga_node_from_record(r) for r in records]
 
     async def get_by_group_ids(
