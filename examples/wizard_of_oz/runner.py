@@ -18,12 +18,14 @@ import asyncio
 import logging
 import os
 import sys
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 from dotenv import load_dotenv
 
 from examples.wizard_of_oz.parser import get_wizard_of_oz_messages
 from graphiti_core import Graphiti
+from graphiti_core.driver.neo4j_driver import Neo4jDriver
+from graphiti_core.llm_client import LLMRuntime, LLMTransport
 from graphiti_core.llm_client.anthropic_client import AnthropicClient
 from graphiti_core.llm_client.config import LLMConfig
 from graphiti_core.utils.maintenance.graph_data_operations import clear_data
@@ -59,25 +61,17 @@ def setup_logging():
 async def main():
     setup_logging()
     llm_client = AnthropicClient(LLMConfig(api_key=os.environ.get('ANTHROPIC_API_KEY')))
-    client = Graphiti(neo4j_uri, neo4j_user, neo4j_password, llm_client)
+    llm_runtime = LLMRuntime(model=LLMTransport(llm_client).model('claude-haiku-5-5'))
+    client = Graphiti(
+        graph_driver=Neo4jDriver(neo4j_uri, neo4j_user, neo4j_password),
+        llm_runtime=llm_runtime,
+    )
     messages = get_wizard_of_oz_messages()
-    print(messages)
-    print(len(messages))
-    now = datetime.now(timezone.utc)
-    # episodes: list[BulkEpisode] = [
-    #     BulkEpisode(
-    #         name=f'Chapter {i + 1}',
-    #         content=chapter['content'],
-    #         source_description='Wizard of Oz Transcript',
-    #         episode_type='string',
-    #         reference_time=now + timedelta(seconds=i * 10),
-    #     )
-    #     for i, chapter in enumerate(messages[0:50])
-    # ]
+    now = datetime.now(UTC)
 
     # await clear_data(client.driver)
     # await client.build_indices_and_constraints()
-    # await client.add_episode_bulk(episodes)
+    # await client.add_episode_bulk(episodes, group_id='default')
 
     await clear_data(client.driver)
     await client.build_indices_and_constraints()
@@ -87,6 +81,7 @@ async def main():
             episode_body=chapter['content'],
             source_description='Wizard of Oz Transcript',
             reference_time=now + timedelta(seconds=i * 10),
+            group_id='default',
         )
 
 

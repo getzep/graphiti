@@ -15,64 +15,58 @@ limitations under the License.
 """
 
 from graphiti_core.search.search_config import (
-    CommunityReranker,
     CommunitySearchConfig,
-    CommunitySearchMethod,
-    EdgeReranker,
     EdgeSearchConfig,
-    EdgeSearchMethod,
-    EpisodeReranker,
     EpisodeSearchConfig,
-    EpisodeSearchMethod,
-    NodeReranker,
     NodeSearchConfig,
-    NodeSearchMethod,
+    Reranker,
     SearchConfig,
+    SearchMethod,
 )
 
 # Performs a hybrid search with rrf reranking over edges, nodes, and communities
 COMBINED_HYBRID_SEARCH_RRF = SearchConfig(
     edge_config=EdgeSearchConfig(
-        search_methods=[EdgeSearchMethod.bm25, EdgeSearchMethod.cosine_similarity],
-        reranker=EdgeReranker.rrf,
+        search_methods=[SearchMethod.bm25, SearchMethod.cosine_similarity],
+        reranker=Reranker.rrf,
     ),
     node_config=NodeSearchConfig(
-        search_methods=[NodeSearchMethod.bm25, NodeSearchMethod.cosine_similarity],
-        reranker=NodeReranker.rrf,
+        search_methods=[SearchMethod.bm25, SearchMethod.cosine_similarity],
+        reranker=Reranker.rrf,
     ),
     episode_config=EpisodeSearchConfig(
         search_methods=[
-            EpisodeSearchMethod.bm25,
+            SearchMethod.bm25,
         ],
-        reranker=EpisodeReranker.rrf,
+        reranker=Reranker.rrf,
     ),
     community_config=CommunitySearchConfig(
-        search_methods=[CommunitySearchMethod.bm25, CommunitySearchMethod.cosine_similarity],
-        reranker=CommunityReranker.rrf,
+        search_methods=[SearchMethod.bm25, SearchMethod.cosine_similarity],
+        reranker=Reranker.rrf,
     ),
 )
 
 # Performs a hybrid search with mmr reranking over edges, nodes, and communities
 COMBINED_HYBRID_SEARCH_MMR = SearchConfig(
     edge_config=EdgeSearchConfig(
-        search_methods=[EdgeSearchMethod.bm25, EdgeSearchMethod.cosine_similarity],
-        reranker=EdgeReranker.mmr,
+        search_methods=[SearchMethod.bm25, SearchMethod.cosine_similarity],
+        reranker=Reranker.mmr,
         mmr_lambda=1,
     ),
     node_config=NodeSearchConfig(
-        search_methods=[NodeSearchMethod.bm25, NodeSearchMethod.cosine_similarity],
-        reranker=NodeReranker.mmr,
+        search_methods=[SearchMethod.bm25, SearchMethod.cosine_similarity],
+        reranker=Reranker.mmr,
         mmr_lambda=1,
     ),
     episode_config=EpisodeSearchConfig(
         search_methods=[
-            EpisodeSearchMethod.bm25,
+            SearchMethod.bm25,
         ],
-        reranker=EpisodeReranker.rrf,
+        reranker=Reranker.rrf,
     ),
     community_config=CommunitySearchConfig(
-        search_methods=[CommunitySearchMethod.bm25, CommunitySearchMethod.cosine_similarity],
-        reranker=CommunityReranker.mmr,
+        search_methods=[SearchMethod.bm25, SearchMethod.cosine_similarity],
+        reranker=Reranker.mmr,
         mmr_lambda=1,
     ),
 )
@@ -81,61 +75,61 @@ COMBINED_HYBRID_SEARCH_MMR = SearchConfig(
 COMBINED_HYBRID_SEARCH_CROSS_ENCODER = SearchConfig(
     edge_config=EdgeSearchConfig(
         search_methods=[
-            EdgeSearchMethod.bm25,
-            EdgeSearchMethod.cosine_similarity,
-            EdgeSearchMethod.bfs,
+            SearchMethod.bm25,
+            SearchMethod.cosine_similarity,
+            SearchMethod.bfs,
         ],
-        reranker=EdgeReranker.cross_encoder,
+        reranker=Reranker.cross_encoder,
     ),
     node_config=NodeSearchConfig(
         search_methods=[
-            NodeSearchMethod.bm25,
-            NodeSearchMethod.cosine_similarity,
-            NodeSearchMethod.bfs,
+            SearchMethod.bm25,
+            SearchMethod.cosine_similarity,
+            SearchMethod.bfs,
         ],
-        reranker=NodeReranker.cross_encoder,
+        reranker=Reranker.cross_encoder,
     ),
     episode_config=EpisodeSearchConfig(
         search_methods=[
-            EpisodeSearchMethod.bm25,
+            SearchMethod.bm25,
         ],
-        reranker=EpisodeReranker.cross_encoder,
+        reranker=Reranker.cross_encoder,
     ),
     community_config=CommunitySearchConfig(
-        search_methods=[CommunitySearchMethod.bm25, CommunitySearchMethod.cosine_similarity],
-        reranker=CommunityReranker.cross_encoder,
+        search_methods=[SearchMethod.bm25, SearchMethod.cosine_similarity],
+        reranker=Reranker.cross_encoder,
     ),
 )
 
 # performs a hybrid search over edges with rrf reranking
 EDGE_HYBRID_SEARCH_RRF = SearchConfig(
     edge_config=EdgeSearchConfig(
-        search_methods=[EdgeSearchMethod.bm25, EdgeSearchMethod.cosine_similarity],
-        reranker=EdgeReranker.rrf,
+        search_methods=[SearchMethod.bm25, SearchMethod.cosine_similarity],
+        reranker=Reranker.rrf,
     )
 )
 
 # performs a hybrid search over edges with mmr reranking
 EDGE_HYBRID_SEARCH_MMR = SearchConfig(
     edge_config=EdgeSearchConfig(
-        search_methods=[EdgeSearchMethod.bm25, EdgeSearchMethod.cosine_similarity],
-        reranker=EdgeReranker.mmr,
+        search_methods=[SearchMethod.bm25, SearchMethod.cosine_similarity],
+        reranker=Reranker.mmr,
     )
 )
 
 # performs a hybrid search over edges with node distance reranking
 EDGE_HYBRID_SEARCH_NODE_DISTANCE = SearchConfig(
     edge_config=EdgeSearchConfig(
-        search_methods=[EdgeSearchMethod.bm25, EdgeSearchMethod.cosine_similarity],
-        reranker=EdgeReranker.node_distance,
+        search_methods=[SearchMethod.bm25, SearchMethod.cosine_similarity],
+        reranker=Reranker.node_distance,
     ),
 )
 
 # performs a hybrid search over edges with episode mention reranking
 EDGE_HYBRID_SEARCH_EPISODE_MENTIONS = SearchConfig(
     edge_config=EdgeSearchConfig(
-        search_methods=[EdgeSearchMethod.bm25, EdgeSearchMethod.cosine_similarity],
-        reranker=EdgeReranker.episode_mentions,
+        search_methods=[SearchMethod.bm25, SearchMethod.cosine_similarity],
+        reranker=Reranker.episode_mentions,
     )
 )
 
@@ -143,11 +137,11 @@ EDGE_HYBRID_SEARCH_EPISODE_MENTIONS = SearchConfig(
 EDGE_HYBRID_SEARCH_CROSS_ENCODER = SearchConfig(
     edge_config=EdgeSearchConfig(
         search_methods=[
-            EdgeSearchMethod.bm25,
-            EdgeSearchMethod.cosine_similarity,
-            EdgeSearchMethod.bfs,
+            SearchMethod.bm25,
+            SearchMethod.cosine_similarity,
+            SearchMethod.bfs,
         ],
-        reranker=EdgeReranker.cross_encoder,
+        reranker=Reranker.cross_encoder,
     ),
     limit=10,
 )
@@ -155,32 +149,32 @@ EDGE_HYBRID_SEARCH_CROSS_ENCODER = SearchConfig(
 # performs a hybrid search over nodes with rrf reranking
 NODE_HYBRID_SEARCH_RRF = SearchConfig(
     node_config=NodeSearchConfig(
-        search_methods=[NodeSearchMethod.bm25, NodeSearchMethod.cosine_similarity],
-        reranker=NodeReranker.rrf,
+        search_methods=[SearchMethod.bm25, SearchMethod.cosine_similarity],
+        reranker=Reranker.rrf,
     )
 )
 
 # performs a hybrid search over nodes with mmr reranking
 NODE_HYBRID_SEARCH_MMR = SearchConfig(
     node_config=NodeSearchConfig(
-        search_methods=[NodeSearchMethod.bm25, NodeSearchMethod.cosine_similarity],
-        reranker=NodeReranker.mmr,
+        search_methods=[SearchMethod.bm25, SearchMethod.cosine_similarity],
+        reranker=Reranker.mmr,
     )
 )
 
 # performs a hybrid search over nodes with node distance reranking
 NODE_HYBRID_SEARCH_NODE_DISTANCE = SearchConfig(
     node_config=NodeSearchConfig(
-        search_methods=[NodeSearchMethod.bm25, NodeSearchMethod.cosine_similarity],
-        reranker=NodeReranker.node_distance,
+        search_methods=[SearchMethod.bm25, SearchMethod.cosine_similarity],
+        reranker=Reranker.node_distance,
     )
 )
 
 # performs a hybrid search over nodes with episode mentions reranking
 NODE_HYBRID_SEARCH_EPISODE_MENTIONS = SearchConfig(
     node_config=NodeSearchConfig(
-        search_methods=[NodeSearchMethod.bm25, NodeSearchMethod.cosine_similarity],
-        reranker=NodeReranker.episode_mentions,
+        search_methods=[SearchMethod.bm25, SearchMethod.cosine_similarity],
+        reranker=Reranker.episode_mentions,
     )
 )
 
@@ -188,11 +182,11 @@ NODE_HYBRID_SEARCH_EPISODE_MENTIONS = SearchConfig(
 NODE_HYBRID_SEARCH_CROSS_ENCODER = SearchConfig(
     node_config=NodeSearchConfig(
         search_methods=[
-            NodeSearchMethod.bm25,
-            NodeSearchMethod.cosine_similarity,
-            NodeSearchMethod.bfs,
+            SearchMethod.bm25,
+            SearchMethod.cosine_similarity,
+            SearchMethod.bfs,
         ],
-        reranker=NodeReranker.cross_encoder,
+        reranker=Reranker.cross_encoder,
     ),
     limit=10,
 )
@@ -200,24 +194,24 @@ NODE_HYBRID_SEARCH_CROSS_ENCODER = SearchConfig(
 # performs a hybrid search over communities with rrf reranking
 COMMUNITY_HYBRID_SEARCH_RRF = SearchConfig(
     community_config=CommunitySearchConfig(
-        search_methods=[CommunitySearchMethod.bm25, CommunitySearchMethod.cosine_similarity],
-        reranker=CommunityReranker.rrf,
+        search_methods=[SearchMethod.bm25, SearchMethod.cosine_similarity],
+        reranker=Reranker.rrf,
     )
 )
 
 # performs a hybrid search over communities with mmr reranking
 COMMUNITY_HYBRID_SEARCH_MMR = SearchConfig(
     community_config=CommunitySearchConfig(
-        search_methods=[CommunitySearchMethod.bm25, CommunitySearchMethod.cosine_similarity],
-        reranker=CommunityReranker.mmr,
+        search_methods=[SearchMethod.bm25, SearchMethod.cosine_similarity],
+        reranker=Reranker.mmr,
     )
 )
 
 # performs a hybrid search over communities with mmr reranking
 COMMUNITY_HYBRID_SEARCH_CROSS_ENCODER = SearchConfig(
     community_config=CommunitySearchConfig(
-        search_methods=[CommunitySearchMethod.bm25, CommunitySearchMethod.cosine_similarity],
-        reranker=CommunityReranker.cross_encoder,
+        search_methods=[SearchMethod.bm25, SearchMethod.cosine_similarity],
+        reranker=Reranker.cross_encoder,
     ),
     limit=3,
 )

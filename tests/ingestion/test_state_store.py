@@ -33,20 +33,10 @@ from graphiti_core.ingestion.state_store import (
     IngestionStateStore,
     InMemoryIngestionStateStore,
 )
+from tests.ingestion.ingestion_fixtures import FakeClock
 
 G = 'group-1'
 TTL = 60.0
-
-
-class FakeClock:
-    def __init__(self) -> None:
-        self.now = 1_000.0
-
-    def __call__(self) -> float:
-        return self.now
-
-    def advance(self, seconds: float) -> None:
-        self.now += seconds
 
 
 async def admit(store: IngestionStateStore, unit_id: str, group_id: str = G) -> int:

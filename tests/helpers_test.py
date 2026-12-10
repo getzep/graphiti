@@ -24,7 +24,6 @@ from dotenv import load_dotenv
 from graphiti_core.driver.driver import GraphDriver, GraphProvider
 from graphiti_core.edges import EntityEdge, EpisodicEdge
 from graphiti_core.embedder.client import EmbedderClient
-from graphiti_core.helpers import lucene_sanitize
 from graphiti_core.nodes import CommunityNode, EntityNode, EpisodicNode
 from graphiti_core.utils.datetime_utils import ensure_utc
 from graphiti_core.utils.maintenance.graph_data_operations import clear_data
@@ -33,20 +32,14 @@ load_dotenv()
 
 drivers: list[GraphProvider] = []
 if os.getenv('DISABLE_NEO4J') is None:
-    try:
-        from graphiti_core.driver.neo4j_driver import Neo4jDriver
+    from graphiti_core.driver.neo4j_driver import Neo4jDriver
 
-        drivers.append(GraphProvider.NEO4J)
-    except ImportError:
-        raise
+    drivers.append(GraphProvider.NEO4J)
 
 if os.getenv('DISABLE_FALKORDB') is None:
-    try:
-        from graphiti_core.driver.falkordb_driver import FalkorDriver
+    from graphiti_core.driver.falkordb_driver import FalkorDriver
 
-        drivers.append(GraphProvider.FALKORDB)
-    except ImportError:
-        raise
+    drivers.append(GraphProvider.FALKORDB)
 
 if os.getenv('DISABLE_RELATE') is None:
     try:
@@ -57,16 +50,6 @@ if os.getenv('DISABLE_RELATE') is None:
         # relate-db is an optional extra; skip the Relate provider when it is absent.
         pass
 
-# Disable Neptune for now
-os.environ['DISABLE_NEPTUNE'] = 'True'
-if os.getenv('DISABLE_NEPTUNE') is None:
-    try:
-        from graphiti_core.driver.neptune_driver import NeptuneDriver
-
-        drivers.append(GraphProvider.NEPTUNE)
-    except ImportError:
-        raise
-
 NEO4J_URI = os.getenv('NEO4J_URI', 'bolt://localhost:7687')
 NEO4J_USER = os.getenv('NEO4J_USER', 'neo4j')
 NEO4J_PASSWORD = os.getenv('NEO4J_PASSWORD', 'test')
@@ -75,10 +58,6 @@ FALKORDB_HOST = os.getenv('FALKORDB_HOST', 'localhost')
 FALKORDB_PORT = os.getenv('FALKORDB_PORT', '6379')
 FALKORDB_USER = os.getenv('FALKORDB_USER', None)
 FALKORDB_PASSWORD = os.getenv('FALKORDB_PASSWORD', None)
-
-NEPTUNE_HOST = os.getenv('NEPTUNE_HOST', 'localhost')
-NEPTUNE_PORT = os.getenv('NEPTUNE_PORT', 8182)
-AOSS_HOST = os.getenv('AOSS_HOST', None)
 
 group_id = 'graphiti_test_group'
 group_id_2 = 'graphiti_test_group_2'
@@ -98,12 +77,6 @@ def get_driver(provider: GraphProvider) -> GraphDriver:
             username=FALKORDB_USER,
             password=FALKORDB_PASSWORD,
         )
-    elif provider == GraphProvider.NEPTUNE:
-        return NeptuneDriver(
-            host=NEPTUNE_HOST,
-            port=int(NEPTUNE_PORT),
-            aoss_host=AOSS_HOST,
-        )
     elif provider == GraphProvider.RELATE:
         return RelateDriver()
     else:
@@ -115,6 +88,9 @@ async def graph_driver(request):
     driver = request.param
     graph_driver = get_driver(driver)
     await clear_data(graph_driver, [group_id, group_id_2])
+    if graph_driver.provider == GraphProvider.FALKORDB:
+        for group in (group_id, group_id_2):
+            await clear_data(graph_driver.clone(database=group), [group_id, group_id_2])
     try:
         yield graph_driver  # provide driver to the test
     finally:
@@ -149,9 +125,6 @@ embeddings = {
         'test_entity_1 relates to test_entity_4',
         'test_entity_2 relates to test_entity_4',
         'test_entity_3 relates to test_entity_4',
-        'test_entity_1 relates to test_entity_2',
-        'test_entity_3 relates to test_entity_4',
-        'test_entity_2 relates to test_entity_3',
         'test_community_1',
         'test_community_2',
     ]
@@ -172,23 +145,12 @@ def mock_embedder():
         else:
             raise ValueError(f'Unsupported input type: {type(input_data)}')
 
+    async def mock_embed_batch(input_data_list):
+        return [mock_embed(input_data) for input_data in input_data_list]
+
     mock_model.create.side_effect = mock_embed
+    mock_model.create_batch.side_effect = mock_embed_batch
     return mock_model
-
-
-def test_lucene_sanitize():
-    # Call the function with test data
-    queries = [
-        (
-            'This has every escape character + - && || ! ( ) { } [ ] ^ " ~ * ? : \\ /',
-            '\\This has every escape character \\+ \\- \\&\\& \\|\\| \\! \\( \\) \\{ \\} \\[ \\] \\^ \\" \\~ \\* \\? \\: \\\\ \\/',
-        ),
-        ('this has no escape characters', 'this has no escape characters'),
-    ]
-
-    for query, assert_result in queries:
-        result = lucene_sanitize(query)
-        assert assert_result == result
 
 
 async def get_node_count(driver: GraphDriver, uuids: list[str]) -> int:
@@ -209,35 +171,10 @@ async def get_edge_count(driver: GraphDriver, uuids: list[str]) -> int:
         MATCH (n)-[e]->(m)
         WHERE e.uuid IN $uuids
         RETURN COUNT(e) as count
-        UNION ALL
-        MATCH (e:RelatesToNode_)
-        WHERE e.uuid IN $uuids
-        RETURN COUNT(e) as count
         """,
         uuids=uuids,
     )
     return sum(int(result['count']) for result in results)
-
-
-async def print_graph(graph_driver: GraphDriver):
-    nodes, _, _ = await graph_driver.execute_query(
-        """
-        MATCH (n)
-        RETURN n.uuid, n.name
-        """,
-    )
-    print('Nodes:')
-    for node in nodes:
-        print('  ', node)
-    edges, _, _ = await graph_driver.execute_query(
-        """
-        MATCH (n)-[e]->(m)
-        RETURN n.name, e.uuid, m.name
-        """,
-    )
-    print('Edges:')
-    for edge in edges:
-        print('  ', edge)
 
 
 def assert_datetimes_equal(left, right):
@@ -264,7 +201,9 @@ async def assert_episodic_node_equals(retrieved: EpisodicNode, sample: EpisodicN
 async def assert_entity_node_equals(
     graph_driver: GraphDriver, retrieved: EntityNode, sample: EntityNode
 ):
-    await retrieved.load_name_embedding(graph_driver)
+    await graph_driver.entity_node_ops.load_embeddings(
+        graph_driver, retrieved, group_id=retrieved.group_id
+    )
     assert retrieved.uuid == sample.uuid
     assert retrieved.name == sample.name
     assert retrieved.group_id == sample.group_id
@@ -280,7 +219,9 @@ async def assert_entity_node_equals(
 async def assert_community_node_equals(
     graph_driver: GraphDriver, retrieved: CommunityNode, sample: CommunityNode
 ):
-    await retrieved.load_name_embedding(graph_driver)
+    await graph_driver.community_node_ops.load_name_embedding(
+        graph_driver, retrieved, group_id=retrieved.group_id
+    )
     assert retrieved.uuid == sample.uuid
     assert retrieved.name == sample.name
     assert retrieved.group_id == group_id
@@ -302,7 +243,9 @@ async def assert_episodic_edge_equals(retrieved: EpisodicEdge, sample: EpisodicE
 async def assert_entity_edge_equals(
     graph_driver: GraphDriver, retrieved: EntityEdge, sample: EntityEdge
 ):
-    await retrieved.load_fact_embedding(graph_driver)
+    await graph_driver.entity_edge_ops.load_embeddings(
+        graph_driver, retrieved, group_id=retrieved.group_id
+    )
     assert retrieved.uuid == sample.uuid
     assert retrieved.group_id == sample.group_id
     assert_datetimes_equal(retrieved.created_at, sample.created_at)

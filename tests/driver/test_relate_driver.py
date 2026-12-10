@@ -17,15 +17,15 @@
 from __future__ import annotations
 
 import logging
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, patch
 
 import pytest
 
 relate = pytest.importorskip('relate')
 
-from graphiti_core.driver.driver import GraphDriver, GraphProvider  # noqa: E402
+from graphiti_core.driver.driver import GraphProvider  # noqa: E402
 from graphiti_core.driver.operations import (  # noqa: E402
     CommunityEdgeOperations,
     CommunityNodeOperations,
@@ -39,7 +39,6 @@ from graphiti_core.driver.operations import (  # noqa: E402
     SagaNodeOperations,
     SearchOperations,
 )
-from graphiti_core.driver.relate import RELATE_SESSION_SOURCE_REVISION  # noqa: E402
 from graphiti_core.driver.relate import _session as vendored_session  # noqa: E402
 from graphiti_core.driver.relate.translation import (  # noqa: E402
     RELATE_MAX_BFS_DEPTH,
@@ -64,7 +63,6 @@ from graphiti_core.nodes import (  # noqa: E402
     EntityNode,
     EpisodeType,
     EpisodicNode,
-    Node,
     SagaNode,
 )
 from graphiti_core.search.search_filters import SearchFilters  # noqa: E402
@@ -129,8 +127,7 @@ async def driver():
 
 def test_vendored_session_exports_and_revision():
     assert vendored_session._SOURCE_REVISION == '5117e8d'
-    assert RELATE_SESSION_SOURCE_REVISION == '5117e8d'
-    assert set(vendored_session.__all__) == EXPECTED_SESSION_EXPORTS | {'__version__'}
+    assert set(vendored_session.__all__) == EXPECTED_SESSION_EXPORTS
     assert {name for name in vars(vendored_session) if not name.startswith('_')} == (
         EXPECTED_SESSION_EXPORTS
     )
@@ -143,13 +140,9 @@ def test_vendored_session_exports_and_revision():
 
 
 async def test_provider_identity_and_operations(driver: RelateDriver):
-    assert GraphDriver.RELATE == GraphProvider.RELATE
     assert GraphProvider.RELATE.value == 'relate'
-    assert driver.provider == GraphDriver.RELATE
+    assert driver.provider == GraphProvider.RELATE
     assert driver.default_group_id == ''
-    assert driver.fulltext_syntax == ''
-    assert driver.aoss_client is None
-
     assert isinstance(driver.entity_node_ops, EntityNodeOperations)
     assert isinstance(driver.episode_node_ops, EpisodeNodeOperations)
     assert isinstance(driver.community_node_ops, CommunityNodeOperations)
@@ -163,6 +156,59 @@ async def test_provider_identity_and_operations(driver: RelateDriver):
     assert isinstance(driver.graph_ops, GraphMaintenanceOperations)
 
     await driver.health_check()
+
+
+async def test_entity_node_ops_uses_supplied_labels():
+    driver = RelateDriver()
+    execute_query = AsyncMock(return_value=([], None, None))
+
+    with patch.object(driver, 'execute_query', execute_query):
+        await driver.entity_node_ops.get_by_attribute_values(
+            driver, 'g1', {'email': 'a@example.com'}, ['Person'], 10
+        )
+
+    assert 'MATCH (n:Entity:Person)' in execute_query.await_args.args[0]
+
+
+async def test_entity_node_ops_load_embeddings_uses_supplied_group_id():
+    driver = RelateDriver()
+    node = EntityNode(uuid='node-1', name='Alice', group_id='g1')
+    execute_query = AsyncMock(return_value=([{'name_embedding': [1.0]}], None, None))
+
+    with patch.object(driver, 'execute_query', execute_query):
+        await driver.entity_node_ops.load_embeddings(driver, node, 'g2')
+
+    assert execute_query.await_args.kwargs['group_id'] == 'g2'
+
+
+async def test_community_node_ops_load_embedding_uses_supplied_group_id():
+    driver = RelateDriver()
+    node = CommunityNode(uuid='community-1', name='Team', group_id='g1')
+    execute_query = AsyncMock(return_value=([{'name_embedding': [1.0]}], None, None))
+
+    with patch.object(driver, 'execute_query', execute_query):
+        await driver.community_node_ops.load_name_embedding(driver, node, 'g2')
+
+    assert execute_query.await_args.kwargs['group_id'] == 'g2'
+
+
+async def test_entity_edge_ops_load_embeddings_uses_supplied_group_id():
+    driver = RelateDriver()
+    edge = EntityEdge(
+        uuid='edge-1',
+        group_id='g1',
+        source_node_uuid='node-1',
+        target_node_uuid='node-2',
+        name='KNOWS',
+        fact='Alice knows Bob',
+        created_at=datetime(2026, 1, 1, tzinfo=UTC),
+    )
+    execute_query = AsyncMock(return_value=([{'fact_embedding': [1.0]}], None, None))
+
+    with patch.object(driver, 'execute_query', execute_query):
+        await driver.entity_edge_ops.load_embeddings(driver, edge, 'g2')
+
+    assert execute_query.await_args.kwargs['group_id'] == 'g2'
 
 
 # --- Query translation unit tests -------------------------------------------
@@ -270,7 +316,7 @@ async def test_indices_build_and_delete(driver: RelateDriver):
 
 async def test_node_crud_and_attribute_lookup(driver: RelateDriver):
     await driver.build_indices_and_constraints()
-    now = datetime(2026, 1, 1, 12, 0, tzinfo=timezone.utc)
+    now = datetime(2026, 1, 1, 12, 0, tzinfo=UTC)
 
     entity = EntityNode(
         uuid='ent-1',
@@ -282,17 +328,17 @@ async def test_node_crud_and_attribute_lookup(driver: RelateDriver):
         summary='Alice summary',
         attributes={'role': 'engineer', 'level': 3},
     )
-    await entity.save(driver)
+    await driver.entity_node_ops.save(driver, entity)
 
-    fetched = await EntityNode.get_by_uuid(driver, 'ent-1')
+    fetched = await driver.entity_node_ops.get_by_uuid(driver, 'ent-1', 'grp-1')
     assert fetched.name == 'Alice'
     assert set(fetched.labels) == {'Entity', 'Person'}
     assert fetched.attributes == {'role': 'engineer', 'level': 3}
-    await fetched.load_name_embedding(driver)
+    await driver.entity_node_ops.load_embeddings(driver, fetched, 'grp-1')
     assert fetched.name_embedding == [1.0, 0.0, 0.0]
 
-    by_attr = await EntityNode.get_by_attribute_values(
-        driver, 'grp-1', {'role': 'engineer'}, labels=['Person']
+    by_attr = await driver.entity_node_ops.get_by_attribute_values(
+        driver, 'grp-1', {'role': 'engineer'}, node_labels=['Person']
     )
     assert [n.uuid for n in by_attr] == ['ent-1']
 
@@ -308,7 +354,7 @@ async def test_node_crud_and_attribute_lookup(driver: RelateDriver):
         entity_edges=['edge-1'],
     )
     await driver.episode_node_ops.save(driver, episode)
-    got_ep = await driver.episode_node_ops.get_by_uuid(driver, 'ep-1')
+    got_ep = await driver.episode_node_ops.get_by_uuid(driver, 'ep-1', 'grp-1')
     assert got_ep.content == 'Alice works with Bob'
     assert got_ep.source == EpisodeType.message
 
@@ -321,7 +367,7 @@ async def test_node_crud_and_attribute_lookup(driver: RelateDriver):
         summary='Engineering team',
     )
     await driver.community_node_ops.save(driver, community)
-    got_comm = await driver.community_node_ops.get_by_uuid(driver, 'comm-1')
+    got_comm = await driver.community_node_ops.get_by_uuid(driver, 'comm-1', 'grp-1')
     assert got_comm.name == 'Engineering'
     assert got_comm.name_embedding == [0.0, 1.0, 0.0]
 
@@ -337,22 +383,25 @@ async def test_node_crud_and_attribute_lookup(driver: RelateDriver):
         last_summarized_episode_valid_at=now,
     )
     await driver.saga_node_ops.save(driver, saga)
-    got_saga = await driver.saga_node_ops.get_by_uuid(driver, 'saga-1')
+    got_saga = await driver.saga_node_ops.get_by_uuid(driver, 'saga-1', 'grp-1')
     assert got_saga.summary == 'Saga summary'
     assert got_saga.first_episode_uuid == 'ep-1'
 
-    # Model-level delete_by_uuids and delete_by_group_id must not fail in explicit txn mode.
-    await Node.delete_by_uuids(driver, ['comm-1'])
+    await driver.entity_node_ops.delete_by_uuids(driver, ['comm-1'], 'grp-1')
+    await driver.episode_node_ops.delete_by_uuids(driver, ['comm-1'], 'grp-1')
+    await driver.community_node_ops.delete_by_uuids(driver, ['comm-1'], 'grp-1')
     with pytest.raises(NodeNotFoundError):
-        await driver.community_node_ops.get_by_uuid(driver, 'comm-1')
+        await driver.community_node_ops.get_by_uuid(driver, 'comm-1', 'grp-1')
 
-    await Node.delete_by_group_id(driver, 'grp-1')
+    await driver.entity_node_ops.delete_by_group_id(driver, 'grp-1')
+    await driver.episode_node_ops.delete_by_group_id(driver, 'grp-1')
+    await driver.community_node_ops.delete_by_group_id(driver, 'grp-1')
     with pytest.raises(NodeNotFoundError):
-        await driver.entity_node_ops.get_by_uuid(driver, 'ent-1')
+        await driver.entity_node_ops.get_by_uuid(driver, 'ent-1', 'grp-1')
 
 
 async def test_bulk_save_update_and_label_hygiene(driver: RelateDriver):
-    now = datetime(2026, 1, 2, 8, 0, tzinfo=timezone.utc)
+    now = datetime(2026, 1, 2, 8, 0, tzinfo=UTC)
     n1 = EntityNode(
         uuid='b-1',
         name='Alice',
@@ -443,14 +492,14 @@ async def test_bulk_save_update_and_label_hygiene(driver: RelateDriver):
     assert 'MERGE' not in update_q
 
     await driver.execute_query(update_q, nodes=payload)
-    updated = await driver.entity_node_ops.get_by_uuid(driver, 'b-1')
+    updated = await driver.entity_node_ops.get_by_uuid(driver, 'b-1', 'grp-bulk')
     assert updated.name == 'Alice Updated'
     with pytest.raises(NodeNotFoundError):
-        await driver.entity_node_ops.get_by_uuid(driver, 'non-existent')
+        await driver.entity_node_ops.get_by_uuid(driver, 'non-existent', 'grp-bulk')
 
 
 async def test_edge_crud_and_embeddings(driver: RelateDriver):
-    now = datetime(2026, 1, 3, 12, 0, tzinfo=timezone.utc)
+    now = datetime(2026, 1, 3, 12, 0, tzinfo=UTC)
     n1 = EntityNode(uuid='e-n1', name='A', group_id='g1', created_at=now)
     n2 = EntityNode(uuid='e-n2', name='B', group_id='g1', created_at=now)
     ep1 = EpisodicNode(
@@ -494,10 +543,10 @@ async def test_edge_crud_and_embeddings(driver: RelateDriver):
         episodes=['e-ep1'],
     )
     await driver.entity_edge_ops.save(driver, rel_edge)
-    got_rel = await driver.entity_edge_ops.get_by_uuid(driver, 'rel-1')
+    got_rel = await driver.entity_edge_ops.get_by_uuid(driver, 'rel-1', 'g1')
     assert got_rel.fact == 'A knows B'
     assert got_rel.reference_time == now
-    await driver.entity_edge_ops.load_embeddings(driver, got_rel)
+    await driver.entity_edge_ops.load_embeddings(driver, got_rel, 'g1')
     assert got_rel.fact_embedding == pytest.approx([0.2, 0.8, 0.0])
 
     comm_edge = CommunityEdge(
@@ -508,7 +557,7 @@ async def test_edge_crud_and_embeddings(driver: RelateDriver):
         created_at=now,
     )
     await driver.community_edge_ops.save(driver, comm_edge)
-    assert (await driver.community_edge_ops.get_by_uuid(driver, 'ce-1')).uuid == 'ce-1'
+    assert (await driver.community_edge_ops.get_by_uuid(driver, 'ce-1', 'g1')).uuid == 'ce-1'
 
     has_ep = HasEpisodeEdge(
         uuid='he-1',
@@ -518,7 +567,7 @@ async def test_edge_crud_and_embeddings(driver: RelateDriver):
         created_at=now,
     )
     await driver.has_episode_edge_ops.save(driver, has_ep)
-    assert (await driver.has_episode_edge_ops.get_by_uuid(driver, 'he-1')).uuid == 'he-1'
+    assert (await driver.has_episode_edge_ops.get_by_uuid(driver, 'he-1', 'g1')).uuid == 'he-1'
 
     next_ep = NextEpisodeEdge(
         uuid='ne-1',
@@ -528,16 +577,16 @@ async def test_edge_crud_and_embeddings(driver: RelateDriver):
         created_at=now,
     )
     await driver.next_episode_edge_ops.save(driver, next_ep)
-    assert (await driver.next_episode_edge_ops.get_by_uuid(driver, 'ne-1')).uuid == 'ne-1'
+    assert (await driver.next_episode_edge_ops.get_by_uuid(driver, 'ne-1', 'g1')).uuid == 'ne-1'
 
     await driver.entity_edge_ops.delete(driver, rel_edge)
     with pytest.raises(EdgeNotFoundError):
-        await driver.entity_edge_ops.get_by_uuid(driver, 'rel-1')
+        await driver.entity_edge_ops.get_by_uuid(driver, 'rel-1', 'g1')
 
 
 async def test_search_ops_and_bfs_depth_clamping(driver: RelateDriver):
     await driver.build_indices_and_constraints()
-    now = datetime(2026, 1, 4, 12, 0, tzinfo=timezone.utc)
+    now = datetime(2026, 1, 4, 12, 0, tzinfo=UTC)
 
     n1 = EntityNode(
         uuid='s-1',
@@ -611,7 +660,7 @@ async def test_search_ops_and_bfs_depth_clamping(driver: RelateDriver):
     assert [e.uuid for e in ft_edges] == ['s-edge']
 
     ft_eps = await driver.search_ops.episode_fulltext_search(
-        driver, 'Relate', filters, group_ids=['g-search']
+        driver, 'Relate', group_ids=['g-search']
     )
     assert [e.uuid for e in ft_eps] == ['s-ep']
 
@@ -625,8 +674,12 @@ async def test_search_ops_and_bfs_depth_clamping(driver: RelateDriver):
     )
     assert [n.uuid for n in sim_nodes] == ['s-1']
 
+    edge_filters = SearchFilters(
+        edge_source_node_uuids=['s-1'],
+        edge_target_node_uuids=['s-2'],
+    )
     sim_edges = await driver.search_ops.edge_similarity_search(
-        driver, [1.0, 0.0, 0.0], 's-1', 's-2', filters, group_ids=['g-search'], min_score=0.5
+        driver, [1.0, 0.0, 0.0], edge_filters, group_ids=['g-search'], min_score=0.5
     )
     assert [e.uuid for e in sim_edges] == ['s-edge']
 
@@ -637,12 +690,12 @@ async def test_search_ops_and_bfs_depth_clamping(driver: RelateDriver):
 
     # Deep BFS (> 500 hops) must clamp cleanly instead of raising TraversalDepthExceeded.
     bfs_nodes = await driver.search_ops.node_bfs_search(
-        driver, ['s-1'], filters, max_depth=600, group_ids=['g-search']
+        driver, ['s-1'], filters, bfs_max_depth=600, group_ids=['g-search']
     )
     assert [n.uuid for n in bfs_nodes] == ['s-2']
 
     bfs_edges = await driver.search_ops.edge_bfs_search(
-        driver, ['s-1'], max_depth=600, search_filter=filters, group_ids=['g-search']
+        driver, ['s-1'], bfs_max_depth=600, search_filter=filters, group_ids=['g-search']
     )
     assert [e.uuid for e in bfs_edges] == ['s-edge']
 
@@ -665,15 +718,6 @@ async def test_search_ops_and_bfs_depth_clamping(driver: RelateDriver):
         e.uuid
         for e in await utils_edge_bfs_search(driver, ['s-1'], 600, filters, group_ids=['g-search'])
     ] == ['s-edge']
-
-    # Rerankers
-    dist_ranked = await driver.search_ops.node_distance_reranker(driver, ['s-2', 's-1'], 's-1')
-    assert [n.uuid for n in dist_ranked] == ['s-1', 's-2']
-
-    mention_ranked = await driver.search_ops.episode_mentions_reranker(
-        driver, ['s-2', 's-1'], min_score=1
-    )
-    assert [n.uuid for n in mention_ranked] == ['s-1']
 
 
 async def test_transactions_sessions_and_file_persistence(tmp_path: Path):
@@ -724,7 +768,7 @@ async def test_transactions_sessions_and_file_persistence(tmp_path: Path):
         await reopened.close()
 
 
-async def test_error_logging_does_not_leak_parameter_values(driver: RelateDriver, caplog):
+async def test_error_logging_does_not_leak_parameters(driver: RelateDriver, caplog):
     secret = 'super-secret-token-value'
     with (
         caplog.at_level(logging.ERROR, logger='graphiti_core.driver.relate_driver'),
@@ -732,8 +776,10 @@ async def test_error_logging_does_not_leak_parameter_values(driver: RelateDriver
     ):
         await driver.execute_query('THIS IS NOT VALID CYPHER', api_token=secret)
 
+    assert 'ProgrammingError' in caplog.text
+    assert 'parameter count: 1' in caplog.text
     assert secret not in caplog.text
-    assert 'api_token' in caplog.text
+    assert 'api_token' not in caplog.text
 
 
 async def test_session_run_dispatches_to_active_tx_or_driver():

@@ -5,7 +5,7 @@ import openai
 import pytest
 from pydantic import BaseModel
 
-from graphiti_core.llm_client.config import LLMConfig
+from graphiti_core.llm_client.config import DEFAULT_MAX_TOKENS, LLMConfig
 from graphiti_core.llm_client.errors import EmptyResponseError, RateLimitError
 from graphiti_core.llm_client.openai_generic_client import OpenAIGenericClient
 from graphiti_core.prompts.models import Message
@@ -47,15 +47,10 @@ def _messages() -> list[Message]:
     ]
 
 
-def _make_client(
-    content: str = '{"foo": "bar"}',
-    error: Exception | None = None,
-    config: 'LLMConfig | None' = None,
-    **kwargs,
-):
+def _make_client(content: str = '{"foo": "bar"}', error: Exception | None = None, **kwargs):
     completions = DummyChatCompletions(content=content, error=error)
     client = OpenAIGenericClient(
-        config=config or LLMConfig(api_key='test', model='test-model'),
+        config=LLMConfig(api_key='test', model='test-model'),
         client=DummyClient(completions),
         **kwargs,
     )
@@ -126,7 +121,9 @@ async def test_rate_limit_error_is_translated():
     # would invoke the inherited tenacity retry wrapper (RateLimitError is retryable), which
     # adds real backoff sleeps and would make this unit test slow.
     with pytest.raises(RateLimitError):
-        await client._generate_response(_messages(), response_model=ResponseModel)
+        await client._generate_response(
+            _messages(), response_model=ResponseModel, model=client.model
+        )
 
 
 @pytest.mark.asyncio
@@ -138,7 +135,9 @@ async def test_empty_content_raises_empty_response_error():
     client, _ = _make_client(content='')
 
     with pytest.raises(EmptyResponseError):
-        await client._generate_response(_messages(), response_model=ResponseModel)
+        await client._generate_response(
+            _messages(), response_model=ResponseModel, model=client.model
+        )
 
 
 def test_empty_response_error_is_retryable():
@@ -147,6 +146,27 @@ def test_empty_response_error_is_retryable():
     from graphiti_core.llm_client.client import is_server_or_retry_error
 
     assert is_server_or_retry_error(EmptyResponseError('empty')) is True
+
+
+@pytest.mark.parametrize(
+    ('error_type', 'status_code', 'expected'),
+    [
+        (openai.InternalServerError, 500, True),
+        (openai.InternalServerError, 503, True),
+        (openai.BadRequestError, 400, False),
+        (openai.AuthenticationError, 401, False),
+    ],
+)
+def test_openai_status_error_retry_classification(error_type, status_code, expected):
+    from graphiti_core.llm_client.client import is_server_or_retry_error
+
+    error = error_type(
+        message='provider error',
+        response=SimpleNamespace(status_code=status_code, headers={}, request=None),
+        body=None,
+    )
+
+    assert is_server_or_retry_error(error) is expected
 
 
 @pytest.mark.asyncio
@@ -175,25 +195,90 @@ async def test_non_retryable_error_is_not_retried():
     assert len(completions.create_calls) == 1
 
 
-def test_max_tokens_from_config_is_respected():
-    """LLMConfig.max_tokens must be used when no constructor override is given."""
-    config = LLMConfig(max_tokens=32000)
-    client, _ = _make_client(config=config)
+@pytest.mark.asyncio
+async def test_default_model_uses_gpt_6_request_options():
+    completions = DummyChatCompletions()
+    client = OpenAIGenericClient(
+        config=LLMConfig(api_key='test'),
+        client=DummyClient(completions),
+    )
 
-    assert client.max_tokens == 32000
+    await client.generate_response(_messages(), response_model=ResponseModel)
+
+    call = completions.create_calls[0]
+    assert call['model'] == 'gpt-6-luna'
+    assert call['max_completion_tokens'] == DEFAULT_MAX_TOKENS
+    assert 'max_tokens' not in call
+    assert 'temperature' not in call
+    assert call['extra_body'] == {'prompt_cache_options': {'mode': 'explicit'}}
 
 
-def test_constructor_max_tokens_overrides_config():
-    """An explicit max_tokens constructor arg takes precedence over config."""
-    config = LLMConfig(max_tokens=32000)
-    client, _ = _make_client(config=config, max_tokens=8192)
+@pytest.mark.parametrize(
+    ('model_name', 'token_parameter'),
+    [
+        ('gpt-5-mini', 'max_completion_tokens'),
+        ('gpt-6-luna', 'max_completion_tokens'),
+        ('gpt-4.1-mini', 'max_tokens'),
+    ],
+)
+@pytest.mark.asyncio
+async def test_model_uses_supported_token_parameter(model_name, token_parameter):
+    completions = DummyChatCompletions()
+    client = OpenAIGenericClient(
+        config=LLMConfig(api_key='test', model=model_name),
+        client=DummyClient(completions),
+    )
 
-    assert client.max_tokens == 8192
+    await client.generate_response(_messages(), response_model=ResponseModel)
+
+    call = completions.create_calls[0]
+    other_token_parameter = (
+        'max_tokens' if token_parameter == 'max_completion_tokens' else 'max_completion_tokens'
+    )
+    assert token_parameter in call
+    assert other_token_parameter not in call
 
 
-def test_default_max_tokens_when_neither_is_set():
-    """When neither config nor constructor arg is specified, the config default is used."""
-    from graphiti_core.llm_client.config import DEFAULT_MAX_TOKENS
+@pytest.mark.parametrize(
+    ('model_name', 'token_parameter'),
+    [('llama3.1', 'max_tokens'), ('gpt-6-luna', 'max_completion_tokens')],
+)
+@pytest.mark.parametrize(
+    ('constructor_options', 'call_limit', 'expected'),
+    [
+        pytest.param({}, None, 32000, id='config'),
+        pytest.param({'max_tokens': 8192}, None, 8192, id='constructor'),
+        pytest.param({'max_tokens': 8192}, 4096, 4096, id='call'),
+    ],
+)
+@pytest.mark.asyncio
+async def test_request_token_limit_precedence(
+    model_name, token_parameter, constructor_options, call_limit, expected
+):
+    completions = DummyChatCompletions()
+    client = OpenAIGenericClient(
+        config=LLMConfig(api_key='test', model=model_name, max_tokens=32000),
+        client=DummyClient(completions),
+        **constructor_options,
+    )
 
-    client, _ = _make_client()
-    assert client.max_tokens == DEFAULT_MAX_TOKENS
+    await client.generate_response(_messages(), max_tokens=call_limit)
+
+    assert completions.create_calls[0][token_parameter] == expected
+
+
+@pytest.mark.asyncio
+async def test_local_model_keeps_the_existing_request_options():
+    completions = DummyChatCompletions()
+    client = OpenAIGenericClient(
+        config=LLMConfig(api_key='test', model='llama3.1', temperature=0.25),
+        client=DummyClient(completions),
+    )
+
+    await client.generate_response(_messages(), response_model=ResponseModel)
+
+    call = completions.create_calls[0]
+    assert call['model'] == 'llama3.1'
+    assert 'max_tokens' in call
+    assert call['temperature'] == 0.25
+    assert 'extra_body' not in call

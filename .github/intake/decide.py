@@ -22,8 +22,6 @@ from typing import Any
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
-INTAKE_DIR = Path(__file__).resolve().parent
-SCHEMA_PATH = INTAKE_DIR / 'decision.schema.json'
 GITHUB_API = 'https://api.github.com'
 MAX_FILES = 100
 # GitHub caps the files listing at 3,000 entries (100 per page), so 30 pages is

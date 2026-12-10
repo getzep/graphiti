@@ -24,6 +24,7 @@ from graphiti_core.graphiti_types import GraphitiClients
 from graphiti_core.nodes import EntityNode, EpisodeType, EpisodicNode
 from graphiti_core.utils.datetime_utils import utc_now
 from graphiti_core.utils.maintenance.node_operations import resolve_extracted_nodes
+from tests.llm_runtime_helpers import make_llm_runtime
 
 
 async def _driver_for_group(graph_driver, group_id: str):
@@ -70,20 +71,17 @@ async def test_get_by_attribute_values_scopes_by_group_and_label(graph_driver):
     try:
         for node in nodes:
             driver = person_driver if node.group_id == person_group else other_driver
-            await node.save(driver)
+            await driver.entity_node_ops.save(driver, node)
 
-        matches = await EntityNode.get_by_attribute_values(
-            person_driver,
-            person_group,
-            {'email': 'alex@example.com'},
-            labels=['Person'],
+        matches = await person_driver.entity_node_ops.get_by_attribute_values(
+            person_driver, person_group, {'email': 'alex@example.com'}, labels=['Person']
         )
 
         assert [node.uuid for node in matches] == [nodes[0].uuid]
     finally:
         for node in nodes:
             driver = person_driver if node.group_id == person_group else other_driver
-            await node.delete(driver)
+            await driver.entity_node_ops.delete(driver, node)
 
 
 @pytest.mark.integration
@@ -102,7 +100,7 @@ async def test_resolve_nodes_matches_identity_property_without_llm(
         name_embedding=[0.1],
         attributes={'email': 'alex@example.com'},
     )
-    await stored_node.save(driver)
+    await driver.entity_node_ops.save(driver, stored_node)
 
     llm_client = MagicMock()
     llm_client.generate_response = AsyncMock()
@@ -110,7 +108,7 @@ async def test_resolve_nodes_matches_identity_property_without_llm(
         driver=driver,
         embedder=mock_embedder,
         cross_encoder=MagicMock(),
-        llm_client=llm_client,
+        llm_runtime=make_llm_runtime(llm_client),
         max_coroutines=1,
     )
     episode = EpisodicNode(
@@ -150,4 +148,4 @@ async def test_resolve_nodes_matches_identity_property_without_llm(
         assert duplicates == [(extracted_node, stored_node)]
         llm_client.generate_response.assert_not_awaited()
     finally:
-        await stored_node.delete(driver)
+        await driver.entity_node_ops.delete(driver, stored_node)
