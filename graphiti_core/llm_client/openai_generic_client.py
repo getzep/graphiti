@@ -29,25 +29,22 @@ from ..prompts.models import Message
 from .client import LLMClient, get_extraction_language_instruction
 from .config import DEFAULT_MAX_TOKENS, LLMConfig, ModelSize
 from .errors import EmptyResponseError, RateLimitError
+from .openai_base_client import BaseOpenAIClient
 
 logger = logging.getLogger(__name__)
 
-DEFAULT_MODEL = 'gpt-4.1-mini'
+DEFAULT_MODEL = 'gpt-6-luna'
 
 StructuredOutputMode = Literal['json_schema', 'json_object']
 
 
 class OpenAIGenericClient(LLMClient):
-    """
-    OpenAIClient is a client class for interacting with OpenAI's language models.
+    """Send chat completion requests to an OpenAI-compatible endpoint.
 
-    This class extends the LLMClient and provides methods to initialize the client,
-    get an embedder, and generate responses from the language model.
-
-    This client targets any OpenAI-compatible ``/chat/completions`` endpoint (OpenAI,
-    vLLM, llama.cpp, Ollama, DeepSeek, Together, etc.). It defaults to native
-    ``json_schema`` structured output (constrained decoding) and can fall back to
-    ``json_object`` for the minority of providers that do not support ``json_schema``.
+    The default model is ``gpt-6-luna``. Set a model that the endpoint supports
+    when this default is not available. The client requests ``json_schema`` output
+    by default. Set ``structured_output_mode`` to ``json_object`` when the endpoint
+    does not support ``json_schema``.
 
     Attributes:
         client (AsyncOpenAI): The OpenAI client used to interact with the API.
@@ -60,42 +57,28 @@ class OpenAIGenericClient(LLMClient):
     def __init__(
         self,
         config: LLMConfig | None = None,
-        cache: bool = False,
         client: typing.Any = None,
-        max_tokens: int = 16384,
+        max_tokens: int = DEFAULT_MAX_TOKENS,
         structured_output_mode: StructuredOutputMode = 'json_schema',
     ):
-        """
-        Initialize the OpenAIGenericClient with the provided configuration, cache setting, and client.
+        """Initialize the client with its configuration and API client.
 
         Args:
-            config (LLMConfig | None): The configuration for the LLM client, including API key, model, base URL, temperature, and max tokens.
-            cache (bool): Whether to use caching for responses. Defaults to False.
-            client (Any | None): An optional async client instance to use. If not provided, a new AsyncOpenAI client is created.
-            max_tokens (int): The maximum number of tokens to generate. Defaults to 16384 (16K) for better compatibility with local models.
-            structured_output_mode (StructuredOutputMode): Whether to request structured
-                output via native ``json_schema`` (the default, uses constrained decoding)
-                or to fall back to ``json_object``. Set to ``'json_object'`` for providers
-                that do not support the ``json_schema`` response format (e.g. DeepSeek); in
-                that mode the schema is injected into the prompt instead of being enforced
-                by the API.
-
+            config: The API key, model, base URL, temperature, and token limit.
+            client: An optional async API client. The client creates an ``AsyncOpenAI``
+                instance when this value is not set.
+            max_tokens: Maximum response tokens. The default is 16,384
+                (``DEFAULT_MAX_TOKENS``).
+            structured_output_mode: Use ``json_schema`` by default. Use ``json_object``
+                when the endpoint does not support ``json_schema``.
         """
-        # removed caching to simplify the `generate_response` override
-        if cache:
-            raise NotImplementedError('Caching is not implemented for OpenAI')
+        super().__init__(config)
 
-        if config is None:
-            config = LLMConfig()
-
-        super().__init__(config, cache)
-
-        # Override max_tokens to support higher limits for local models
         self.max_tokens = max_tokens
         self.structured_output_mode: StructuredOutputMode = structured_output_mode
 
         if client is None:
-            self.client = AsyncOpenAI(api_key=config.api_key, base_url=config.base_url)
+            self.client = AsyncOpenAI(api_key=self.config.api_key, base_url=self.config.base_url)
         else:
             self.client = client
 
@@ -144,7 +127,7 @@ class OpenAIGenericClient(LLMClient):
         max_tokens: int = DEFAULT_MAX_TOKENS,
         model_size: ModelSize = ModelSize.medium,
         *,
-        model: str | None = None,
+        model: str | None,
     ) -> dict[str, typing.Any]:
         openai_messages: list[ChatCompletionMessageParam] = []
         for m in messages:
@@ -153,14 +136,23 @@ class OpenAIGenericClient(LLMClient):
                 openai_messages.append({'role': 'user', 'content': m.content})
             elif m.role == 'system':
                 openai_messages.append({'role': 'system', 'content': m.content})
+        model_name = model or self.model or DEFAULT_MODEL
         try:
-            response = await self.client.chat.completions.create(
-                model=model or self.model or DEFAULT_MODEL,
-                messages=openai_messages,
-                temperature=self.temperature,
-                max_tokens=max_tokens,
-                response_format=self._build_response_format(response_model),  # type: ignore[arg-type]
-            )
+            request_kwargs: dict[str, Any] = {
+                'model': model_name,
+                'messages': openai_messages,
+                'max_tokens': max_tokens,
+                'response_format': self._build_response_format(response_model),  # type: ignore[arg-type]
+            }
+            if BaseOpenAIClient._is_reasoning_model(model_name):
+                request_kwargs['max_completion_tokens'] = request_kwargs.pop('max_tokens')
+            if not BaseOpenAIClient._is_reasoning_model(model_name):
+                request_kwargs['temperature'] = self.temperature
+            cache_options = BaseOpenAIClient._prompt_cache_options(model_name)
+            if cache_options is not None:
+                request_kwargs['extra_body'] = {'prompt_cache_options': cache_options}
+
+            response = await self.client.chat.completions.create(**request_kwargs)
             result = response.choices[0].message.content or ''
             # An empty body (refusal, length finish_reason, or a flaky endpoint) would make
             # json.loads raise a cryptic JSONDecodeError; surface a clear error instead.
@@ -181,7 +173,6 @@ class OpenAIGenericClient(LLMClient):
         response_model: type[BaseModel] | None = None,
         max_tokens: int | None = None,
         model_size: ModelSize = ModelSize.medium,
-        group_id: str | None = None,
         prompt_name: str | None = None,
         *,
         attribute_extraction: bool = False,
@@ -204,7 +195,7 @@ class OpenAIGenericClient(LLMClient):
             )
 
         # Add multilingual extraction instructions
-        messages[0].content += get_extraction_language_instruction(group_id)
+        messages[0].content += get_extraction_language_instruction()
 
         # Wrap entire operation in tracing span
         with self.tracer.start_span('llm.generate') as span:

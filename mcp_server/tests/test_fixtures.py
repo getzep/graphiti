@@ -2,9 +2,7 @@
 Shared test fixtures and utilities for Graphiti MCP integration tests.
 """
 
-import asyncio
 import contextlib
-import json
 import os
 import random
 import time
@@ -121,32 +119,6 @@ class TestDataGenerator:
         }
 
 
-class MockLLMProvider:
-    """Mock LLM provider for testing without actual API calls."""
-
-    def __init__(self, delay: float = 0.1):
-        self.delay = delay  # Simulate LLM latency
-
-    async def generate(self, prompt: str) -> str:
-        """Simulate LLM generation with delay."""
-        await asyncio.sleep(self.delay)
-
-        # Return deterministic responses based on prompt patterns
-        if 'extract entities' in prompt.lower():
-            return json.dumps(
-                {
-                    'entities': [
-                        {'name': 'TestEntity1', 'type': 'PERSON'},
-                        {'name': 'TestEntity2', 'type': 'ORGANIZATION'},
-                    ]
-                }
-            )
-        elif 'summarize' in prompt.lower():
-            return 'This is a test summary of the provided content.'
-        else:
-            return 'Mock LLM response'
-
-
 @asynccontextmanager
 async def graphiti_test_client(
     group_id: str | None = None,
@@ -194,18 +166,14 @@ async def graphiti_test_client(
         command='uv', args=['run', 'main.py', '--transport', 'stdio'], env=env
     )
 
-    async with stdio_client(server_params) as (read, write):
-        session = ClientSession(read, write)
+    async with stdio_client(server_params) as (read, write), ClientSession(read, write) as session:
         await session.initialize()
 
         try:
             yield session, test_group_id
         finally:
-            # Cleanup: Clear test data
             with contextlib.suppress(Exception):
-                await session.call_tool('clear_graph', {'group_id': test_group_id})
-
-            await session.close()
+                await session.call_tool('clear_graph', {'group_ids': test_group_id})
 
 
 class PerformanceBenchmark:
@@ -252,72 +220,6 @@ class PerformanceBenchmark:
 
 # Pytest fixtures
 @pytest.fixture
-def test_data_generator():
-    """Provide test data generator."""
-    return TestDataGenerator()
-
-
-@pytest.fixture
 def performance_benchmark():
     """Provide performance benchmark tracker."""
     return PerformanceBenchmark()
-
-
-@pytest.fixture
-async def mock_graphiti_client():
-    """Provide a Graphiti client with mocked LLM."""
-    async with graphiti_test_client(use_mock_llm=True) as (session, group_id):
-        yield session, group_id
-
-
-@pytest.fixture
-async def graphiti_client():
-    """Provide a real Graphiti client."""
-    async with graphiti_test_client(use_mock_llm=False) as (session, group_id):
-        yield session, group_id
-
-
-# Test data fixtures
-@pytest.fixture
-def sample_memories():
-    """Provide sample memory data for testing."""
-    return [
-        {
-            'name': 'Company Overview',
-            'episode_body': TestDataGenerator.generate_company_profile(),
-            'source': 'json',
-            'source_description': 'company database',
-        },
-        {
-            'name': 'Product Launch',
-            'episode_body': TestDataGenerator.generate_news_article(),
-            'source': 'text',
-            'source_description': 'press release',
-        },
-        {
-            'name': 'Customer Support',
-            'episode_body': TestDataGenerator.generate_conversation(),
-            'source': 'message',
-            'source_description': 'support chat',
-        },
-        {
-            'name': 'Technical Specs',
-            'episode_body': TestDataGenerator.generate_technical_document(),
-            'source': 'text',
-            'source_description': 'documentation',
-        },
-    ]
-
-
-@pytest.fixture
-def large_dataset():
-    """Generate a large dataset for stress testing."""
-    return [
-        {
-            'name': f'Document {i}',
-            'episode_body': TestDataGenerator.generate_technical_document(),
-            'source': 'text',
-            'source_description': 'bulk import',
-        }
-        for i in range(50)
-    ]

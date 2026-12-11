@@ -20,11 +20,15 @@ import logging
 import time
 from collections.abc import Awaitable, Callable
 from datetime import datetime
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, TypeVar
 from uuid import NAMESPACE_URL, uuid4, uuid5
 
 from pydantic import BaseModel, Field
 
+from graphiti_core.driver.operations.episode_node_ops import (
+    get_episode_by_uuid,
+    get_episodes_by_uuids,
+)
 from graphiti_core.edges import EntityEdge, EpisodicEdge, HasEpisodeEdge, NextEpisodeEdge
 from graphiti_core.errors import (
     NodeNotFoundError,
@@ -32,8 +36,8 @@ from graphiti_core.errors import (
     UnitExpiredError,
     UnitInProgressError,
 )
-from graphiti_core.graphiti_types import GraphitiClients, uses_prompt_routing
-from graphiti_core.helpers import semaphore_gather
+from graphiti_core.graphiti_types import GraphitiClients
+from graphiti_core.helpers import default_edge_type_map, semaphore_gather
 from graphiti_core.ingestion.change_set import (
     ChangeSet,
     PatchNode,
@@ -47,6 +51,7 @@ from graphiti_core.ingestion.graph_reader import GraphReader
 from graphiti_core.ingestion.state_store import (
     REASON_APPLY_FAILED,
     Admission,
+    AnalysisStart,
     CommitRecover,
     CommitTurn,
     CommitWait,
@@ -60,32 +65,32 @@ from graphiti_core.nodes import (
     SagaNode,
     create_entity_node_embeddings,
 )
+from graphiti_core.saga_utils import _validate_saga_group
 from graphiti_core.search.search_utils import RELEVANT_SCHEMA_LIMIT
 from graphiti_core.utils.bulk_utils import (
     RawEpisode,
     add_nodes_and_edges_bulk,
     dedupe_edges_bulk,
-    execute_write_with_timeout,
-    missing_ingestion_interface_operations,
     resolve_edge_pointers,
     retrieve_previous_episodes_bulk,
     update_entity_edges_tx,
     update_entity_nodes_tx,
 )
 from graphiti_core.utils.datetime_utils import ensure_utc, utc_now
-from graphiti_core.utils.maintenance.dedup_helpers import _promote_resolved_node
+from graphiti_core.utils.maintenance.dedup_helpers import promote_resolved_node
 from graphiti_core.utils.maintenance.edge_operations import (
-    _apply_temporal_invalidation,
-    _same_pair_edges,
+    apply_temporal_invalidation,
     build_episodic_edges,
     decide_edge_against_candidates,
     find_exact_duplicate_edge,
+    same_pair_edges,
 )
+from graphiti_core.utils.maintenance.entity_type_hierarchy import classify_entity_subtypes
 from graphiti_core.utils.maintenance.node_operations import (
-    _identity_type_for_node,
     extract_attributes_from_nodes,
     extract_attributes_only_from_nodes,
     extract_nodes,
+    identity_type_for_node,
     resolve_extracted_nodes,
     resolve_nodes_with_candidates,
 )
@@ -140,6 +145,7 @@ class AdmittedUnit(BaseModel):
     bulk: bool = False
     episodes: list[EpisodicNode]
     previous_episodes: list[list[EpisodicNode]]
+    clients: GraphitiClients | None = Field(default=None, exclude=True)
 
 
 class CommitResult(BaseModel):
@@ -216,7 +222,7 @@ def _default_wait(config: ConcurrentIngestionConfig) -> WaitFn:
     return wait
 
 
-async def _fail_unit(
+async def fail_unit(
     store: IngestionStateStore, group_id: str, seq: int, error: BaseException
 ) -> None:
     """Release the position of a unit that has no stored final change set."""
@@ -228,12 +234,11 @@ async def _fail_unit(
         logger.debug('could not mark ingestion unit %s of group %s as failed', seq, group_id)
 
 
-def _default_edge_type_map(
-    edge_types: dict[str, type[BaseModel]] | None,
-) -> dict[tuple[str, str], list[str]]:
-    if edge_types is not None:
-        return {('Entity', 'Entity'): list(edge_types.keys())}
-    return {('Entity', 'Entity'): []}
+async def _fail_unit_on_error(
+    store: IngestionStateStore, group_id: str, seq: int, error: BaseException
+) -> None:
+    if not isinstance(error, StaleCommitError):
+        await fail_unit(store, group_id, seq, error)
 
 
 def _written_episode(graphiti: 'Graphiti', episode: EpisodicNode, entity_edges: list[str]):
@@ -243,16 +248,6 @@ def _written_episode(graphiti: 'Graphiti', episode: EpisodicNode, entity_edges: 
     if not graphiti.store_raw_episode_content:
         written.content = ''
     return written
-
-
-def _check_driver(driver: Any) -> None:
-    """Raise an error before the admission when the driver cannot write a commit."""
-    missing = missing_ingestion_interface_operations(driver)
-    if missing:
-        raise ValueError(
-            'concurrent ingestion needs these operations of graph_operations_interface, '
-            f'and the interface of the driver does not have them: {", ".join(missing)}'
-        )
 
 
 async def _begin_admit(
@@ -341,7 +336,7 @@ async def _written_episodes(
     """
     if not episode_uuids:
         return {}
-    episodes = await EpisodicNode.get_by_uuids(driver, episode_uuids, group_id=group_id)
+    episodes = await get_episodes_by_uuids(driver, episode_uuids, group_id=group_id)
     return {episode.uuid: episode for episode in episodes}
 
 
@@ -350,7 +345,7 @@ async def _fail_admission(
 ) -> None:
     # A unit that a different attempt admitted keeps its position.
     if not admission.existing:
-        await _fail_unit(store, group_id, admission.seq, error)
+        await fail_unit(store, group_id, admission.seq, error)
 
 
 async def admit_episode(
@@ -359,7 +354,7 @@ async def admit_episode(
     config: ConcurrentIngestionConfig,
     *,
     unit_id: str,
-    group_id: str | None,
+    group_id: str,
     name: str,
     episode_body: str,
     source_description: str,
@@ -367,7 +362,6 @@ async def admit_episode(
     source: EpisodeType = EpisodeType.message,
     uuid: str | None = None,
     previous_episode_uuids: list[str] | None = None,
-    wait: WaitFn | None = None,
 ) -> AdmittedUnit:
     """Admit one episode: get its sequence number and make the episode node visible.
 
@@ -380,12 +374,10 @@ async def admit_episode(
     then writes nothing, and it calls no store method that changes state.
     """
     group_id, driver, clients = graphiti._resolve_request_scope(group_id)
-    _check_driver(driver)
-    wait = wait or _default_wait(config)
 
     with graphiti.tracer.start_span('ingest.admit') as span:
         start = time.time()
-        admission = await _begin_admit(store, config, group_id, unit_id, wait)
+        admission = await _begin_admit(store, config, group_id, unit_id, _default_wait(config))
         seq = admission.seq
         admitted_at = time.time()
         try:
@@ -400,15 +392,12 @@ async def admit_episode(
                         driver=driver,
                     )
                     if previous_episode_uuids is None
-                    else await EpisodicNode.get_by_uuids(
-                        driver,
-                        previous_episode_uuids,
-                        group_id=group_id,
-                        require_all=True,
+                    else await get_episodes_by_uuids(
+                        driver, previous_episode_uuids, group_id=group_id, require_all=True
                     )
                 )
                 if uuid is not None:
-                    episode = await EpisodicNode.get_by_uuid(driver, uuid, group_id=group_id)
+                    episode = await get_episode_by_uuid(driver, uuid, group_id=group_id)
                 else:
                     episode_uuid = _episode_uuid(group_id, unit_id)
                     written = await _written_episodes(driver, [episode_uuid], group_id)
@@ -461,6 +450,7 @@ async def admit_episode(
             created_at=now,
             episodes=[episode],
             previous_episodes=[list(previous_episodes)],
+            clients=clients,
         )
 
 
@@ -470,9 +460,8 @@ async def admit_bulk(
     config: ConcurrentIngestionConfig,
     *,
     unit_id: str,
-    group_id: str | None,
+    group_id: str,
     bulk_episodes: list[RawEpisode],
-    wait: WaitFn | None = None,
 ) -> AdmittedUnit:
     """Admit one bulk call as one unit with one sequence number.
 
@@ -483,12 +472,10 @@ async def admit_bulk(
     then writes nothing, and it calls no store method that changes state.
     """
     group_id, driver, clients = graphiti._resolve_request_scope(group_id)
-    _check_driver(driver)
-    wait = wait or _default_wait(config)
 
     with graphiti.tracer.start_span('ingest.admit') as span:
         start = time.time()
-        admission = await _begin_admit(store, config, group_id, unit_id, wait)
+        admission = await _begin_admit(store, config, group_id, unit_id, _default_wait(config))
         seq = admission.seq
         admitted_at = time.time()
         try:
@@ -508,9 +495,7 @@ async def admit_bulk(
                 for index, raw_episode in enumerate(bulk_episodes):
                     if raw_episode.uuid is not None:
                         episodes.append(
-                            await EpisodicNode.get_by_uuid(
-                                driver, raw_episode.uuid, group_id=group_id
-                            )
+                            await get_episode_by_uuid(driver, raw_episode.uuid, group_id=group_id)
                         )
                         continue
                     episode_uuid = _episode_uuid(group_id, unit_id, index)
@@ -567,6 +552,7 @@ async def admit_bulk(
             bulk=True,
             episodes=[episode for episode, _ in episode_context],
             previous_episodes=[list(previous) for _, previous in episode_context],
+            clients=clients,
         )
 
 
@@ -577,8 +563,29 @@ def _unique_by_uuid(records: list[Any]) -> list[Any]:
     return list(unique.values())
 
 
+def _change_set_from_trace(
+    unit: AdmittedUnit,
+    analysis: AnalysisStart,
+    trace: ResolutionTrace,
+    **specific: Any,
+) -> ChangeSet:
+    return ChangeSet(
+        group_id=unit.group_id,
+        unit_id=unit.unit_id,
+        seq=unit.seq,
+        snapshot_seq=analysis.snapshot_seq,
+        analysis_started_at=analysis.started_at,
+        operations=list(trace.operations),
+        seen_node_candidates=trace.seen_node_candidates,
+        seen_node_labels=trace.seen_node_labels,
+        edges_ended_by_candidate=sorted(trace.ended_by_candidate),
+        seen_duplicate_candidates=trace.seen_duplicate_candidates,
+        seen_invalidation_candidates=trace.seen_invalidation_candidates,
+        **specific,
+    )
+
+
 async def _save_analysis(
-    graphiti: 'Graphiti',
     store: IngestionStateStore,
     unit: AdmittedUnit,
     change_set: ChangeSet,
@@ -606,7 +613,6 @@ async def _save_analysis(
 async def analyze_episode(
     graphiti: 'Graphiti',
     store: IngestionStateStore,
-    config: ConcurrentIngestionConfig,
     unit: AdmittedUnit,
     *,
     entity_types: dict[str, type[BaseModel]] | None = None,
@@ -621,7 +627,7 @@ async def analyze_episode(
     The function writes nothing to the graph. It records the snapshot before its first
     graph read. It extracts identity attributes when identity properties are configured.
     """
-    group_id, _driver, clients = graphiti._resolve_request_scope(unit.group_id)
+    group_id, _driver, clients = _unit_request_scope(graphiti, unit)
     episode = unit.episodes[0]
     previous_episodes = unit.previous_episodes[0]
 
@@ -639,11 +645,20 @@ async def analyze_episode(
                 excluded_entity_types,
                 custom_extraction_instructions,
             )
+            await classify_entity_subtypes(
+                clients,
+                extracted_nodes,
+                [episode],
+                node_episode_index_map,
+                entity_types,
+                custom_extraction_instructions,
+                excluded_entity_types=excluded_entity_types,
+            )
             identity_nodes = (
                 [
                     node
                     for node in extracted_nodes
-                    if _identity_type_for_node(node, identity_properties) is not None
+                    if identity_type_for_node(node, identity_properties, entity_types) is not None
                 ]
                 if identity_properties
                 else []
@@ -674,7 +689,7 @@ async def analyze_episode(
                 episode,
                 extracted_nodes,
                 previous_episodes,
-                edge_type_map or _default_edge_type_map(edge_types),
+                edge_type_map or default_edge_type_map(edge_types),
                 group_id,
                 edge_types,
                 nodes,
@@ -687,12 +702,10 @@ async def analyze_episode(
             )
 
             nodes = _unique_by_uuid(nodes)
-            change_set = ChangeSet(
-                group_id=group_id,
-                unit_id=unit.unit_id,
-                seq=unit.seq,
-                snapshot_seq=analysis.snapshot_seq,
-                analysis_started_at=analysis.started_at,
+            change_set = _change_set_from_trace(
+                unit,
+                analysis,
+                trace,
                 episodes=[
                     _written_episode(
                         graphiti,
@@ -705,22 +718,12 @@ async def analyze_episode(
                 episodic_edges=build_episodic_edges(
                     nodes, [episode.uuid], unit.created_at, node_episode_index_map
                 ),
-                operations=list(trace.operations),
                 node_uuids=[node.uuid for node in nodes],
                 node_first_episode={node.uuid: episode.uuid for node in nodes},
-                seen_node_candidates=trace.seen_node_candidates,
-                seen_node_labels=trace.seen_node_labels,
-                edges_ended_by_candidate=sorted(trace.ended_by_candidate),
-                seen_duplicate_candidates=trace.seen_duplicate_candidates,
-                seen_invalidation_candidates=trace.seen_invalidation_candidates,
             )
-            await _save_analysis(graphiti, store, unit, change_set, clients, span, start)
-        except StaleCommitError:
-            # The unit has a stored change set from a different attempt. It keeps its
-            # position.
-            raise
+            await _save_analysis(store, unit, change_set, clients, span, start)
         except BaseException as error:
-            await _fail_unit(store, group_id, unit.seq, error)
+            await _fail_unit_on_error(store, group_id, unit.seq, error)
             raise
         return change_set
 
@@ -728,7 +731,6 @@ async def analyze_episode(
 async def analyze_bulk(
     graphiti: 'Graphiti',
     store: IngestionStateStore,
-    config: ConcurrentIngestionConfig,
     unit: AdmittedUnit,
     *,
     entity_types: dict[str, type[BaseModel]] | None = None,
@@ -745,9 +747,9 @@ async def analyze_bulk(
     The items of the unit are compared with each other here, as today. The function
     writes nothing to the graph and extracts configured identity attributes.
     """
-    group_id, _driver, clients = graphiti._resolve_request_scope(unit.group_id)
+    group_id, _driver, clients = _unit_request_scope(graphiti, unit)
     episode_context = list(zip(unit.episodes, unit.previous_episodes, strict=True))
-    resolved_edge_type_map = edge_type_map or _default_edge_type_map(edge_types)
+    resolved_edge_type_map = edge_type_map or default_edge_type_map(edge_types)
 
     with graphiti.tracer.start_span('ingest.analyze') as span:
         start = time.time()
@@ -784,9 +786,7 @@ async def analyze_bulk(
                 clients,
                 [resolve_edge_pointers(edges, uuid_map) for edges in extracted_edges_bulk],
                 episode_context,
-                [],
                 edge_types or {},
-                resolved_edge_type_map,
             )
 
             (
@@ -806,6 +806,7 @@ async def analyze_bulk(
                 hydrate=False,
                 trace=trace,
                 identity_properties=identity_properties,
+                custom_extraction_instructions=custom_extraction_instructions,
             )
 
             nodes = _unique_by_uuid(nodes)
@@ -832,12 +833,10 @@ async def analyze_bulk(
             edges_to_save = [*resolved_edges, *invalidated_edges]
             # An extracted edge is a key of the candidate record of the trace.
             created_edge_uuids = set(trace.seen_duplicate_candidates)
-            change_set = ChangeSet(
-                group_id=group_id,
-                unit_id=unit.unit_id,
-                seq=unit.seq,
-                snapshot_seq=analysis.snapshot_seq,
-                analysis_started_at=analysis.started_at,
+            change_set = _change_set_from_trace(
+                unit,
+                analysis,
+                trace,
                 episodes=[
                     _written_episode(
                         graphiti,
@@ -853,22 +852,12 @@ async def analyze_bulk(
                 episodic_edges=_unique_episodic_edges(
                     resolve_edge_pointers(episodic_edges, final_uuid_map)
                 ),
-                operations=list(trace.operations),
                 node_uuids=[node.uuid for node in nodes],
                 node_first_episode=node_first_episode,
-                seen_node_candidates=trace.seen_node_candidates,
-                seen_node_labels=trace.seen_node_labels,
-                edges_ended_by_candidate=sorted(trace.ended_by_candidate),
-                seen_duplicate_candidates=trace.seen_duplicate_candidates,
-                seen_invalidation_candidates=trace.seen_invalidation_candidates,
             )
-            await _save_analysis(graphiti, store, unit, change_set, clients, span, start)
-        except StaleCommitError:
-            # The unit has a stored change set from a different attempt. It keeps its
-            # position.
-            raise
+            await _save_analysis(store, unit, change_set, clients, span, start)
         except BaseException as error:
-            await _fail_unit(store, group_id, unit.seq, error)
+            await _fail_unit_on_error(store, group_id, unit.seq, error)
             raise
         return change_set
 
@@ -878,6 +867,26 @@ def _unique_episodic_edges(edges: list[EpisodicEdge]) -> list[EpisodicEdge]:
     for edge in edges:
         unique.setdefault((edge.source_node_uuid, edge.target_node_uuid), edge)
     return list(unique.values())
+
+
+ItemT = TypeVar('ItemT')
+
+
+def _group_by_first_episode(
+    unit: AdmittedUnit,
+    final: ChangeSet,
+    items: list[ItemT],
+    key: Callable[[ItemT], str],
+) -> tuple[dict[str, tuple[EpisodicNode, list[EpisodicNode]]], dict[str, list[ItemT]]]:
+    context = _episode_context(unit)
+    default_episode_uuid = unit.episodes[0].uuid
+    groups: dict[str, list[ItemT]] = {}
+    for item in items:
+        episode_uuid = final.node_first_episode.get(key(item), default_episode_uuid)
+        if episode_uuid not in context:
+            episode_uuid = default_episode_uuid
+        groups.setdefault(episode_uuid, []).append(item)
+    return context, groups
 
 
 def _replace_entity_edges(
@@ -898,6 +907,14 @@ def _episode_context(unit: AdmittedUnit) -> dict[str, tuple[EpisodicNode, list[E
         episode.uuid: (episode, previous_episodes)
         for episode, previous_episodes in zip(unit.episodes, unit.previous_episodes, strict=True)
     }
+
+
+def _unit_request_scope(
+    graphiti: 'Graphiti', unit: AdmittedUnit
+) -> tuple[str, Any, GraphitiClients]:
+    if unit.clients is not None:
+        return unit.group_id, unit.clients.driver, unit.clients
+    return graphiti._resolve_request_scope(unit.group_id)
 
 
 async def _repair_nodes(
@@ -954,7 +971,7 @@ async def _repair_nodes(
         # phase of an earlier unit possibly wrote a promoted label after that read.
         labels_before = set(final.seen_node_labels.get(node_uuid, node.labels))
         for patch in delta_patches:
-            _promote_resolved_node(patch_as_node(node, patch), node)
+            promote_resolved_node(patch_as_node(node, patch), node)
         patch_changed[node_uuid] = (
             any(patch.attributes for patch in delta_patches) or set(node.labels) != labels_before
         )
@@ -979,15 +996,12 @@ async def _repair_nodes(
     if not collided:
         return
 
-    # A bulk unit resolves the nodes of each episode with the context of that episode.
-    context = _episode_context(unit)
-    default_episode_uuid = unit.episodes[0].uuid
-    groups: dict[str, list[tuple[EntityNode, list[EntityNode]]]] = {}
-    for node, candidates in collided:
-        episode_uuid = final.node_first_episode.get(node.uuid, default_episode_uuid)
-        if episode_uuid not in context:
-            episode_uuid = default_episode_uuid
-        groups.setdefault(episode_uuid, []).append((node, candidates))
+    context, groups = _group_by_first_episode(
+        unit,
+        final,
+        collided,
+        lambda item: item[0].uuid,
+    )
 
     merged: dict[str, str] = {}
     patches: list[PatchNode] = []
@@ -1099,8 +1113,9 @@ async def _repair_edges(
         - set(current)
         - own_uuids
     )
-    for edge in await reader.edges_by_uuids(sorted(missing)):
-        current[edge.uuid] = edge
+    if missing:
+        for edge in await reader.edges_by_uuids(sorted(missing), edges[0].group_id):
+            current[edge.uuid] = edge
 
     collided: list[tuple[EntityEdge, list[EntityEdge], list[EntityEdge]]] = []
     for index, edge in enumerate(edges):
@@ -1114,7 +1129,7 @@ async def _repair_edges(
                 ]
             )
         )
-        duplicates = _same_pair_edges(
+        duplicates = same_pair_edges(
             edge,
             [
                 current[uuid]
@@ -1140,12 +1155,9 @@ async def _repair_edges(
     if not collided:
         return
 
-    resolver_kwargs: dict[str, Any] = {'clients': clients} if uses_prompt_routing(clients) else {}
     decisions = await semaphore_gather(
         *[
-            decide_edge_against_candidates(
-                clients.llm_client, edge, duplicates, invalidations, **resolver_kwargs
-            )
+            decide_edge_against_candidates(edge, duplicates, invalidations, clients=clients)
             for edge, duplicates, invalidations in collided
         ],
         max_coroutines=getattr(clients, 'max_coroutines', None),
@@ -1183,7 +1195,7 @@ async def _repair_edges(
             # Serial ingestion ends an edge at the earliest contradiction that starts
             # later, so an earlier one of this commit moves the end date.
             _move_end_date_to_earliest_contradiction(edge, decision.contradicted)
-        invalidated = _apply_temporal_invalidation(resolved_edge, list(decision.contradicted))
+        invalidated = apply_temporal_invalidation(resolved_edge, list(decision.contradicted))
         trace.mark_ended_as_candidate(invalidated)
         ended_uuids.extend(candidate.uuid for candidate in invalidated)
         ended_count += len(invalidated) + int(was_open and resolved_edge.expired_at is not None)
@@ -1248,9 +1260,14 @@ async def _episodes_with_stored_links(
     change set. A commit thus removes no link that an earlier commit wrote, and a
     second apply writes the same list.
     """
+    if not episodes:
+        return []
+
     stored = {
         episode.uuid: episode
-        for episode in await reader.episodes_by_uuids([episode.uuid for episode in episodes])
+        for episode in await reader.episodes_by_uuids(
+            [episode.uuid for episode in episodes], episodes[0].group_id
+        )
     }
     written: list[EpisodicNode] = []
     for episode in episodes:
@@ -1280,19 +1297,19 @@ async def _write_saga_links(
     if not links or change_set.saga_node is None:
         return
     driver = clients.driver
+    saga_ops = driver.saga_node_ops
     try:
         # The saga is in the graph. The apply changes only the episode fields of the
         # stored node, so the summary and its dates stay.
-        saga_node = await SagaNode.get_by_uuid(driver, change_set.saga_node.uuid)
+        saga_node = await saga_ops.get_by_uuid(
+            driver, change_set.saga_node.uuid, change_set.group_id
+        )
     except NodeNotFoundError:
         saga_node = change_set.saga_node.model_copy()
         if change_set.create_saga:
             # The saga is new. Its node is the first saga write. A second apply reads
             # the node that the first apply wrote.
-            await asyncio.wait_for(saga_node.save(driver), await write_budget())
-    else:
-        if saga_node.group_id != change_set.group_id:
-            raise NodeNotFoundError(change_set.saga_node.uuid)
+            await asyncio.wait_for(saga_ops.save(driver, saga_node), await write_budget())
     for link in links:
         if link.previous_episode_uuid is not None and link.next_episode_edge_uuid is not None:
             next_episode_edge = NextEpisodeEdge(
@@ -1302,7 +1319,10 @@ async def _write_saga_links(
                 group_id=change_set.group_id,
                 created_at=link.created_at,
             )
-            await asyncio.wait_for(next_episode_edge.save(driver), await write_budget())
+            await asyncio.wait_for(
+                driver.next_episode_edge_ops.save(driver, next_episode_edge),
+                await write_budget(),
+            )
         has_episode_edge = HasEpisodeEdge(
             uuid=link.has_episode_edge_uuid,
             source_node_uuid=link.saga_uuid,
@@ -1310,13 +1330,16 @@ async def _write_saga_links(
             group_id=change_set.group_id,
             created_at=link.created_at,
         )
-        await asyncio.wait_for(has_episode_edge.save(driver), await write_budget())
+        await asyncio.wait_for(
+            driver.has_episode_edge_ops.save(driver, has_episode_edge),
+            await write_budget(),
+        )
 
     # Track the first and the last episode on the saga node, as serial ingestion does.
     if saga_node.first_episode_uuid is None:
         saga_node.first_episode_uuid = links[0].episode_uuid
     saga_node.last_episode_uuid = links[-1].episode_uuid
-    await asyncio.wait_for(saga_node.save(driver), await write_budget())
+    await asyncio.wait_for(saga_ops.save(driver, saga_node), await write_budget())
 
 
 async def apply_change_set(
@@ -1357,7 +1380,9 @@ async def apply_change_set(
 
     operations = change_set.edge_operations()
     edge_uuids = list(dict.fromkeys(operation.edge_uuid for operation in operations))
-    current = {edge.uuid: edge for edge in await reader.edges_by_uuids(edge_uuids)}
+    current = {
+        edge.uuid: edge for edge in await reader.edges_by_uuids(edge_uuids, change_set.group_id)
+    }
     result = ApplyResult()
     changed: dict[str, EntityEdge] = {}
     for operation in operations:
@@ -1371,7 +1396,7 @@ async def apply_change_set(
             changed[edge.uuid] = edge
     for edge in changed.values():
         if edge.fact_embedding is None:
-            await edge.load_fact_embedding(driver)
+            await driver.entity_edge_ops.load_embeddings(driver, edge, edge.group_id)
     result.changed_edges = list(changed.values())
 
     await add_nodes_and_edges_bulk(
@@ -1384,12 +1409,11 @@ async def apply_change_set(
         write_timeout=await checked_budget(),
     )
     if changed:
-        await execute_write_with_timeout(
-            driver,
-            await checked_budget(),
+        await driver.execute_write(
             update_entity_edges_tx,
             result.changed_edges,
             clients.embedder,
+            timeout=await checked_budget(),
             driver=driver,
         )
     await _write_saga_links(clients, change_set, checked_budget)
@@ -1533,15 +1557,7 @@ async def _build_saga_links(
         saga_node = found or SagaNode(name=saga, group_id=unit.group_id, created_at=saga_created_at)
     else:
         # Serial ingestion uses the object of the caller and saves it after the edges.
-        if saga.group_id != unit.group_id:
-            raise ValueError(f'saga {saga.uuid} does not belong to group {unit.group_id}')
-        try:
-            stored_saga = await SagaNode.get_by_uuid(driver, saga.uuid)
-        except NodeNotFoundError:
-            pass
-        else:
-            if stored_saga.group_id != unit.group_id:
-                raise NodeNotFoundError(saga.uuid)
+        _validate_saga_group(saga, unit.group_id)
         saga_node = saga.model_copy()
     if previous_episode_uuid is None and not create_saga:
         previous_episode_uuid = await graphiti._saga_get_previous_episode_uuid(
@@ -1589,7 +1605,7 @@ async def commit_unit(
     The caller renews the deadline of the unit with `lease.heartbeat()` while the
     function runs. With no `lease`, the function renews the deadline while it waits.
     """
-    group_id, _driver, clients = graphiti._resolve_request_scope(unit.group_id)
+    group_id, _driver, clients = _unit_request_scope(graphiti, unit)
     wait = wait or _default_wait(config)
     reader = reader or GraphReader(clients)
     own_lease = lease is None
@@ -1664,7 +1680,7 @@ async def commit_unit(
                 final_saved = True
         except BaseException as error:
             if not final_saved:
-                await _fail_unit(store, group_id, unit.seq, error)
+                await fail_unit(store, group_id, unit.seq, error)
             raise
 
         try:
@@ -1707,14 +1723,7 @@ async def _hydrate_nodes(
     entity_types: dict[str, type[BaseModel]] | None,
 ) -> int:
     """Extract the attributes and the summaries of nodes. Return the number of failed nodes."""
-    context = _episode_context(unit)
-    default_episode_uuid = unit.episodes[0].uuid
-    groups: dict[str, list[EntityNode]] = {}
-    for node in nodes:
-        episode_uuid = final.node_first_episode.get(node.uuid, default_episode_uuid)
-        if episode_uuid not in context:
-            episode_uuid = default_episode_uuid
-        groups.setdefault(episode_uuid, []).append(node)
+    context, groups = _group_by_first_episode(unit, final, nodes, lambda node: node.uuid)
 
     async def hydrate(episode_uuid: str, group_nodes: list[EntityNode]) -> int:
         episode, previous_episodes = context[episode_uuid]
@@ -1767,7 +1776,7 @@ async def enrich_unit(
     and writes the node with a query that creates nothing. It returns the nodes that
     it wrote. An extraction error does not raise.
     """
-    group_id, driver, clients = graphiti._resolve_request_scope(unit.group_id)
+    group_id, driver, clients = _unit_request_scope(graphiti, unit)
     wait = wait or _default_wait(config)
     reader = reader or GraphReader(clients)
     own_lease = lease is None
@@ -1799,7 +1808,7 @@ async def enrich_unit(
                 nodes = await reader.nodes_by_uuids(ready, group_id)
                 for node in nodes:
                     for patch in patches.get(node.uuid, []):
-                        _promote_resolved_node(patch_as_node(node, patch), node)
+                        promote_resolved_node(patch_as_node(node, patch), node)
                 failed_count += await _hydrate_nodes(clients, unit, final, nodes, entity_types)
                 if config.before_enrichment_write is not None:
                     nodes = await config.before_enrichment_write(nodes, unit)
@@ -1811,12 +1820,11 @@ async def enrich_unit(
                     await create_entity_node_embeddings(
                         clients.embedder, [node for node in nodes if node.name_embedding is None]
                     )
-                    await execute_write_with_timeout(
-                        driver,
-                        lease.write_budget(),
+                    await driver.execute_write(
                         update_entity_nodes_tx,
                         nodes,
                         clients.embedder,
+                        timeout=lease.write_budget(),
                         driver=driver,
                     )
                 await store.finish_enrich(group_id, unit.seq, ready)

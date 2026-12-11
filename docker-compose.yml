@@ -25,7 +25,7 @@ services:
       - NEO4J_USER=${NEO4J_USER:-neo4j}
       - NEO4J_PASSWORD=${NEO4J_PASSWORD:-password}
       - PORT=8000
-      - db_backend=neo4j
+      - DB_BACKEND=neo4j
   neo4j:
     image: neo4j:5.26.2
     profiles: [""]
@@ -83,9 +83,8 @@ services:
       - FALKORDB_HOST=falkordb
       - FALKORDB_PORT=6379
       - FALKORDB_DATABASE=default_db
-      - GRAPHITI_BACKEND=falkordb
       - PORT=8000
-      - db_backend=falkordb
+      - DB_BACKEND=falkordb
 
 volumes:
   neo4j_data:

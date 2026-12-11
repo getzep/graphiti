@@ -15,11 +15,11 @@ limitations under the License.
 """
 
 from abc import ABC, abstractmethod
-from typing import Any, Protocol, TypedDict
+from typing import Any
 
 from pydantic import BaseModel, Field
 
-from .models import ChatPrompt, Message, PromptFunction, PromptVersion
+from .models import ChatPrompt, Message
 
 
 class EdgeDuplicate(BaseModel):
@@ -31,14 +31,6 @@ class EdgeDuplicate(BaseModel):
         ...,
         description='List of idx values of contradicted facts (from full idx range). Empty list if none.',
     )
-
-
-class Prompt(Protocol):
-    resolve_edge: PromptVersion
-
-
-class Versions(TypedDict):
-    resolve_edge: PromptFunction
 
 
 def resolve_edge(context: dict[str, Any]) -> list[Message]:
@@ -112,9 +104,6 @@ Result: duplicate_facts=[], contradicted_facts=[] (different events on different
 """,
         ),
     ]
-
-
-versions: Versions = {'resolve_edge': resolve_edge}
 
 
 class DedupeEdgesPrompts(ABC):

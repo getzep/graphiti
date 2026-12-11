@@ -95,24 +95,26 @@ async def test_reusing_messages_keeps_request_specific_framing_local(provider):
         assert requests[1][-1]['content'].count('Respond with a JSON object') == 1
 
 
-async def test_reusing_messages_hits_the_response_cache(tmp_path, monkeypatch):
-    monkeypatch.setattr(
-        'graphiti_core.llm_client.client.DEFAULT_CACHE_DIR', str(tmp_path / 'cache')
-    )
-    client = StubClient(LLMConfig(model='offline-test'), cache=True)
-    client._generate_response = AsyncMock(return_value={'value': 'ok'})
+async def test_reusing_messages_prepares_identical_requests():
+    client = StubClient(LLMConfig(model='offline-test'))
+    requests = []
+
+    async def generate(messages, *args, **kwargs):
+        requests.append([message.model_dump() for message in messages])
+        return {'value': 'ok'}
+
+    client._generate_response = AsyncMock(side_effect=generate)
     messages = [
         Message(role='system', content='Extract facts.'),
         Message(role='user', content='Alice lives in Paris.'),
     ]
-    try:
-        for _ in range(2):
-            assert await client.generate_response(messages, response_model=Output) == {
-                'value': 'ok'
-            }
-        client._generate_response.assert_awaited_once()
-    finally:
-        client.cache_dir.close()
+    original_content = [message.model_dump() for message in messages]
+    for _ in range(2):
+        assert await client.generate_response(messages, response_model=Output) == {'value': 'ok'}
+
+    assert client._generate_response.await_count == 2
+    assert requests[0] == requests[1]
+    assert [message.model_dump() for message in messages] == original_content
 
 
 @pytest.mark.parametrize('provider', ['openai', 'azure', 'anthropic', 'gemini'])

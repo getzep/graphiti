@@ -48,8 +48,7 @@ ARG SOCKET_SCAN_ID=
 # Copy project files for dependency installation
 COPY pyproject.toml uv.lock ./
 
-# Remove the local path override for graphiti-core in Docker builds
-# and regenerate lock file to match the PyPI version.
+# Pin graphiti-core to GRAPHITI_CORE_VERSION and regenerate the lock file.
 # When socket_api_key is mounted (official releases), route through sfw.
 RUN --mount=type=secret,id=socket_api_key \
     set -eu; \
@@ -68,7 +67,6 @@ RUN --mount=type=secret,id=socket_api_key \
       echo "socket_api_key absent; installing without Socket Firewall"; \
       UV_CMD="uv"; \
     fi; \
-    sed -i '/\[tool\.uv\.sources\]/,/graphiti-core/d' pyproject.toml; \
     if [ -n "${GRAPHITI_CORE_VERSION}" ]; then \
       sed -i "s/graphiti-core\[falkordb\][>=]\+[0-9]\+\.[0-9]\+\.[0-9]\+/graphiti-core[falkordb]==${GRAPHITI_CORE_VERSION}/" pyproject.toml; \
     fi; \
@@ -97,10 +95,7 @@ RUN --mount=type=cache,target=/root/.cache/uv \
       echo "socket_api_key absent; installing without Socket Firewall"; \
       UV_CMD="uv"; \
     fi; \
-    $UV_CMD sync --no-group dev --extra providers --extra azure
-
-# Store graphiti-core version
-RUN echo "${GRAPHITI_CORE_VERSION}" > /app/mcp/.graphiti-core-version
+    $UV_CMD sync --no-group dev --extra providers
 
 # Copy MCP server application code
 COPY main.py ./

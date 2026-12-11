@@ -38,7 +38,6 @@ from ._results import (
 from ._store import RelateStore, StoreState
 from ._transaction import RelateTransaction, TransactionState
 
-__version__ = '0.1.0'
 _SOURCE_REVISION = '5117e8d'
 
 __all__ = [
@@ -63,5 +62,4 @@ __all__ = [
     'UpdateStatistics',
     'Value',
     'Vector',
-    '__version__',
 ]
