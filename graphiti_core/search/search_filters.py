@@ -59,6 +59,10 @@ class SearchFilters(BaseModel):
     edge_target_node_uuids: list[str] | None = Field(
         default=None, description='Restrict edge results to these target node UUIDs'
     )
+    edge_node_uuids: list[str] | None = Field(
+        default=None,
+        description='Restrict edge results to edges that touch any of these node UUIDs',
+    )
 
     @field_validator('node_labels')
     @classmethod
@@ -151,6 +155,10 @@ def edge_search_filter_query_constructor(
     if filters.edge_target_node_uuids is not None:
         filter_queries.append('m.uuid IN $edge_target_node_uuids')
         filter_params['edge_target_node_uuids'] = filters.edge_target_node_uuids
+
+    if filters.edge_node_uuids is not None:
+        filter_queries.append('(n.uuid IN $edge_node_uuids OR m.uuid IN $edge_node_uuids)')
+        filter_params['edge_node_uuids'] = filters.edge_node_uuids
 
     if filters.node_labels is not None:
         # Defense-in-depth for model_construct()/other validation bypasses.

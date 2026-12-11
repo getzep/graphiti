@@ -58,7 +58,7 @@ class GraphReader:
         return [related for related, _ in candidates]
 
     async def edge_invalidation_candidates(self, edges: list[EntityEdge]) -> list[list[EntityEdge]]:
-        """Return the graph-wide contradiction candidates of each edge, with no endpoint filter."""
+        """Return the contradiction candidates of each edge inside its entity boundary."""
         candidates = await gather_edge_candidates(
             self.clients,
             edges,

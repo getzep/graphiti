@@ -235,6 +235,10 @@ class FakeGraph:
                 if stored.uuid not in self.hidden
                 and stored.uuid != edge.uuid
                 and cosine(stored.fact_embedding, edge.fact_embedding) >= 0.6
+                and (
+                    stored.source_node_uuid in {edge.source_node_uuid, edge.target_node_uuid}
+                    or stored.target_node_uuid in {edge.source_node_uuid, edge.target_node_uuid}
+                )
             ]
             for edge in edges
         ]

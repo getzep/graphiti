@@ -526,7 +526,7 @@ async def test_c6_new_fact_ends_a_contradicted_fact_of_an_earlier_unit(monkeypat
     _, (_, result_2) = await commit_two(
         h,
         {'create_edges': [make_edge('e1', 'ana', 'acme', 'Ana works at Acme', valid_at=T0)]},
-        # The edge has different endpoints. Only the graph-wide pass finds the candidate.
+        # The edge has a different pair but shares Ana. Only this pass finds the candidate.
         {
             'create_edges': [
                 make_edge('e2', 'ana', 'bolt', 'Ana works at Bolt', NEAR_X, valid_at=T1)
@@ -544,6 +544,43 @@ async def test_c6_new_fact_ends_a_contradicted_fact_of_an_earlier_unit(monkeypat
     assert final.episodes[0].entity_edges == ['e2', 'e1']
     assert {edge.uuid for edge in result_2.edges} == {'e1', 'e2'}
     assert result_2.report['repair.c6.edge_ended'] == result_2.report['edge.ended'] == 1
+
+
+async def test_c6_similar_delta_edge_outside_the_entity_boundary_is_not_a_candidate(monkeypatch):
+    h = Harness(monkeypatch)
+    h.graph.add(
+        make_node('acme', 'Acme Corp'),
+        make_node('entra', 'Entra ID'),
+        make_node('globex', 'Globex Corp'),
+        make_node('okta', 'Okta SSO'),
+    )
+    use_llm(h, {'duplicate_facts': [], 'contradicted_facts': [0]})
+    _, (_, result_2) = await commit_two(
+        h,
+        {
+            'create_edges': [
+                make_edge(
+                    'e1',
+                    'acme',
+                    'entra',
+                    'Acme Corp uses Entra ID as its SSO provider',
+                    valid_at=T0,
+                )
+            ]
+        },
+        {
+            'create_edges': [
+                make_edge(
+                    'e2', 'globex', 'okta', 'Globex Corp requires Okta SSO', NEAR_X, valid_at=T1
+                )
+            ]
+        },
+    )
+
+    assert h.graph.edges['e1'].invalid_at is None
+    assert h.graph.edges['e1'].expired_at is None
+    assert result_2.report['edge.collided'] == 0
+    h.llm.assert_not_awaited()
 
 
 async def test_c7_a_candidate_that_starts_later_ends_the_new_fact(monkeypatch):
