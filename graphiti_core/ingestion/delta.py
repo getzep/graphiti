@@ -340,12 +340,18 @@ class Delta:
         ]
 
     def similar_edges(self, edges: list[EntityEdge]) -> list[list[str]]:
-        """Return, for each edge, the delta edges with a similar fact embedding.
+        """Return, for each edge, the similar delta edges inside its entity boundary.
 
-        The limits are those of the graph-wide search: a cosine similarity of
-        `DEFAULT_MIN_SCORE` or more, and at most `DEFAULT_SEARCH_LIMIT` edges.
+        The limits are those of the invalidation search: a cosine similarity of
+        `DEFAULT_MIN_SCORE` or more, and at most `DEFAULT_SEARCH_LIMIT` edges. A
+        delta edge outside the entity boundary of the query edge is dropped.
         """
-        return _top_matches(
+        endpoints_by_uuid = {
+            edge_uuid: (source_uuid, target_uuid)
+            for digest in self.digests
+            for edge_uuid, source_uuid, target_uuid in digest.edges
+        }
+        matches = _top_matches(
             [edge.fact_embedding for edge in edges],
             _stack_uuids(
                 [digest.edge_vector_uuids for digest in self.digests],
@@ -355,3 +361,18 @@ class Delta:
             DEFAULT_MIN_SCORE,
             DEFAULT_SEARCH_LIMIT,
         )
+        scoped: list[list[str]] = []
+        for edge, uuids in zip(edges, matches, strict=True):
+            endpoints = {edge.source_node_uuid, edge.target_node_uuid}
+            scoped.append(
+                [
+                    uuid
+                    for uuid in uuids
+                    if uuid in endpoints_by_uuid
+                    and (
+                        endpoints_by_uuid[uuid][0] in endpoints
+                        or endpoints_by_uuid[uuid][1] in endpoints
+                    )
+                ]
+            )
+        return scoped

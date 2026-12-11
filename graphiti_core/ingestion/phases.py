@@ -84,6 +84,7 @@ from graphiti_core.utils.maintenance.edge_operations import (
     decide_edge_against_candidates,
     find_exact_duplicate_edge,
     same_pair_edges,
+    shares_endpoint,
 )
 from graphiti_core.utils.maintenance.entity_type_hierarchy import classify_entity_subtypes
 from graphiti_core.utils.maintenance.node_operations import (
@@ -1094,7 +1095,7 @@ async def _repair_edges(
         return
     own_uuids = {edge.uuid for edge in edges}
 
-    # C5 has the endpoint filter. C6 is a separate pass with no endpoint filter.
+    # C5 and C6 have their own candidate passes. Both stay inside the entity boundary.
     duplicate_lists, invalidation_lists = await asyncio.gather(
         reader.edge_duplicate_candidates(edges), reader.edge_invalidation_candidates(edges)
     )
@@ -1146,7 +1147,7 @@ async def _repair_edges(
                     *delta_similar_uuids[index],
                 ]
             )
-            if uuid in current and uuid not in excluded
+            if uuid in current and uuid not in excluded and shares_endpoint(edge, current[uuid])
         ]
         if duplicates or invalidations:
             collided.append((edge, duplicates, invalidations))
