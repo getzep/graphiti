@@ -18,7 +18,7 @@ import asyncio
 import json
 import logging
 import os
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from logging import INFO
 
 from opentelemetry import trace
@@ -27,6 +27,7 @@ from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.sdk.trace.export import ConsoleSpanExporter, SimpleSpanProcessor
 
 from graphiti_core import Graphiti
+from graphiti_core.driver.neo4j_driver import Neo4jDriver
 from graphiti_core.nodes import EpisodeType
 
 logging.basicConfig(
@@ -55,12 +56,11 @@ async def main():
     neo4j_user = os.environ.get('NEO4J_USER', 'neo4j')
     neo4j_password = os.environ.get('NEO4J_PASSWORD', 'password')
     graphiti = Graphiti(
-        neo4j_uri,
-        neo4j_user,
-        neo4j_password,
+        graph_driver=Neo4jDriver(neo4j_uri, neo4j_user, neo4j_password),
         tracer=otel_tracer,
         trace_span_prefix='graphiti.example',
     )
+    group_id = 'otel-example'
 
     try:
         await graphiti.build_indices_and_constraints()
@@ -99,25 +99,30 @@ async def main():
                 else json.dumps(episode['content']),
                 source=episode['type'],
                 source_description=episode['description'],
-                reference_time=datetime.now(timezone.utc),
+                reference_time=datetime.now(UTC),
+                group_id=group_id,
             )
             print(f'Added episode: Episode {i} ({episode["type"].value})')
 
         print("\nSearching for: 'Who was the California Attorney General?'\n")
-        results = await graphiti.search('Who was the California Attorney General?')
+        results = await graphiti.search(
+            'Who was the California Attorney General?', group_ids=[group_id]
+        )
 
         print('Search Results:')
-        for idx, result in enumerate(results[:3]):
+        for idx, result in enumerate(results.edges[:3]):
             print(f'\nResult {idx + 1}:')
             print(f'  Fact: {result.fact}')
             if hasattr(result, 'valid_at') and result.valid_at:
                 print(f'  Valid from: {result.valid_at}')
 
         print("\nSearching for: 'What positions has Gavin Newsom held?'\n")
-        results = await graphiti.search('What positions has Gavin Newsom held?')
+        results = await graphiti.search(
+            'What positions has Gavin Newsom held?', group_ids=[group_id]
+        )
 
         print('Search Results:')
-        for idx, result in enumerate(results[:3]):
+        for idx, result in enumerate(results.edges[:3]):
             print(f'\nResult {idx + 1}:')
             print(f'  Fact: {result.fact}')
 

@@ -15,12 +15,11 @@ limitations under the License.
 """
 
 from collections.abc import Awaitable, Callable
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-if TYPE_CHECKING:
-    from graphiti_core.ingestion.state_store import IngestionStateStore
+from graphiti_core.ingestion.state_store import IngestionStateStore
 
 # before_commit_write(change_set) -> change_set
 BeforeCommitWriteHook = Callable[[Any], Awaitable[Any]]
@@ -37,8 +36,9 @@ class ConcurrentIngestionConfig(BaseModel):
     ----------
     window : int
         The largest number of units of one graph that run at one time in this process.
-        Each unit also runs its model calls through `semaphore_gather`, so the largest
-        number of model calls at one time is `window` times `SEMAPHORE_LIMIT`.
+        Each unit also runs model calls through `semaphore_gather`. The call limit is
+        `Graphiti.max_coroutines`, or `DEFAULT_SEMAPHORE_LIMIT` when it is not set.
+        The total limit is `window` times the call limit.
     state_store : IngestionStateStore | None
         The store of the sequence, the change sets, and the enrichment order. The default
         is a new `InMemoryIngestionStateStore`.
@@ -64,7 +64,7 @@ class ConcurrentIngestionConfig(BaseModel):
     model_config = ConfigDict(arbitrary_types_allowed=True)
 
     window: int = Field(ge=1)
-    state_store: Any = None
+    state_store: IngestionStateStore | None = None
     lease_seconds: float = Field(default=60.0, gt=0)
     write_margin_seconds: float = Field(default=5.0, ge=0)
     poll_interval_seconds: float = Field(default=0.25, gt=0)
@@ -78,11 +78,6 @@ class ConcurrentIngestionConfig(BaseModel):
     def _check_values(self) -> 'ConcurrentIngestionConfig':
         if self.write_margin_seconds >= self.lease_seconds / 3:
             raise ValueError('write_margin_seconds must be less than lease_seconds / 3')
-        if self.state_store is not None:
-            from graphiti_core.ingestion.state_store import IngestionStateStore
-
-            if not isinstance(self.state_store, IngestionStateStore):
-                raise ValueError('state_store must be an IngestionStateStore')
         return self
 
     def get_state_store(self) -> 'IngestionStateStore':

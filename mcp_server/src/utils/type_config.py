@@ -12,7 +12,7 @@ unit-tested without a live database or LLM:
   ``dict[tuple[str, str], list[str]]`` shape expected by ``Graphiti.add_episode``.
 """
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from graphiti_core.search.search_filters import (
     ComparisonOperator,
@@ -42,10 +42,7 @@ def parse_reference_time(value: str | None) -> datetime | None:
         normalized = normalized[:-1] + '+00:00'
 
     parsed = datetime.fromisoformat(normalized)
-    if parsed.tzinfo is None:
-        parsed = parsed.replace(tzinfo=timezone.utc)
-    else:
-        parsed = parsed.astimezone(timezone.utc)
+    parsed = parsed.replace(tzinfo=UTC) if parsed.tzinfo is None else parsed.astimezone(UTC)
     return parsed
 
 
@@ -54,10 +51,8 @@ def coerce_group_ids(group_ids: str | list[str] | None) -> list[str] | None:
 
     MCP tools accept either a single group_id string or a list of them, while
     graphiti-core expects ``list[str] | None``. A non-empty string becomes a
-    one-element list; a blank string is treated as omitted (``None``) so it falls
-    back to the configured default group rather than operating on group ``''``
-    (which matters for the destructive ``clear_graph``). Lists and ``None`` pass
-    through unchanged.
+    one-element list. A blank string becomes ``None`` so the calling tool can
+    reject it. Lists and ``None`` pass through unchanged.
     """
     if isinstance(group_ids, str):
         return [group_ids] if group_ids else None
@@ -76,6 +71,22 @@ def _doc_only_model(name: str, description: str) -> type[BaseModel]:
     return model
 
 
+def _build_types(
+    configs: list[EntityTypeConfig] | list[EdgeTypeConfig] | None,
+    registry: dict[str, type[BaseModel]],
+) -> dict[str, type[BaseModel]] | None:
+    if not configs:
+        return None
+
+    result: dict[str, type[BaseModel]] = {}
+    for cfg in configs:
+        registered = registry.get(cfg.name)
+        result[cfg.name] = (
+            registered if registered is not None else _doc_only_model(cfg.name, cfg.description)
+        )
+    return result
+
+
 def build_entity_types(
     entity_type_configs: list[EntityTypeConfig] | None,
 ) -> dict[str, type[BaseModel]] | None:
@@ -86,16 +97,7 @@ def build_entity_types(
     built from the configured description. Returns ``None`` when no entity types
     are configured, preserving graphiti-core's default extraction behavior.
     """
-    if not entity_type_configs:
-        return None
-
-    result: dict[str, type[BaseModel]] = {}
-    for cfg in entity_type_configs:
-        registered = ENTITY_TYPES.get(cfg.name)
-        result[cfg.name] = (
-            registered if registered is not None else _doc_only_model(cfg.name, cfg.description)
-        )
-    return result
+    return _build_types(entity_type_configs, ENTITY_TYPES)
 
 
 def build_edge_types(
@@ -106,16 +108,7 @@ def build_edge_types(
     Mirrors :func:`build_entity_types`, preferring models registered in
     ``EDGE_TYPES``. Returns ``None`` when no edge types are configured.
     """
-    if not edge_type_configs:
-        return None
-
-    result: dict[str, type[BaseModel]] = {}
-    for cfg in edge_type_configs:
-        registered = EDGE_TYPES.get(cfg.name)
-        result[cfg.name] = (
-            registered if registered is not None else _doc_only_model(cfg.name, cfg.description)
-        )
-    return result
+    return _build_types(edge_type_configs, EDGE_TYPES)
 
 
 def build_edge_type_map(

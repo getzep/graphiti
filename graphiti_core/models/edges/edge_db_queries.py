@@ -27,8 +27,7 @@ EPISODIC_EDGE_SAVE = """
 """
 
 
-def get_episodic_edge_save_bulk_query(provider: GraphProvider) -> str:
-    return """
+EPISODIC_EDGE_SAVE_BULK = """
         UNWIND $episodic_edges AS edge
         MATCH (episode:Episodic {uuid: edge.source_node_uuid})
         MATCH (node:Entity {uuid: edge.target_node_uuid})
@@ -40,7 +39,7 @@ def get_episodic_edge_save_bulk_query(provider: GraphProvider) -> str:
     """
 
 
-EPISODIC_EDGE_RETURN = """
+SIMPLE_EDGE_RETURN = """
     e.uuid AS uuid,
     e.group_id AS group_id,
     n.uuid AS source_node_uuid,
@@ -49,7 +48,7 @@ EPISODIC_EDGE_RETURN = """
 """
 
 
-def get_entity_edge_save_query(provider: GraphProvider, has_aoss: bool = False) -> str:
+def get_entity_edge_save_query(provider: GraphProvider) -> str:
     match provider:
         case GraphProvider.FALKORDB:
             return """
@@ -70,29 +69,28 @@ def get_entity_edge_save_query(provider: GraphProvider, has_aoss: bool = False) 
                 SET e.episodes = join($edge_data.episodes, ",")
                 RETURN $edge_data.uuid AS uuid
             """
-        case _:  # Neo4j
-            save_embedding_query = (
-                """WITH e CALL db.create.setRelationshipVectorProperty(e, "fact_embedding", $edge_data.fact_embedding)"""
-                if not has_aoss
-                else ''
-            )
-            return (
-                (
-                    """
-                        MATCH (source:Entity {uuid: $edge_data.source_uuid})
-                        MATCH (target:Entity {uuid: $edge_data.target_uuid})
-                        MERGE (source)-[e:RELATES_TO {uuid: $edge_data.uuid}]->(target)
-                        SET e = $edge_data
-                        """
-                    + save_embedding_query
-                )
-                + """
+        case GraphProvider.RELATE:
+            return """
+                MATCH (source:Entity {uuid: $edge_data.source_uuid})
+                MATCH (target:Entity {uuid: $edge_data.target_uuid})
+                MERGE (source)-[e:RELATES_TO {uuid: $edge_data.uuid}]->(target)
+                SET e = $edge_data
                 RETURN e.uuid AS uuid
-                """
-            )
+            """
+        case _:  # Neo4j
+            return """
+                MATCH (source:Entity {uuid: $edge_data.source_uuid})
+                MATCH (target:Entity {uuid: $edge_data.target_uuid})
+                MERGE (source)-[e:RELATES_TO {uuid: $edge_data.uuid}]->(target)
+                SET e = $edge_data
+                WITH e CALL db.create.setRelationshipVectorProperty(
+                    e, "fact_embedding", $edge_data.fact_embedding
+                )
+                RETURN e.uuid AS uuid
+            """
 
 
-def get_entity_edge_save_bulk_query(provider: GraphProvider, has_aoss: bool = False) -> str:
+def get_entity_edge_save_bulk_query(provider: GraphProvider) -> str:
     match provider:
         case GraphProvider.FALKORDB:
             return """
@@ -116,35 +114,35 @@ def get_entity_edge_save_bulk_query(provider: GraphProvider, has_aoss: bool = Fa
                 SET r.episodes = join(edge.episodes, ",")
                 RETURN edge.uuid AS uuid
             """
+        case GraphProvider.RELATE:
+            return """
+                UNWIND $entity_edges AS edge
+                MATCH (source:Entity {uuid: edge.source_node_uuid})
+                MATCH (target:Entity {uuid: edge.target_node_uuid})
+                MERGE (source)-[e:RELATES_TO {uuid: edge.uuid}]->(target)
+                SET e = edge
+                RETURN edge.uuid AS uuid
+            """
         case _:
-            save_embedding_query = (
-                'WITH e, edge CALL db.create.setRelationshipVectorProperty(e, "fact_embedding", edge.fact_embedding)'
-                if not has_aoss
-                else ''
-            )
-            return (
-                """
+            return """
                     UNWIND $entity_edges AS edge
                     MATCH (source:Entity {uuid: edge.source_node_uuid})
                     MATCH (target:Entity {uuid: edge.target_node_uuid})
                     MERGE (source)-[e:RELATES_TO {uuid: edge.uuid}]->(target)
                     SET e = edge
-                    """
-                + save_embedding_query
-                + """
+                    WITH e, edge CALL db.create.setRelationshipVectorProperty(e, "fact_embedding", edge.fact_embedding)
                 RETURN edge.uuid AS uuid
             """
-            )
 
 
-def get_entity_edge_update_bulk_query(provider: GraphProvider, has_aoss: bool = False) -> str:
+def get_entity_edge_update_bulk_query(provider: GraphProvider) -> str:
     """Return the bulk save query of the provider, with `MATCH` in the place of `MERGE`.
 
     The query changes an edge that exists and creates nothing. Concurrent ingestion
     uses it to update a stored edge, so that an edge that a different writer deleted
     is not created again.
     """
-    query = get_entity_edge_save_bulk_query(provider, has_aoss)
+    query = get_entity_edge_save_bulk_query(provider)
     if query.count('MERGE (source)-[') != 1:
         raise ValueError(f'no update query for the entity edge save query of {provider}')
     return query.replace('MERGE (source)-[', 'MATCH (source)-[')
@@ -220,18 +218,9 @@ def get_community_edge_save_query(provider: GraphProvider) -> str:
             """
 
 
-COMMUNITY_EDGE_RETURN = """
-    e.uuid AS uuid,
-    e.group_id AS group_id,
-    n.uuid AS source_node_uuid,
-    m.uuid AS target_node_uuid,
-    e.created_at AS created_at
-"""
-
-
 HAS_EPISODE_EDGE_SAVE = """
-    MATCH (saga:Saga {uuid: $saga_uuid})
-    MATCH (episode:Episodic {uuid: $episode_uuid})
+    MATCH (saga:Saga {uuid: $saga_uuid, group_id: $group_id})
+    MATCH (episode:Episodic {uuid: $episode_uuid, group_id: $group_id})
     MERGE (saga)-[e:HAS_EPISODE {uuid: $uuid}]->(episode)
     SET
         e.group_id = $group_id,
@@ -239,29 +228,12 @@ HAS_EPISODE_EDGE_SAVE = """
     RETURN e.uuid AS uuid
 """
 
-HAS_EPISODE_EDGE_RETURN = """
-    e.uuid AS uuid,
-    e.group_id AS group_id,
-    n.uuid AS source_node_uuid,
-    m.uuid AS target_node_uuid,
-    e.created_at AS created_at
-"""
-
-
 NEXT_EPISODE_EDGE_SAVE = """
-    MATCH (source_episode:Episodic {uuid: $source_episode_uuid})
-    MATCH (target_episode:Episodic {uuid: $target_episode_uuid})
+    MATCH (source_episode:Episodic {uuid: $source_episode_uuid, group_id: $group_id})
+    MATCH (target_episode:Episodic {uuid: $target_episode_uuid, group_id: $group_id})
     MERGE (source_episode)-[e:NEXT_EPISODE {uuid: $uuid}]->(target_episode)
     SET
         e.group_id = $group_id,
         e.created_at = $created_at
     RETURN e.uuid AS uuid
-"""
-
-NEXT_EPISODE_EDGE_RETURN = """
-    e.uuid AS uuid,
-    e.group_id AS group_id,
-    n.uuid AS source_node_uuid,
-    m.uuid AS target_node_uuid,
-    e.created_at AS created_at
 """

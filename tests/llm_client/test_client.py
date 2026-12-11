@@ -22,7 +22,9 @@ from graphiti_core.prompts.models import Message
 class MockLLMClient(LLMClient):
     """Concrete implementation of LLMClient for testing"""
 
-    async def _generate_response(self, messages, response_model=None):
+    async def _generate_response(
+        self, messages, response_model=None, max_tokens=None, model_size=None, *, model
+    ):
         return {'content': 'test'}
 
 
