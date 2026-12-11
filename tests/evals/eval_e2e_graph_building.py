@@ -16,10 +16,8 @@ limitations under the License.
 
 import json
 from datetime import UTC, datetime
-from typing import Any
 
 import pandas as pd
-from pydantic import BaseModel, Field
 
 from graphiti_core import Graphiti
 from graphiti_core.driver.neo4j_driver import Neo4jDriver
@@ -27,50 +25,8 @@ from graphiti_core.graphiti import AddEpisodeResults
 from graphiti_core.helpers import semaphore_gather
 from graphiti_core.llm_client import LLMConfig, LLMRuntime, LLMTransport, OpenAIClient
 from graphiti_core.nodes import EpisodeType
-from graphiti_core.prompts.models import ChatPrompt, Message, SystemMessage, UserMessage
+from tests.evals.graph_building_judge import judge_episode_result
 from tests.test_graphiti_int import NEO4J_URI, NEO4j_PASSWORD, NEO4j_USER
-
-
-class EvalAddEpisodeResults(BaseModel):
-    candidate_is_worse: bool = Field(
-        ...,
-        description='boolean if the baseline extraction is higher quality than the candidate extraction.',
-    )
-    reasoning: str = Field(
-        ..., description='why you determined the response was correct or incorrect'
-    )
-
-
-def eval_add_episode_results(context: dict[str, Any]) -> list[Message]:
-    sys_prompt = """You are a judge that determines whether a baseline graph building result from a list of messages is better
-        than a candidate graph building result based on the same messages."""
-
-    user_prompt = f"""
-    Given the following PREVIOUS MESSAGES and MESSAGE, determine if the BASELINE graph data extracted from the 
-    conversation is higher quality than the CANDIDATE graph data extracted from the conversation.
-    
-    Return False if the BASELINE extraction is better, and True otherwise. If the CANDIDATE extraction and
-    BASELINE extraction are nearly identical in quality, return True. Add your reasoning for your decision to the reasoning field
-    
-    <PREVIOUS MESSAGES>
-    {context['previous_messages']}
-    </PREVIOUS MESSAGES>
-    <MESSAGE>
-    {context['message']}
-    </MESSAGE>
-    
-    <BASELINE>
-    {context['baseline']}
-    </BASELINE>
-    
-    <CANDIDATE>
-    {context['candidate']}
-    </CANDIDATE>
-    """
-    return ChatPrompt(
-        system=SystemMessage(content=sys_prompt),
-        user=UserMessage(content=user_prompt),
-    ).as_messages()
 
 
 async def build_subgraph(
@@ -215,13 +171,8 @@ async def eval_graph(multi_session_count: int, session_length: int, llm_client=N
                 'previous_messages': episodes[1:],
             }
 
-            llm_response = await llm_client.generate_response(
-                eval_add_episode_results(context),
-                response_model=EvalAddEpisodeResults,
-            )
-
-            candidate_is_worse = llm_response.get('candidate_is_worse', False)
-            user_raw_score += 0 if candidate_is_worse else 1
+            episode_score, llm_response = await judge_episode_result(llm_client, context)
+            user_raw_score += episode_score
             print('llm_response:', llm_response)
         user_score = user_raw_score / len(add_episode_results[user_id])
         raw_score += user_score
