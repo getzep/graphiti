@@ -52,6 +52,7 @@ dev = [
     "jupyterlab>=4.2.4",
     "langgraph>=1.0.10",
     "langsmith>=0.1.108",
+    "meteorjson[orjson]==3.13.0",
     "langchain-openai>=0.2.6",
     "voyageai>=0.2.3",
     "pytest>=8.3.3",
@@ -68,6 +69,11 @@ build-backend = "hatchling.build"
 [tool.uv]
 # Pillow 13 has the security fixes and requires Python 3.11 or later.
 constraint-dependencies = ["pillow>=13.0.0"]
+# Exclude unpatched orjson (Trail of Bits / OpenAI 2026-12-10 advisory) from
+# transitive resolution (langsmith / langgraph-sdk); meteorjson[orjson] supplies the shim.
+override-dependencies = [
+    "orjson ; python_version < '0'",
+]
 
 [tool.pytest.ini_options]
 pythonpath = ["."]
