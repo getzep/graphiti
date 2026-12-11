@@ -11,16 +11,30 @@ from graphiti_core.utils.datetime_utils import ensure_utc
 
 logger = logging.getLogger(__name__)
 
-_FUTURE_ASSERTION_RE = re.compile(
+_WILL_MODAL_RE = re.compile(r"\b([Ww]ill)\s+([A-Za-z0-9][A-Za-z0-9'-]*)\b")
+
+_DETERMINER_BEFORE_WILL_RE = re.compile(
+    r'\b(?:the|a|an|his|her|their|my|your|our)\s+$',
+    re.IGNORECASE,
+)
+
+_NON_VERB_AFTER_WILL_RE = re.compile(r'^(?:to|of|for)\b', re.IGNORECASE)
+
+_FUTURE_PHRASE_RE = re.compile(
     r'\b('
-    r'will|shall|is going to|are going to|going to|'
+    r'shall|is going to|are going to|going to|'
     r'plans? to|planned to|planning to|'
     r'intends? to|intended to|'
     r'expects? to|expected to|'
     r'promises? to|promised to|'
-    r'scheduled to|is scheduled to|are scheduled to|'
-    r'set to|aims? to|aimed to|committed to'
+    r'aims? to|aimed to|'
+    r'scheduled to|is scheduled to|are scheduled to'
     r")\b|[a-z]+'ll\b",
+    re.IGNORECASE,
+)
+
+_FUTURE_PREDICATE_RE = re.compile(
+    r"\b(?:is|are|was|were)\s+(?:set|committed)\s+to\s+[a-z][a-z'-]*\b",
     re.IGNORECASE,
 )
 
@@ -34,6 +48,19 @@ _ONGOING_STATE_END_RE = re.compile(
     r'stops?|stopped|ceases?|ceased|no longer)\b',
     re.IGNORECASE,
 )
+
+
+def _is_future_assertion(fact: str) -> bool:
+    for match in _WILL_MODAL_RE.finditer(fact):
+        following = match.group(2)
+        if following[0].isupper():
+            continue
+        if _DETERMINER_BEFORE_WILL_RE.search(fact[: match.start()]):
+            continue
+        if _NON_VERB_AFTER_WILL_RE.match(following):
+            continue
+        return True
+    return bool(_FUTURE_PHRASE_RE.search(fact) or _FUTURE_PREDICATE_RE.search(fact))
 
 
 def normalize_future_temporal_bounds(
@@ -54,12 +81,17 @@ def normalize_future_temporal_bounds(
     valid_at_utc = ensure_utc(valid_at)
     invalid_at_utc = ensure_utc(invalid_at)
 
-    if reference_time_utc is None or not _FUTURE_ASSERTION_RE.search(fact):
+    if reference_time_utc is None or not _is_future_assertion(fact):
         return valid_at_utc, invalid_at_utc
 
     if valid_at_utc is None or valid_at_utc > reference_time_utc:
         valid_at_utc = reference_time_utc
 
+    # `_is_future_assertion` above already rejects name/noun uses of "will", so
+    # once we are here the fact is a genuine future assertion and a soft
+    # deadline is part of the fact, not an invalidation time. The extracted
+    # valid_at may be missing or equal the reference time; it must not gate
+    # dropping the deadline.
     if (
         invalid_at_utc is not None
         and invalid_at_utc > reference_time_utc

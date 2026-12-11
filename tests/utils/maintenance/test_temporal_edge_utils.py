@@ -93,3 +93,99 @@ def test_completed_event_date_is_unchanged():
 
     assert normalized_valid_at == valid_at
     assert normalized_invalid_at is None
+
+
+@pytest.mark.parametrize(
+    (
+        'fact',
+        'valid_at',
+        'invalid_at',
+        'expected_valid_at',
+        'expected_invalid_at',
+    ),
+    [
+        ('Will Smith works at Acme', None, None, None, None),
+        ('The thermostat is set to 70 degrees', None, None, None, None),
+        (
+            'Will Smith is banned from the Oscars before 2032',
+            _dt(2022, 4, 8),
+            _dt(2032, 4, 8),
+            _dt(2022, 4, 8),
+            _dt(2032, 4, 8),
+        ),
+        ('Alice works at Acme', None, None, None, None),
+        ('the will to succeed is strong', None, None, None, None),
+        ('His will to win is clear', None, None, None, None),
+        ('His will win is clear', None, None, None, None),
+        (
+            'The team is set to launch on December 1, 2026',
+            None,
+            None,
+            _dt(2026, 11, 25),
+            None,
+        ),
+        (
+            'Will you attend the meeting?',
+            None,
+            None,
+            _dt(2026, 11, 25),
+            None,
+        ),
+        (
+            'Emma will complete the project by December 1, 2026',
+            _dt(2026, 12, 1),
+            _dt(2026, 12, 2),
+            _dt(2026, 11, 25),
+            None,
+        ),
+        (
+            'The team is committed to launch by December 1, 2026',
+            None,
+            None,
+            _dt(2026, 11, 25),
+            None,
+        ),
+        # A soft deadline must be dropped even when valid_at was not extracted
+        # as a future date: both a missing valid_at and one equal to the
+        # reference time are genuine future assertions.
+        (
+            'Mira will submit the report by December 1, 2026',
+            None,
+            _dt(2026, 12, 1),
+            _dt(2026, 11, 25),
+            None,
+        ),
+        (
+            'Mira will submit the report by December 1, 2026',
+            _dt(2026, 11, 25),
+            _dt(2026, 12, 1),
+            _dt(2026, 11, 25),
+            None,
+        ),
+        # A digit-prefixed verb ("3D-print") after "will" is still a genuine
+        # future assertion; the soft deadline must not become invalid_at.
+        (
+            'The lab will 3D-print the prototype by December 1',
+            None,
+            _dt(2026, 12, 1),
+            _dt(2026, 11, 25),
+            None,
+        ),
+    ],
+)
+def test_temporal_bounds_match_only_real_future_assertions(
+    fact: str,
+    valid_at: datetime | None,
+    invalid_at: datetime | None,
+    expected_valid_at: datetime | None,
+    expected_invalid_at: datetime | None,
+):
+    normalized_valid_at, normalized_invalid_at = normalize_future_temporal_bounds(
+        fact,
+        _dt(2026, 11, 25),
+        valid_at,
+        invalid_at,
+    )
+
+    assert normalized_valid_at == expected_valid_at
+    assert normalized_invalid_at == expected_invalid_at
