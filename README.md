@@ -469,9 +469,9 @@ azure_client = AsyncOpenAI(
 # Create LLM and Embedder clients
 llm_client = AzureOpenAILLMClient(
     azure_client=azure_client,
-    config=LLMConfig(model="gpt-6-luna")  # Your Azure deployment name
+    config=LLMConfig(model="gpt-5-mini")  # Your Azure deployment name
 )
-llm_runtime = LLMRuntime(model=LLMTransport(llm_client).model("gpt-6-luna"))
+llm_runtime = LLMRuntime(model=LLMTransport(llm_client).model("gpt-5-mini"))
 embedder_client = AzureOpenAIEmbedderClient(
     azure_client=azure_client,
     model="text-embedding-3-small"  # Your Azure embedding deployment name
@@ -495,7 +495,7 @@ graphiti = Graphiti(
 
 - Use the standard `AsyncOpenAI` client with Azure's v1 API endpoint format:
   `https://your-resource-name.openai.azure.com/openai/v1/`
-- The deployment names (e.g., `gpt-6-luna`, `text-embedding-3-small`) should match your Azure OpenAI deployment names
+- The deployment names (e.g., `gpt-5-mini`, `text-embedding-3-small`) should match your Azure OpenAI deployment names
 - See `examples/azure-openai/` for a complete working example
 
 Make sure to replace the placeholder values with your actual Azure OpenAI credentials and deployment names.
@@ -781,10 +781,10 @@ from graphiti_core.llm_client import (
     PromptRoutes,
 )
 
-OpenAIModels = Literal['gpt-6-luna', 'gpt-4.1-mini']
+OpenAIModels = Literal['gpt-6.2-sol', 'gpt-6-luna']
 openai = LLMTransport[OpenAIModels](
     OpenAIClient(),
-    models=['gpt-6-luna', 'gpt-4.1-mini'],
+    models=['gpt-6.2-sol', 'gpt-6-luna'],
 )
 
 AnthropicModels = Literal['claude-sonnet-5', 'claude-haiku-5-5']
@@ -793,13 +793,13 @@ anthropic = LLMTransport[AnthropicModels](
     models=['claude-sonnet-5', 'claude-haiku-5-5'],
 )
 
-main = openai.model('gpt-6-luna')
-mini = openai.model('gpt-4.1-mini')
+main = openai.model('gpt-6.2-sol')
+luna = openai.model('gpt-6-luna')
 haiku = anthropic.model('claude-haiku-5-5')
 runtime = LLMRuntime(
     model=main,
     routes=PromptRoutes(
-        extract_nodes=PromptRoutes.ExtractNodes(extract_attributes=mini),
+        extract_nodes=PromptRoutes.ExtractNodes(extract_attributes=luna),
         dedupe_edges=PromptRoutes.DedupeEdges(
             resolve_edge=haiku,
         ),

@@ -123,12 +123,12 @@ from typing import Literal
 
 from graphiti_core.llm_client import LLMTransport, OpenAIClient
 
-OpenAIModels = Literal['gpt-6-luna', 'gpt-4.1-mini']
+OpenAIModels = Literal['gpt-6.2-sol', 'gpt-6-luna']
 openai = LLMTransport[OpenAIModels](
     OpenAIClient(),
-    models=['gpt-6-luna', 'gpt-4.1-mini'],
+    models=['gpt-6.2-sol', 'gpt-6-luna'],
 )
-main = openai.model('gpt-6-luna')
+main = openai.model('gpt-6.2-sol')
 ```
 
 Create one transport for each provider client. A route can select a model from
