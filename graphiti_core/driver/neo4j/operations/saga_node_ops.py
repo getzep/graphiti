@@ -18,23 +18,18 @@ import logging
 from typing import Any
 
 from graphiti_core.driver.driver import GraphProvider
+from graphiti_core.driver.neo4j.operations.utils import execute_batched_node_delete
 from graphiti_core.driver.operations.saga_node_ops import SagaNodeOperations
 from graphiti_core.driver.query_executor import QueryExecutor, Transaction
 from graphiti_core.errors import NodeNotFoundError
-from graphiti_core.helpers import parse_db_date
 from graphiti_core.models.nodes.node_db_queries import SAGA_NODE_RETURN, get_saga_node_save_query
-from graphiti_core.nodes import SagaNode
+from graphiti_core.nodes import SagaNode, get_saga_node_from_record
 
 logger = logging.getLogger(__name__)
 
 
 def _saga_node_from_record(record: Any) -> SagaNode:
-    return SagaNode(
-        uuid=record['uuid'],
-        name=record['name'],
-        group_id=record['group_id'],
-        created_at=parse_db_date(record['created_at']),  # type: ignore[arg-type]
-    )
+    return get_saga_node_from_record(record)
 
 
 class Neo4jSagaNodeOperations(SagaNodeOperations):
@@ -50,6 +45,11 @@ class Neo4jSagaNodeOperations(SagaNodeOperations):
             'name': node.name,
             'group_id': node.group_id,
             'created_at': node.created_at,
+            'summary': node.summary,
+            'first_episode_uuid': node.first_episode_uuid,
+            'last_episode_uuid': node.last_episode_uuid,
+            'last_summarized_at': node.last_summarized_at,
+            'last_summarized_episode_valid_at': node.last_summarized_episode_valid_at,
         }
         if tx is not None:
             await tx.run(query, **params)
@@ -63,7 +63,6 @@ class Neo4jSagaNodeOperations(SagaNodeOperations):
         executor: QueryExecutor,
         nodes: list[SagaNode],
         tx: Transaction | None = None,
-        batch_size: int = 100,
     ) -> None:
         for node in nodes:
             await self.save(executor, node, tx=tx)
@@ -75,13 +74,13 @@ class Neo4jSagaNodeOperations(SagaNodeOperations):
         tx: Transaction | None = None,
     ) -> None:
         query = """
-            MATCH (n:Saga {uuid: $uuid})
+            MATCH (n:Saga {uuid: $uuid, group_id: $group_id})
             DETACH DELETE n
         """
         if tx is not None:
-            await tx.run(query, uuid=node.uuid)
+            await tx.run(query, uuid=node.uuid, group_id=node.group_id)
         else:
-            await executor.execute_query(query, uuid=node.uuid)
+            await executor.execute_query(query, uuid=node.uuid, group_id=node.group_id)
 
         logger.debug(f'Deleted Node: {node.uuid}')
 
@@ -92,53 +91,43 @@ class Neo4jSagaNodeOperations(SagaNodeOperations):
         tx: Transaction | None = None,
         batch_size: int = 100,
     ) -> None:
-        query = """
+        match_query = """
             MATCH (n:Saga {group_id: $group_id})
-            CALL (n) {
-                DETACH DELETE n
-            } IN TRANSACTIONS OF $batch_size ROWS
         """
-        if tx is not None:
-            await tx.run('MATCH (n:Saga {group_id: $group_id}) DETACH DELETE n', group_id=group_id)
-        else:
-            await executor.execute_query(
-                query, group_id=group_id, batch_size=batch_size, auto_commit_=True
-            )
+        await execute_batched_node_delete(executor, tx, match_query, batch_size, group_id=group_id)
 
     async def delete_by_uuids(
         self,
         executor: QueryExecutor,
         uuids: list[str],
+        group_id: str,
         tx: Transaction | None = None,
         batch_size: int = 100,
     ) -> None:
-        query = """
+        match_query = """
             MATCH (n:Saga)
-            WHERE n.uuid IN $uuids
-            CALL (n) {
-                DETACH DELETE n
-            } IN TRANSACTIONS OF $batch_size ROWS
+            WHERE n.uuid IN $uuids AND n.group_id = $group_id
         """
-        if tx is not None:
-            await tx.run('MATCH (n:Saga) WHERE n.uuid IN $uuids DETACH DELETE n', uuids=uuids)
-        else:
-            await executor.execute_query(
-                query, uuids=uuids, batch_size=batch_size, auto_commit_=True
-            )
+        await execute_batched_node_delete(
+            executor, tx, match_query, batch_size, uuids=uuids, group_id=group_id
+        )
 
     async def get_by_uuid(
         self,
         executor: QueryExecutor,
         uuid: str,
+        group_id: str,
     ) -> SagaNode:
         query = (
             """
-            MATCH (s:Saga {uuid: $uuid})
+            MATCH (s:Saga {uuid: $uuid, group_id: $group_id})
             RETURN
             """
             + SAGA_NODE_RETURN
         )
-        records, _, _ = await executor.execute_query(query, uuid=uuid, routing_='r')
+        records, _, _ = await executor.execute_query(
+            query, uuid=uuid, group_id=group_id, routing_='r'
+        )
         nodes = [_saga_node_from_record(r) for r in records]
         if len(nodes) == 0:
             raise NodeNotFoundError(uuid)
@@ -148,16 +137,19 @@ class Neo4jSagaNodeOperations(SagaNodeOperations):
         self,
         executor: QueryExecutor,
         uuids: list[str],
+        group_id: str,
     ) -> list[SagaNode]:
         query = (
             """
             MATCH (s:Saga)
-            WHERE s.uuid IN $uuids
+            WHERE s.uuid IN $uuids AND s.group_id = $group_id
             RETURN
             """
             + SAGA_NODE_RETURN
         )
-        records, _, _ = await executor.execute_query(query, uuids=uuids, routing_='r')
+        records, _, _ = await executor.execute_query(
+            query, uuids=uuids, group_id=group_id, routing_='r'
+        )
         return [_saga_node_from_record(r) for r in records]
 
     async def get_by_group_ids(

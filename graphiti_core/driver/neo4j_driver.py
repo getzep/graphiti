@@ -16,13 +16,11 @@ limitations under the License.
 
 import asyncio
 import logging
-from collections.abc import AsyncIterator, Coroutine
+from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager, suppress
-from typing import Any
+from typing import Any, LiteralString
 
 from neo4j import AsyncGraphDatabase, EagerResult
-from neo4j.exceptions import ClientError
-from typing_extensions import LiteralString
 
 from graphiti_core.driver.driver import GraphDriver, GraphDriverSession, GraphProvider
 from graphiti_core.driver.neo4j.operations.community_edge_ops import Neo4jCommunityEdgeOperations
@@ -39,7 +37,6 @@ from graphiti_core.driver.neo4j.operations.next_episode_edge_ops import (
     Neo4jNextEpisodeEdgeOperations,
 )
 from graphiti_core.driver.neo4j.operations.saga_node_ops import Neo4jSagaNodeOperations
-from graphiti_core.driver.neo4j.operations.search_ops import Neo4jSearchOperations
 from graphiti_core.driver.operations.community_edge_ops import CommunityEdgeOperations
 from graphiti_core.driver.operations.community_node_ops import CommunityNodeOperations
 from graphiti_core.driver.operations.entity_edge_ops import EntityEdgeOperations
@@ -52,8 +49,6 @@ from graphiti_core.driver.operations.next_episode_edge_ops import NextEpisodeEdg
 from graphiti_core.driver.operations.saga_node_ops import SagaNodeOperations
 from graphiti_core.driver.operations.search_ops import SearchOperations
 from graphiti_core.driver.query_executor import Transaction
-from graphiti_core.graph_queries import get_fulltext_indices, get_range_indices
-from graphiti_core.helpers import semaphore_gather
 
 logger = logging.getLogger(__name__)
 
@@ -86,7 +81,7 @@ class Neo4jDriver(GraphDriver):
         self._community_edge_ops = Neo4jCommunityEdgeOperations()
         self._has_episode_edge_ops = Neo4jHasEpisodeEdgeOperations()
         self._next_episode_edge_ops = Neo4jNextEpisodeEdgeOperations()
-        self._search_ops = Neo4jSearchOperations()
+        self._search_ops = SearchOperations()
         self._graph_ops = Neo4jGraphMaintenanceOperations()
 
         self._init_task: asyncio.Task | None = None
@@ -96,8 +91,6 @@ class Neo4jDriver(GraphDriver):
             self._init_task = loop.create_task(self.build_indices_and_constraints())
         except RuntimeError:
             pass
-
-        self.aoss_client = None
 
     # --- Operations properties ---
 
@@ -157,9 +150,7 @@ class Neo4jDriver(GraphDriver):
                 await tx.rollback()
                 raise
 
-    async def execute_query(
-        self, cypher_query_: LiteralString, *, auto_commit_: bool = False, **kwargs: Any
-    ) -> EagerResult:
+    async def execute_query(self, cypher_query_: LiteralString, **kwargs: Any) -> EagerResult:
         params = kwargs.pop('params', None)
         if params is None:
             params = {}
@@ -168,17 +159,9 @@ class Neo4jDriver(GraphDriver):
         database = kwargs.pop('database_') if 'database_' in kwargs else self._database
 
         try:
-            if auto_commit_:
-                async with self.client.session(
-                    database=database,
-                    bookmark_manager=self.client.execute_query_bookmark_manager,
-                ) as session:
-                    cursor = await session.run(cypher_query_, parameters=params, **kwargs)
-                    result = await cursor.to_eager_result()
-            else:
-                result = await self.client.execute_query(
-                    cypher_query_, parameters_=params, database_=database, **kwargs
-                )
+            result = await self.client.execute_query(
+                cypher_query_, parameters_=params, database_=database, **kwargs
+            )
         except Exception as e:
             # Log parameter names only; values may contain sensitive data.
             logger.error(
@@ -193,6 +176,17 @@ class Neo4jDriver(GraphDriver):
         _database = database or self._database
         return self.client.session(database=_database)  # type: ignore
 
+    async def execute_write(self, func, /, *args, timeout: float | None = None, **kwargs):
+        if timeout is None:
+            return await super().execute_write(func, *args, **kwargs)
+        from neo4j import unit_of_work
+
+        session = self.session()
+        try:
+            return await session.execute_write(unit_of_work(timeout=timeout)(func), *args, **kwargs)
+        finally:
+            await session.close()
+
     async def close(self) -> None:
         if self._init_task is not None:
             if not self._init_task.done():
@@ -204,43 +198,12 @@ class Neo4jDriver(GraphDriver):
                 self._init_task.exception()
         await self.client.close()
 
-    def delete_all_indexes(self) -> Coroutine:
-        return self.execute_query('CALL db.indexes() YIELD name DROP INDEX name')
-
-    async def _execute_index_query(self, query: LiteralString) -> EagerResult | None:
-        """Execute an index creation query, ignoring 'index already exists' errors.
-
-        Neo4j can raise EquivalentSchemaRuleAlreadyExists when concurrent CREATE INDEX
-        IF NOT EXISTS queries race, even though the index exists. This is safe to ignore.
-        """
-        try:
-            return await self.execute_query(query)
-        except ClientError as e:
-            # Ignore "equivalent index already exists" error (race condition with IF NOT EXISTS)
-            if 'EquivalentSchemaRuleAlreadyExists' in str(e):
-                logger.debug(f'Index already exists (concurrent creation): {query[:50]}...')
-                return None
-            raise
-
-    async def build_indices_and_constraints(self, delete_existing: bool = False):
-        if delete_existing:
-            await self.delete_all_indexes()
-
-        range_indices: list[LiteralString] = get_range_indices(self.provider)
-
-        fulltext_indices: list[LiteralString] = get_fulltext_indices(self.provider)
-
-        index_queries: list[LiteralString] = range_indices + fulltext_indices
-
-        await semaphore_gather(*[self._execute_index_query(query) for query in index_queries])
-
     async def health_check(self) -> None:
         """Check Neo4j connectivity by running the driver's verify_connectivity method."""
         try:
             await self.client.verify_connectivity()
-            return None
         except Exception as e:
-            print(f'Neo4j health check failed: {e}')
+            logger.error('Neo4j health check failed: %s', e)
             raise
 
 
