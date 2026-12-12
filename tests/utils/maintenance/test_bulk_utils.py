@@ -1,7 +1,7 @@
-from collections import deque
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
+from pydantic import create_model
 
 from graphiti_core.edges import EntityEdge
 from graphiti_core.graphiti_types import GraphitiClients
@@ -9,6 +9,8 @@ from graphiti_core.nodes import EntityNode, EpisodeType, EpisodicNode
 from graphiti_core.utils import bulk_utils
 from graphiti_core.utils.bulk_utils import extract_nodes_and_edges_bulk
 from graphiti_core.utils.datetime_utils import utc_now
+from graphiti_core.utils.maintenance import combined_extraction, entity_type_hierarchy
+from tests.llm_runtime_helpers import make_llm_runtime
 
 
 def _make_episode(uuid_suffix: str, group_id: str = 'group') -> EpisodicNode:
@@ -34,7 +36,7 @@ def _make_clients() -> GraphitiClients:
         driver=driver,
         embedder=embedder,
         cross_encoder=cross_encoder,
-        llm_client=llm_client,
+        llm_runtime=make_llm_runtime(llm_client),
     )
 
 
@@ -50,23 +52,17 @@ async def test_dedupe_nodes_bulk_reuses_canonical_nodes(monkeypatch):
 
     canonical = extracted_one
 
-    call_queue = deque()
-
     async def fake_resolve(
         clients_arg,
         nodes_arg,
         episode_arg,
         previous_episodes_arg,
         entity_types_arg,
-        existing_nodes_override=None,
     ):
-        call_queue.append(existing_nodes_override)
-
         if nodes_arg == [extracted_one]:
             return [canonical], {canonical.uuid: canonical.uuid}, []
 
         assert nodes_arg == [extracted_two]
-        assert existing_nodes_override is None
 
         return [canonical], {extracted_two.uuid: canonical.uuid}, [(extracted_two, canonical)]
 
@@ -78,13 +74,221 @@ async def test_dedupe_nodes_bulk_reuses_canonical_nodes(monkeypatch):
         [(episode_one, []), (episode_two, [])],
     )
 
-    assert len(call_queue) == 2
-    assert call_queue[0] is None
-    assert call_queue[1] is None
-
     assert nodes_by_episode[episode_one.uuid] == [canonical]
     assert nodes_by_episode[episode_two.uuid] == [canonical]
     assert compressed_map.get(extracted_two.uuid) == canonical.uuid
+
+
+@pytest.mark.asyncio
+async def test_dedupe_nodes_bulk_merges_identity_matches_before_name_comparison(monkeypatch):
+    clients = _make_clients()
+    episode_one = _make_episode('identity-1')
+    episode_two = _make_episode('identity-2')
+    extracted_one = EntityNode(
+        name='Alice Smith',
+        group_id='group',
+        labels=['Entity', 'Person'],
+        attributes={'email': 'shared@example.com'},
+    )
+    extracted_two = EntityNode(
+        name='Bob Jones',
+        group_id='group',
+        labels=['Entity', 'Person'],
+        attributes={'email': ' shared@example.com ', 'title': 'engineer'},
+    )
+
+    async def fake_resolve(
+        clients_arg,
+        nodes_arg,
+        episode_arg,
+        previous_episodes_arg,
+        entity_types_arg,
+        **kwargs,
+    ):
+        assert kwargs['identity_properties'] == {'Person': ['email']}
+        return nodes_arg, {node.uuid: node.uuid for node in nodes_arg}, []
+
+    monkeypatch.setattr(bulk_utils, 'resolve_extracted_nodes', fake_resolve)
+
+    nodes_by_episode, uuid_map = await bulk_utils.dedupe_nodes_bulk(
+        clients,
+        [[extracted_one], [extracted_two]],
+        [(episode_one, []), (episode_two, [])],
+        identity_properties={'Person': ['email']},
+    )
+
+    assert nodes_by_episode[episode_one.uuid] == [extracted_one]
+    assert nodes_by_episode[episode_two.uuid] == [extracted_one]
+    assert uuid_map[extracted_two.uuid] == extracted_one.uuid
+    assert extracted_one.attributes['email'] == 'shared@example.com'
+    assert extracted_one.attributes['title'] == 'engineer'
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('match_by_identity', [False, True])
+async def test_dedupe_nodes_bulk_promotes_labels_for_name_and_identity_matches(
+    monkeypatch,
+    match_by_identity,
+):
+    clients = _make_clients()
+    person_type = create_model('Person')
+    employee_type = create_model('Employee')
+    setattr(employee_type, entity_type_hierarchy.PARENT_ENTITY_TYPE_ATTR, 'Person')
+    entity_types = {'Person': person_type, 'Employee': employee_type}
+    identity = {'email': 'mira@example.com'} if match_by_identity else {}
+    canonical = EntityNode(
+        name='Mira Silva',
+        group_id='group',
+        labels=['Entity', 'Person'],
+        attributes=identity,
+    )
+    extracted = EntityNode(
+        name='Mira Silva' if not match_by_identity else 'Mira S.',
+        group_id='group',
+        labels=['Entity', 'Person', 'Employee'],
+        attributes=identity,
+    )
+    episode_one = _make_episode('promote-1')
+    episode_two = _make_episode('promote-2')
+
+    async def fake_resolve(
+        clients_arg,
+        nodes_arg,
+        episode_arg,
+        previous_episodes_arg,
+        entity_types_arg,
+        **kwargs,
+    ):
+        return nodes_arg, {node.uuid: node.uuid for node in nodes_arg}, []
+
+    monkeypatch.setattr(bulk_utils, 'resolve_extracted_nodes', fake_resolve)
+
+    nodes_by_episode, uuid_map = await bulk_utils.dedupe_nodes_bulk(
+        clients,
+        [[canonical], [extracted]],
+        [(episode_one, []), (episode_two, [])],
+        entity_types=entity_types,
+        identity_properties={'Person': ['email']} if match_by_identity else None,
+    )
+
+    assert nodes_by_episode[episode_one.uuid] == [canonical]
+    assert nodes_by_episode[episode_two.uuid] == [canonical]
+    assert uuid_map[extracted.uuid] == canonical.uuid
+    assert canonical.labels == ['Entity', 'Person', 'Employee']
+
+
+@pytest.mark.asyncio
+async def test_dedupe_nodes_bulk_matches_parent_identity_after_subtype_promotion(monkeypatch):
+    clients = _make_clients()
+    person_type = create_model('Person')
+    employee_type = create_model('Employee')
+    setattr(employee_type, entity_type_hierarchy.PARENT_ENTITY_TYPE_ATTR, 'Person')
+    entity_types = {'Person': person_type, 'Employee': employee_type}
+    identity_properties = {'Person': ['email'], 'Employee': ['employee_id']}
+    canonical = EntityNode(
+        name='Alice Smith',
+        group_id='group',
+        labels=['Entity', 'Person'],
+        attributes={'email': 'alice@example.com'},
+    )
+    promoted_employee = EntityNode(
+        name='Alice Smith',
+        group_id='group',
+        labels=['Entity', 'Person', 'Employee'],
+        attributes={'email': 'alice@example.com', 'employee_id': 'employee-1'},
+    )
+    parent_mention = EntityNode(
+        name='Unrelated alternate name',
+        group_id='group',
+        labels=['Entity', 'Person'],
+        attributes={'email': 'alice@example.com'},
+    )
+    episodes = [_make_episode(str(index)) for index in range(3)]
+
+    async def fake_resolve(
+        clients_arg,
+        nodes_arg,
+        episode_arg,
+        previous_episodes_arg,
+        entity_types_arg,
+        **kwargs,
+    ):
+        return nodes_arg, {node.uuid: node.uuid for node in nodes_arg}, []
+
+    monkeypatch.setattr(bulk_utils, 'resolve_extracted_nodes', fake_resolve)
+
+    nodes_by_episode, uuid_map = await bulk_utils.dedupe_nodes_bulk(
+        clients,
+        [[canonical], [promoted_employee], [parent_mention]],
+        [(episode, []) for episode in episodes],
+        entity_types=entity_types,
+        identity_properties=identity_properties,
+    )
+
+    assert nodes_by_episode[episodes[0].uuid] == [canonical]
+    assert nodes_by_episode[episodes[1].uuid] == [canonical]
+    assert nodes_by_episode[episodes[2].uuid] == [canonical]
+    assert uuid_map[promoted_employee.uuid] == canonical.uuid
+    assert uuid_map[parent_mention.uuid] == canonical.uuid
+    assert canonical.labels == ['Entity', 'Person', 'Employee']
+
+
+@pytest.mark.asyncio
+async def test_dedupe_nodes_bulk_removes_stale_identity_keys(monkeypatch):
+    clients = _make_clients()
+    episodes = [_make_episode(str(index)) for index in range(3)]
+    canonical = EntityNode(
+        name='Alice Smith',
+        group_id='group',
+        labels=['Entity', 'Person'],
+        attributes={'email': 'old@example.com'},
+    )
+    updated_mention = EntityNode(
+        name='Alice Smith, engineer',
+        group_id='group',
+        labels=['Entity', 'Person'],
+        attributes={'email': 'new@example.com'},
+    )
+    old_identity_mention = EntityNode(
+        name='Unrelated person',
+        group_id='group',
+        labels=['Entity', 'Person'],
+        attributes={'email': 'old@example.com'},
+    )
+
+    async def fake_resolve(
+        clients_arg,
+        nodes_arg,
+        episode_arg,
+        previous_episodes_arg,
+        entity_types_arg,
+        **kwargs,
+    ):
+        return nodes_arg, {node.uuid: node.uuid for node in nodes_arg}, []
+
+    def fake_resolve_with_similarity(nodes_arg, indexes, state, entity_types_arg=None):
+        node = nodes_arg[0]
+        if node is updated_mention:
+            canonical.attributes['email'] = node.attributes['email']
+            state.resolved_nodes[0] = canonical
+            state.uuid_map[node.uuid] = canonical.uuid
+            state.duplicate_pairs.append((node, canonical))
+
+    monkeypatch.setattr(bulk_utils, 'resolve_extracted_nodes', fake_resolve)
+    monkeypatch.setattr(bulk_utils, '_resolve_with_similarity', fake_resolve_with_similarity)
+
+    nodes_by_episode, uuid_map = await bulk_utils.dedupe_nodes_bulk(
+        clients,
+        [[canonical], [updated_mention], [old_identity_mention]],
+        [(episode, []) for episode in episodes],
+        identity_properties={'Person': ['email']},
+    )
+
+    assert canonical.attributes['email'] == 'new@example.com'
+    assert nodes_by_episode[episodes[0].uuid] == [canonical]
+    assert nodes_by_episode[episodes[1].uuid] == [canonical]
+    assert nodes_by_episode[episodes[2].uuid] == [old_identity_mention]
+    assert uuid_map[old_identity_mention.uuid] == old_identity_mention.uuid
 
 
 @pytest.mark.asyncio
@@ -145,7 +349,6 @@ async def test_dedupe_nodes_bulk_uuid_map_respects_direction(monkeypatch):
         episode_arg,
         previous_episodes_arg,
         entity_types_arg,
-        existing_nodes_override=None,
     ):
         if nodes_arg == [extracted_one]:
             return [canonical], {canonical.uuid: canonical.uuid}, []
@@ -226,10 +429,67 @@ def test_resolve_edge_pointers_updates_sources():
         created_at=created_at,
     )
 
-    bulk_utils.resolve_edge_pointers([edge], {'alias': 'canonical'})
+    surviving = bulk_utils.resolve_edge_pointers([edge], {'alias': 'canonical'})
 
     assert edge.source_node_uuid == 'canonical'
     assert edge.target_node_uuid == 'target'
+    assert surviving == [edge]
+
+
+def test_resolve_edge_pointers_drops_edges_collapsed_onto_one_node():
+    """Dedup can map an endpoint onto the edge's other endpoint; that edge must go."""
+    created_at = utc_now()
+    collapsing = EntityEdge(
+        name='pinned_at',
+        fact='Postgres is pinned at Postgres 16.',
+        group_id='group',
+        source_node_uuid='postgres',
+        target_node_uuid='postgres-16',
+        created_at=created_at,
+    )
+    surviving_edge = EntityEdge(
+        name='knows',
+        fact='fact',
+        group_id='group',
+        source_node_uuid='alias',
+        target_node_uuid='target',
+        created_at=created_at,
+    )
+
+    surviving = bulk_utils.resolve_edge_pointers(
+        [collapsing, surviving_edge], {'postgres-16': 'postgres', 'alias': 'canonical'}
+    )
+
+    assert surviving == [surviving_edge]
+
+
+def test_resolve_edge_pointers_keeps_original_self_edges():
+    """Extracted self-referencing edges stay after pointer resolution."""
+    created_at = utc_now()
+    self_edge = EntityEdge(
+        name='feels_happy',
+        fact='Alice feels happy',
+        group_id='group',
+        source_node_uuid='alice',
+        target_node_uuid='alice',
+        created_at=created_at,
+    )
+    remapped_self_edge = EntityEdge(
+        name='jogs',
+        fact='Alice goes jogging every morning',
+        group_id='group',
+        source_node_uuid='alice-alias',
+        target_node_uuid='alice-alias',
+        created_at=created_at,
+    )
+
+    surviving = bulk_utils.resolve_edge_pointers(
+        [self_edge, remapped_self_edge], {'alice-alias': 'alice'}
+    )
+
+    assert surviving == [self_edge, remapped_self_edge]
+    assert remapped_self_edge.source_node_uuid == 'alice'
+    assert remapped_self_edge.target_node_uuid == 'alice'
 
 
 @pytest.mark.asyncio
@@ -253,7 +513,7 @@ async def test_dedupe_edges_bulk_deduplicates_within_episode(monkeypatch):
 
     # Mock resolve_extracted_edge to track comparisons and mark duplicates
     async def mock_resolve_extracted_edge(
-        llm_client,
+        clients,
         extracted_edge,
         related_edges,
         existing_edges,
@@ -316,8 +576,6 @@ async def test_dedupe_edges_bulk_deduplicates_within_episode(monkeypatch):
         clients,
         [[edge1, edge2, edge3]],
         [(episode, [])],
-        [],
-        {},
         {},
     )
 
@@ -330,14 +588,180 @@ async def test_dedupe_edges_bulk_deduplicates_within_episode(monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_extract_nodes_and_edges_bulk_passes_custom_instructions_to_extract_nodes(
+async def test_dedupe_edges_bulk_merges_episode_provenance_for_duplicates(monkeypatch):
+    clients = _make_clients()
+    episode_one = _make_episode('1')
+    episode_two = _make_episode('2')
+
+    async def mock_create_embeddings(embedder, edges):
+        for edge in edges:
+            edge.fact_embedding = [0.1, 0.2, 0.3]
+
+    async def mock_resolve_extracted_edge(
+        clients,
+        extracted_edge,
+        related_edges,
+        existing_edges,
+        episode,
+        edge_type_candidates=None,
+        custom_edge_type_names=None,
+    ):
+        duplicates = [
+            related
+            for related in related_edges
+            if related.uuid != extracted_edge.uuid and related.fact == extracted_edge.fact
+        ]
+        return extracted_edge, [], duplicates
+
+    monkeypatch.setattr(bulk_utils, 'create_entity_edge_embeddings', mock_create_embeddings)
+    monkeypatch.setattr(bulk_utils, 'resolve_extracted_edge', mock_resolve_extracted_edge)
+
+    edge_one = EntityEdge(
+        uuid='edge-a',
+        name='recommends',
+        fact='Assistant recommends yoga',
+        group_id='group',
+        source_node_uuid='assistant',
+        target_node_uuid='yoga',
+        created_at=utc_now(),
+        episodes=[episode_one.uuid],
+    )
+    edge_two = EntityEdge(
+        uuid='edge-b',
+        name='recommends',
+        fact='Assistant recommends yoga',
+        group_id='group',
+        source_node_uuid='assistant',
+        target_node_uuid='yoga',
+        created_at=utc_now(),
+        episodes=[episode_two.uuid],
+    )
+
+    edges_by_episode = await bulk_utils.dedupe_edges_bulk(
+        clients,
+        [[edge_one], [edge_two]],
+        [(episode_one, []), (episode_two, [])],
+        {},
+    )
+
+    canonical_edge_one = edges_by_episode[episode_one.uuid][0]
+    canonical_edge_two = edges_by_episode[episode_two.uuid][0]
+    assert canonical_edge_one is canonical_edge_two
+    assert canonical_edge_one.uuid == 'edge-a'
+    assert canonical_edge_one.episodes == [episode_one.uuid, episode_two.uuid]
+
+
+@pytest.mark.asyncio
+async def test_extract_nodes_and_edges_bulk_passes_custom_instructions_to_combined_extractor(
     monkeypatch,
 ):
-    """Test that custom_extraction_instructions is passed to extract_nodes."""
+    """Test that custom_extraction_instructions is passed to combined extraction."""
     clients = _make_clients()
     episode = _make_episode('1')
 
-    # Track calls to extract_nodes
+    extract_combined_calls = []
+
+    async def mock_extract_combined(
+        clients,
+        episode,
+        previous_episodes,
+        *,
+        entity_types=None,
+        excluded_entity_types=None,
+        edge_type_map=None,
+        edge_types=None,
+        strict_edge_types=False,
+        custom_extraction_instructions=None,
+    ):
+        extract_combined_calls.append(
+            {
+                'entity_types': entity_types,
+                'excluded_entity_types': excluded_entity_types,
+                'edge_type_map': edge_type_map,
+                'edge_types': edge_types,
+                'strict_edge_types': strict_edge_types,
+                'custom_extraction_instructions': custom_extraction_instructions,
+            }
+        )
+        return [], [], {}
+
+    monkeypatch.setattr(combined_extraction, 'extract_nodes_and_edges', mock_extract_combined)
+
+    custom_instructions = 'Focus on extracting person entities and their relationships.'
+
+    await extract_nodes_and_edges_bulk(
+        clients,
+        [(episode, [])],
+        edge_type_map={},
+        custom_extraction_instructions=custom_instructions,
+        use_combined_extraction=True,
+    )
+
+    assert len(extract_combined_calls) == 1
+    assert extract_combined_calls[0]['custom_extraction_instructions'] == custom_instructions
+
+
+@pytest.mark.asyncio
+async def test_extract_nodes_and_edges_bulk_passes_edge_ontology_to_combined_extractor(
+    monkeypatch,
+):
+    """Test that edge ontology args are passed to combined extraction."""
+    clients = _make_clients()
+    episode = _make_episode('1')
+
+    extract_combined_calls = []
+
+    async def mock_extract_combined(
+        clients,
+        episode,
+        previous_episodes,
+        *,
+        entity_types=None,
+        excluded_entity_types=None,
+        edge_type_map=None,
+        edge_types=None,
+        strict_edge_types=False,
+        custom_extraction_instructions=None,
+    ):
+        extract_combined_calls.append(
+            {
+                'edge_type_map': edge_type_map,
+                'edge_types': edge_types,
+                'strict_edge_types': strict_edge_types,
+                'custom_extraction_instructions': custom_extraction_instructions,
+            }
+        )
+        return [], [], {}
+
+    monkeypatch.setattr(combined_extraction, 'extract_nodes_and_edges', mock_extract_combined)
+
+    custom_instructions = 'Extract only professional relationships between people.'
+    edge_type_map = {('Entity', 'Entity'): ['knows']}
+    edge_types = {'knows': EntityNode}
+
+    await extract_nodes_and_edges_bulk(
+        clients,
+        [(episode, [])],
+        edge_type_map=edge_type_map,
+        edge_types=edge_types,
+        strict_edge_types=True,
+        custom_extraction_instructions=custom_instructions,
+        use_combined_extraction=True,
+    )
+
+    assert len(extract_combined_calls) == 1
+    assert extract_combined_calls[0]['custom_extraction_instructions'] == custom_instructions
+    assert extract_combined_calls[0]['edge_type_map'] == edge_type_map
+    assert extract_combined_calls[0]['edge_types'] == edge_types
+    assert extract_combined_calls[0]['strict_edge_types'] is True
+
+
+@pytest.mark.asyncio
+async def test_extract_nodes_and_edges_bulk_passes_custom_instructions_to_extract_nodes(
+    monkeypatch,
+):
+    clients = _make_clients()
+    episode = _make_episode('1')
     extract_nodes_calls = []
 
     async def mock_extract_nodes(
@@ -348,13 +772,7 @@ async def test_extract_nodes_and_edges_bulk_passes_custom_instructions_to_extrac
         excluded_entity_types=None,
         custom_extraction_instructions=None,
     ):
-        extract_nodes_calls.append(
-            {
-                'entity_types': entity_types,
-                'excluded_entity_types': excluded_entity_types,
-                'custom_extraction_instructions': custom_extraction_instructions,
-            }
-        )
+        extract_nodes_calls.append(custom_extraction_instructions)
         return [], {}
 
     async def mock_extract_edges(
@@ -365,37 +783,34 @@ async def test_extract_nodes_and_edges_bulk_passes_custom_instructions_to_extrac
         edge_type_map,
         group_id='',
         edge_types=None,
+        strict_edge_types=False,
         custom_extraction_instructions=None,
     ):
-        return []
+        return [], []
 
     monkeypatch.setattr(bulk_utils, 'extract_nodes', mock_extract_nodes)
     monkeypatch.setattr(bulk_utils, 'extract_edges', mock_extract_edges)
 
     custom_instructions = 'Focus on extracting person entities and their relationships.'
-
     await extract_nodes_and_edges_bulk(
         clients,
         [(episode, [])],
         edge_type_map={},
         custom_extraction_instructions=custom_instructions,
+        use_combined_extraction=False,
     )
 
-    assert len(extract_nodes_calls) == 1
-    assert extract_nodes_calls[0]['custom_extraction_instructions'] == custom_instructions
+    assert extract_nodes_calls == [custom_instructions]
 
 
 @pytest.mark.asyncio
 async def test_extract_nodes_and_edges_bulk_passes_custom_instructions_to_extract_edges(
     monkeypatch,
 ):
-    """Test that custom_extraction_instructions is passed to extract_edges."""
     clients = _make_clients()
     episode = _make_episode('1')
-
-    # Track calls to extract_edges
-    extract_edges_calls = []
     extracted_node = EntityNode(name='Test', group_id='group', labels=['Entity'])
+    extract_edges_calls = []
 
     async def mock_extract_nodes(
         clients,
@@ -415,86 +830,68 @@ async def test_extract_nodes_and_edges_bulk_passes_custom_instructions_to_extrac
         edge_type_map,
         group_id='',
         edge_types=None,
+        strict_edge_types=False,
         custom_extraction_instructions=None,
     ):
         extract_edges_calls.append(
-            {
-                'nodes': nodes,
-                'edge_type_map': edge_type_map,
-                'edge_types': edge_types,
-                'custom_extraction_instructions': custom_extraction_instructions,
-            }
+            (nodes, edge_type_map, edge_types, custom_extraction_instructions)
         )
-        return []
+        return [], []
 
     monkeypatch.setattr(bulk_utils, 'extract_nodes', mock_extract_nodes)
     monkeypatch.setattr(bulk_utils, 'extract_edges', mock_extract_edges)
 
     custom_instructions = 'Extract only professional relationships between people.'
-
+    edge_type_map = {('Entity', 'Entity'): ['knows']}
+    edge_types = {'knows': EntityNode}
     await extract_nodes_and_edges_bulk(
         clients,
         [(episode, [])],
-        edge_type_map={('Entity', 'Entity'): ['knows']},
+        edge_type_map=edge_type_map,
+        edge_types=edge_types,
         custom_extraction_instructions=custom_instructions,
+        use_combined_extraction=False,
     )
 
-    assert len(extract_edges_calls) == 1
-    assert extract_edges_calls[0]['custom_extraction_instructions'] == custom_instructions
-    assert extract_edges_calls[0]['nodes'] == [extracted_node]
+    assert extract_edges_calls == [
+        ([extracted_node], edge_type_map, edge_types, custom_instructions)
+    ]
 
 
 @pytest.mark.asyncio
-async def test_extract_nodes_and_edges_bulk_custom_instructions_none_by_default(monkeypatch):
-    """Test that custom_extraction_instructions defaults to None when not provided."""
+async def test_extract_nodes_and_edges_bulk_defaults_to_combined_extraction(monkeypatch):
     clients = _make_clients()
     episode = _make_episode('1')
 
-    extract_nodes_calls = []
-    extract_edges_calls = []
+    extract_combined_calls = []
 
-    async def mock_extract_nodes(
+    async def mock_extract_combined(
         clients,
         episode,
         previous_episodes,
+        *,
         entity_types=None,
         excluded_entity_types=None,
-        custom_extraction_instructions=None,
-    ):
-        extract_nodes_calls.append(
-            {'custom_extraction_instructions': custom_extraction_instructions}
-        )
-        return [], {}
-
-    async def mock_extract_edges(
-        clients,
-        episode,
-        nodes,
-        previous_episodes,
-        edge_type_map,
-        group_id='',
+        edge_type_map=None,
         edge_types=None,
+        strict_edge_types=False,
         custom_extraction_instructions=None,
     ):
-        extract_edges_calls.append(
+        extract_combined_calls.append(
             {'custom_extraction_instructions': custom_extraction_instructions}
         )
-        return []
+        return [], [], {}
 
-    monkeypatch.setattr(bulk_utils, 'extract_nodes', mock_extract_nodes)
-    monkeypatch.setattr(bulk_utils, 'extract_edges', mock_extract_edges)
+    monkeypatch.setattr(combined_extraction, 'extract_nodes_and_edges', mock_extract_combined)
 
-    # Call without custom_extraction_instructions
     await extract_nodes_and_edges_bulk(
         clients,
         [(episode, [])],
         edge_type_map={},
     )
 
-    assert len(extract_nodes_calls) == 1
-    assert extract_nodes_calls[0]['custom_extraction_instructions'] is None
-    assert len(extract_edges_calls) == 1
-    assert extract_edges_calls[0]['custom_extraction_instructions'] is None
+    assert len(extract_combined_calls) == 1
+    assert extract_combined_calls[0]['custom_extraction_instructions'] is None
 
 
 @pytest.mark.asyncio
@@ -505,45 +902,29 @@ async def test_extract_nodes_and_edges_bulk_custom_instructions_multiple_episode
     episode2 = _make_episode('2')
     episode3 = _make_episode('3')
 
-    extract_nodes_calls = []
-    extract_edges_calls = []
+    extract_combined_calls = []
 
-    async def mock_extract_nodes(
+    async def mock_extract_combined(
         clients,
         episode,
         previous_episodes,
+        *,
         entity_types=None,
         excluded_entity_types=None,
-        custom_extraction_instructions=None,
-    ):
-        extract_nodes_calls.append(
-            {
-                'episode_name': episode.name,
-                'custom_extraction_instructions': custom_extraction_instructions,
-            }
-        )
-        return [], {}
-
-    async def mock_extract_edges(
-        clients,
-        episode,
-        nodes,
-        previous_episodes,
-        edge_type_map,
-        group_id='',
+        edge_type_map=None,
         edge_types=None,
+        strict_edge_types=False,
         custom_extraction_instructions=None,
     ):
-        extract_edges_calls.append(
+        extract_combined_calls.append(
             {
                 'episode_name': episode.name,
                 'custom_extraction_instructions': custom_extraction_instructions,
             }
         )
-        return []
+        return [], [], {}
 
-    monkeypatch.setattr(bulk_utils, 'extract_nodes', mock_extract_nodes)
-    monkeypatch.setattr(bulk_utils, 'extract_edges', mock_extract_edges)
+    monkeypatch.setattr(combined_extraction, 'extract_nodes_and_edges', mock_extract_combined)
 
     custom_instructions = 'Extract entities related to financial transactions.'
 
@@ -552,14 +933,10 @@ async def test_extract_nodes_and_edges_bulk_custom_instructions_multiple_episode
         [(episode1, []), (episode2, []), (episode3, [])],
         edge_type_map={},
         custom_extraction_instructions=custom_instructions,
+        use_combined_extraction=True,
     )
 
-    # All 3 episodes should have received the custom instructions
-    assert len(extract_nodes_calls) == 3
-    assert len(extract_edges_calls) == 3
+    assert len(extract_combined_calls) == 3
 
-    for call in extract_nodes_calls:
-        assert call['custom_extraction_instructions'] == custom_instructions
-
-    for call in extract_edges_calls:
+    for call in extract_combined_calls:
         assert call['custom_extraction_instructions'] == custom_instructions

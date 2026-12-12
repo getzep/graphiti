@@ -59,7 +59,7 @@ cd mcp_server/
 uv sync
 
 # Run with Docker Compose
-docker-compose up
+cd mcp_server/docker && docker compose up
 ```
 
 ## Code Architecture
@@ -68,7 +68,7 @@ docker-compose up
 
 - **Main Entry Point**: `graphiti.py` - Contains the main `Graphiti` class that orchestrates all functionality
 - **Graph Storage**: `driver/` - Database drivers for Neo4j and FalkorDB
-- **LLM Integration**: `llm_client/` - Clients for OpenAI, Anthropic, Gemini, Groq
+- **LLM Integration**: `llm_client/` - Clients for OpenAI, Anthropic, and Gemini
 - **Embeddings**: `embedder/` - Embedding clients for various providers
 - **Graph Elements**: `nodes.py`, `edges.py` - Core graph data structures
 - **Search**: `search/` - Hybrid search implementation with configurable strategies
@@ -84,12 +84,12 @@ docker-compose up
 ### MCP Server (`mcp_server/`)
 
 - **MCP Implementation**: `graphiti_mcp_server.py` - Model Context Protocol server for AI assistants
-- **Docker Support**: Containerized deployment with Neo4j
+- **Docker Support**: Docker deployment with FalkorDB (default) or Neo4j
 
 ## Testing
 
 - **Unit Tests**: `tests/` - Comprehensive test suite using pytest
-- **Integration Tests**: Tests marked with `_int` suffix require database connections
+- **Integration Tests**: Tests marked with `integration` require database connections
 - **Evaluation**: `tests/evals/` - End-to-end evaluation scripts
 
 ## Configuration
@@ -97,7 +97,6 @@ docker-compose up
 ### Environment Variables
 
 - `OPENAI_API_KEY` - Required for LLM inference and embeddings
-- `USE_PARALLEL_RUNTIME` - Optional boolean for Neo4j parallel runtime (enterprise only)
 - Provider-specific keys: `ANTHROPIC_API_KEY`, `GOOGLE_API_KEY`, `GROQ_API_KEY`, `VOYAGE_API_KEY`
 
 ### Database Setup
@@ -122,12 +121,12 @@ docker-compose up
 ### Testing Requirements
 
 - Run tests with `make test` or `pytest`
-- Integration tests require database connections and are marked with `_int` suffix
+- Integration tests require database connections and use the `integration` marker
 - Use `pytest-xdist` for parallel test execution
 - Run specific test files: `pytest tests/test_specific_file.py`
 - Run specific test methods: `pytest tests/test_file.py::test_method_name`
-- Run only integration tests: `pytest tests/ -k "_int"`
-- Run only unit tests: `pytest tests/ -k "not _int"`
+- Run only integration tests: `pytest tests/ -m integration`
+- Run only unit tests: `pytest tests/ -m "not integration"`
 
 ### LLM Provider Support
 
@@ -136,45 +135,36 @@ The codebase supports multiple LLM providers but works best with services suppor
 #### Current LLM Models (as of November 2025)
 
 **OpenAI Models:**
+- **GPT-6 Family** (Reasoning models):
+  - `gpt-6-luna` - Default OpenAI model; Graphiti sends reasoning effort `none` and turns off prompt caching
 - **GPT-5 Family** (Reasoning models, require temperature=0):
   - `gpt-5-mini` - Fast reasoning model
-  - `gpt-5-nano` - Smallest reasoning model
 - **GPT-4.1 Family** (Standard models):
   - `gpt-4.1` - Full capability model
   - `gpt-4.1-mini` - Efficient model for most tasks
-  - `gpt-4.1-nano` - Lightweight model
 - **Legacy Models** (Still supported):
   - `gpt-4o` - Previous generation flagship
   - `gpt-4o-mini` - Previous generation efficient
 
 **Anthropic Models:**
-- **Claude 4.5 Family** (Latest):
-  - `claude-sonnet-4-5-latest` - Flagship model, auto-updates
-  - `claude-sonnet-4-5-20250929` - Pinned Sonnet version from September 2025
-  - `claude-haiku-4-5-latest` - Fast model, auto-updates
-- **Claude 3.7 Family**:
-  - `claude-3-7-sonnet-latest` - Auto-updates
-  - `claude-3-7-sonnet-20250219` - Pinned version from February 2025
-- **Claude 3.5 Family**:
-  - `claude-3-5-sonnet-latest` - Auto-updates
-  - `claude-3-5-sonnet-20241022` - Pinned version from October 2024
-  - `claude-3-5-haiku-latest` - Fast model
+- **Claude 5 Family**:
+  - `claude-haiku-5-5` - Default Anthropic model
+  - `claude-sonnet-5` - Sonnet 5 model
+  - `claude-opus-5` - Opus 5 model
+  - `claude-fable-5` - Fable 5 model
 
 **Google Gemini Models:**
-- **Gemini 2.5 Family** (Latest):
+- **Gemini 3.6 Family** (Default):
+  - `gemini-3.6-flash` - Default Gemini model
+- **Gemini 2.5 Family**:
   - `gemini-2.5-pro` - Flagship reasoning and multimodal
   - `gemini-2.5-flash` - Fast, efficient
-- **Gemini 2.0 Family**:
-  - `gemini-2.0-flash` - Experimental fast model
-- **Gemini 1.5 Family** (Stable):
-  - `gemini-1.5-pro` - Production-stable flagship
-  - `gemini-1.5-flash` - Production-stable efficient
 
-**Note**: Model names like `gpt-5-mini`, `gpt-4.1`, and `gpt-4.1-mini` used in this codebase are valid OpenAI model identifiers. The GPT-5 family are reasoning models that require `temperature=0` (automatically handled in the code).
+**Note**: OpenAI model names depend on the configured endpoint. Graphiti sends reasoning effort `none` for GPT-5.1+ and GPT-6 models. Graphiti turns off prompt caching for `gpt-6-luna`.
 
 ### MCP Server Usage Guidelines
 
-When working with the MCP server, follow the patterns established in `mcp_server/cursor_rules.md`:
+When working with the MCP server, follow the patterns in `mcp_server/docs/cursor_rules.md`:
 
 - Always search for existing knowledge before adding new information
 - Use specific entity type filters (`Preference`, `Procedure`, `Requirement`)

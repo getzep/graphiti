@@ -15,10 +15,9 @@ limitations under the License.
 """
 
 import asyncio
-import datetime
 import logging
 from contextlib import suppress
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 if TYPE_CHECKING:
     from falkordb import Graph as FalkorGraph
@@ -35,10 +34,7 @@ else:
         ) from None
 
 from graphiti_core.driver.driver import GraphDriver, GraphDriverSession, GraphProvider
-from graphiti_core.driver.falkordb.fulltext import (
-    build_falkor_fulltext_query,
-    sanitize_falkor_fulltext_query,
-)
+from graphiti_core.driver.falkordb.fulltext import build_falkor_fulltext_query
 from graphiti_core.driver.falkordb.operations.community_edge_ops import (
     FalkorCommunityEdgeOperations,
 )
@@ -57,7 +53,6 @@ from graphiti_core.driver.falkordb.operations.next_episode_edge_ops import (
     FalkorNextEpisodeEdgeOperations,
 )
 from graphiti_core.driver.falkordb.operations.saga_node_ops import FalkorSagaNodeOperations
-from graphiti_core.driver.falkordb.operations.search_ops import FalkorSearchOperations
 from graphiti_core.driver.operations.community_edge_ops import CommunityEdgeOperations
 from graphiti_core.driver.operations.community_node_ops import CommunityNodeOperations
 from graphiti_core.driver.operations.entity_edge_ops import EntityEdgeOperations
@@ -69,8 +64,7 @@ from graphiti_core.driver.operations.has_episode_edge_ops import HasEpisodeEdgeO
 from graphiti_core.driver.operations.next_episode_edge_ops import NextEpisodeEdgeOperations
 from graphiti_core.driver.operations.saga_node_ops import SagaNodeOperations
 from graphiti_core.driver.operations.search_ops import SearchOperations
-from graphiti_core.graph_queries import get_fulltext_indices, get_range_indices
-from graphiti_core.utils.datetime_utils import convert_datetimes_to_strings, ensure_utc
+from graphiti_core.utils.datetime_utils import convert_datetimes_to_strings
 
 logger = logging.getLogger(__name__)
 
@@ -87,21 +81,41 @@ def _strip_nul_bytes(value: Any) -> Any:
     return value
 
 
-class FalkorDriverSession(GraphDriverSession):
-    provider = GraphProvider.FALKORDB
+def _redact_query_error(exc: Exception) -> None:
+    error_message = str(exc)
+    if 'errCtx:' in error_message:
+        exc.args = (f'{error_message.split("errCtx:", 1)[0]}errCtx: <redacted>',)
 
+
+class FalkorDriverSession(GraphDriverSession):
     def __init__(self, graph: FalkorGraph):
         self.graph = graph
+        # A time limit in milliseconds for each query of the session. The server applies
+        # it to a write query only when its TIMEOUT_MAX setting is not zero.
+        self.query_timeout_ms: int | None = None
+
+    async def _query(self, cypher: str, params: Any) -> Any:
+        try:
+            if self.query_timeout_ms is None:
+                return await self.graph.query(cypher, params)  # type: ignore[reportUnknownArgumentType]
+            return await self.graph.query(cypher, params, timeout=self.query_timeout_ms)  # type: ignore[reportUnknownArgumentType]
+        except Exception as exc:
+            _redact_query_error(exc)
+            logger.error(
+                'Error executing FalkorDB session query (%s); query: %s; parameter count: %d',
+                type(exc).__name__,
+                cypher,
+                len(params) if params is not None else 0,
+            )
+            raise
 
     async def __aenter__(self):
         return self
 
     async def __aexit__(self, exc_type, exc, tb):
-        # No cleanup needed for Falkor, but method must exist
         pass
 
     async def close(self):
-        # No explicit close needed for FalkorDB, but method must exist
         pass
 
     async def execute_write(self, func, *args, **kwargs):
@@ -114,21 +128,29 @@ class FalkorDriverSession(GraphDriverSession):
             for cypher, params in query:
                 params = convert_datetimes_to_strings(params)
                 params = _strip_nul_bytes(params)
-                await self.graph.query(str(cypher), params)  # type: ignore[reportUnknownArgumentType]
+                await self._query(str(cypher), params)
         else:
             params = dict(kwargs)
             params = convert_datetimes_to_strings(params)
             params = _strip_nul_bytes(params)
-            await self.graph.query(str(query), params)  # type: ignore[reportUnknownArgumentType]
-        # Assuming `graph.query` is async (ideal); otherwise, wrap in executor
+            await self._query(str(query), params)
         return None
 
 
 class FalkorDriver(GraphDriver):
     provider = GraphProvider.FALKORDB
+
+    async def execute_write(self, func, /, *args, timeout: float | None = None, **kwargs):
+        session = cast(FalkorDriverSession, self.session())
+        try:
+            if timeout is not None:
+                session.query_timeout_ms = max(1, int(timeout * 1000))
+                return await asyncio.wait_for(session.execute_write(func, *args, **kwargs), timeout)
+            return await session.execute_write(func, *args, **kwargs)
+        finally:
+            await session.close()
+
     default_group_id: str = '_'
-    fulltext_syntax: str = '@'  # FalkorDB uses a redisearch-like syntax for fulltext queries
-    aoss_client: None = None
 
     def __init__(
         self,
@@ -172,7 +194,7 @@ class FalkorDriver(GraphDriver):
         self._community_edge_ops = FalkorCommunityEdgeOperations()
         self._has_episode_edge_ops = FalkorHasEpisodeEdgeOperations()
         self._next_episode_edge_ops = FalkorNextEpisodeEdgeOperations()
-        self._search_ops = FalkorSearchOperations()
+        self._search_ops = SearchOperations()
         self._graph_ops = FalkorGraphMaintenanceOperations()
 
         self._init_task: asyncio.Task | None = None
@@ -245,11 +267,22 @@ class FalkorDriver(GraphDriver):
         try:
             result = await graph.query(cypher_query_, params)  # type: ignore[reportUnknownArgumentType]
         except Exception as e:
-            if 'already indexed' in str(e):
-                # check if index already exists
-                logger.info(f'Index already exists: {e}')
+            error_message = str(e)
+            if 'already indexed' in error_message or 'Stopwords are already set' in error_message:
+                logger.info(
+                    'FalkorDB index condition already exists (%s); query: %s; parameter count: %d',
+                    type(e).__name__,
+                    cypher_query_,
+                    len(params),
+                )
                 return None
-            logger.error(f'Error executing FalkorDB query: {e}\n{cypher_query_}\n{params}')
+            _redact_query_error(e)
+            logger.error(
+                'Error executing FalkorDB query (%s); query: %s; parameter count: %d',
+                type(e).__name__,
+                cypher_query_,
+                len(params),
+            )
             raise
 
         # Convert the result header to a list of strings
@@ -289,49 +322,10 @@ class FalkorDriver(GraphDriver):
         elif hasattr(self.client.connection, 'close'):
             await self.client.connection.close()
 
-    async def delete_all_indexes(self) -> None:
-        result = await self.execute_query('CALL db.indexes()')
-        if not result:
-            return
-
-        records, _, _ = result
-        drop_tasks = []
-
-        for record in records:
-            label = record['label']
-            entity_type = record['entitytype']
-
-            for field_name, index_type in record['types'].items():
-                if 'RANGE' in index_type:
-                    drop_tasks.append(self.execute_query(f'DROP INDEX ON :{label}({field_name})'))
-                elif 'FULLTEXT' in index_type:
-                    if entity_type == 'NODE':
-                        drop_tasks.append(
-                            self.execute_query(
-                                f'DROP FULLTEXT INDEX FOR (n:{label}) ON (n.{field_name})'
-                            )
-                        )
-                    elif entity_type == 'RELATIONSHIP':
-                        drop_tasks.append(
-                            self.execute_query(
-                                f'DROP FULLTEXT INDEX FOR ()-[e:{label}]-() ON (e.{field_name})'
-                            )
-                        )
-
-        if drop_tasks:
-            await asyncio.gather(*drop_tasks)
-
-    async def build_indices_and_constraints(self, delete_existing=False):
-        if delete_existing:
-            await self.delete_all_indexes()
-        index_queries = get_range_indices(self.provider) + get_fulltext_indices(self.provider)
-        for query in index_queries:
-            await self.execute_query(query)
-
     def clone(self, database: str) -> 'GraphDriver':
         """
-        Returns a shallow copy of this driver with a different default database.
-        Reuses the same connection (e.g. FalkorDB, Neo4j).
+        Return a shallow copy that uses a different FalkorDB graph.
+        The clone reuses the same FalkorDB connection.
         """
         if database == self._database:
             cloned = self
@@ -347,27 +341,9 @@ class FalkorDriver(GraphDriver):
         """Check FalkorDB connectivity by running a simple query."""
         try:
             await self.execute_query('MATCH (n) RETURN 1 LIMIT 1')
-            return None
         except Exception as e:
-            print(f'FalkorDB health check failed: {e}')
+            logger.error('FalkorDB health check failed: %s', e)
             raise
-
-    @staticmethod
-    def convert_datetimes_to_strings(obj):
-        if isinstance(obj, dict):
-            return {k: FalkorDriver.convert_datetimes_to_strings(v) for k, v in obj.items()}
-        elif isinstance(obj, list):
-            return [FalkorDriver.convert_datetimes_to_strings(item) for item in obj]
-        elif isinstance(obj, tuple):
-            return tuple(FalkorDriver.convert_datetimes_to_strings(item) for item in obj)
-        elif isinstance(obj, datetime.datetime):
-            return ensure_utc(obj).isoformat()  # type: ignore[union-attr]
-        else:
-            return obj
-
-    def sanitize(self, query: str) -> str:
-        """Replace FalkorDB special characters with whitespace."""
-        return sanitize_falkor_fulltext_query(query)
 
     def build_fulltext_query(
         self, query: str, group_ids: list[str] | None = None, max_query_length: int = 128

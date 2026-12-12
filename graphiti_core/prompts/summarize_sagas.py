@@ -14,13 +14,14 @@ See the License for the specific language governing permissions and
 limitations under the License.
 """
 
-from typing import Any, Protocol, TypedDict
+from abc import ABC, abstractmethod
+from typing import Any
 
 from pydantic import BaseModel, Field
 
 from graphiti_core.utils.text_utils import MAX_SUMMARY_CHARS
 
-from .models import Message, PromptFunction, PromptVersion
+from .models import ChatPrompt, Message
 
 
 class SagaSummary(BaseModel):
@@ -30,18 +31,10 @@ class SagaSummary(BaseModel):
     )
 
 
-class Prompt(Protocol):
-    summarize_saga: PromptVersion
-
-
-class Versions(TypedDict):
-    summarize_saga: PromptFunction
-
-
 def summarize_saga(context: dict[str, Any]) -> list[Message]:
-    saga_name = context.get('saga_name', 'Unknown')
-    existing_summary = context.get('existing_summary', '')
-    episodes = context.get('episodes', [])
+    saga_name = context['saga_name']
+    existing_summary = context['existing_summary']
+    episodes = context['episodes']
 
     episodes_text = '\n---\n'.join(episodes) if episodes else '(no messages)'
 
@@ -134,6 +127,11 @@ mentioned switching from Jira to Linear."
     ]
 
 
-versions: Versions = {
-    'summarize_saga': summarize_saga,
-}
+class SummarizeSagasPrompts(ABC):
+    @abstractmethod
+    def summarize_saga(self, context: dict[str, Any]) -> ChatPrompt: ...
+
+
+class DefaultSummarizeSagasPrompts(SummarizeSagasPrompts):
+    def summarize_saga(self, context: dict[str, Any]) -> ChatPrompt:
+        return ChatPrompt.from_messages(summarize_saga(context))

@@ -13,7 +13,7 @@ Graphiti
 
 [![Lint](https://github.com/getzep/Graphiti/actions/workflows/lint.yml/badge.svg?style=flat)](https://github.com/getzep/Graphiti/actions/workflows/lint.yml)
 [![Unit Tests](https://github.com/getzep/Graphiti/actions/workflows/unit_tests.yml/badge.svg)](https://github.com/getzep/Graphiti/actions/workflows/unit_tests.yml)
-[![MyPy Check](https://github.com/getzep/Graphiti/actions/workflows/typecheck.yml/badge.svg)](https://github.com/getzep/Graphiti/actions/workflows/typecheck.yml)
+[![Pyright](https://github.com/getzep/Graphiti/actions/workflows/typecheck.yml/badge.svg)](https://github.com/getzep/Graphiti/actions/workflows/typecheck.yml)
 
 [![GitHub Repo stars](https://img.shields.io/github/stars/getzep/graphiti)](https://github.com/getzep/graphiti/stargazers)
 [![arXiv](https://img.shields.io/badge/arXiv-2501.13956-b31b1b.svg?style=flat)](https://arxiv.org/abs/2501.13956)
@@ -78,13 +78,16 @@ A context graph contains:
 
 ## Graphiti and Zep
 
-Graphiti is the open-source framework for building temporal knowledge graphs at the core of
-[Zep's](https://www.getzep.com) context infrastructure. Zep manages context graphs at scale, providing
-governed, low-latency context retrieval and assembly for production deployments.
+Graphiti is an open-source Python framework for building and querying temporal context graphs. You supply the graph
+database, LLM, and embedder, and you build the service around it: ingestion, tenancy, access control, and operations.
 
-Under the hood, Zep is powered by a proprietary graph database — the
-[Context Graph Engine](https://www.getzep.com/platform/context-graph-engine/) — built for millions of context graphs
-with low-latency retrieval, so production deployments don't require a separate third-party graph database.
+[Zep](https://www.getzep.com) is the unified context layer for enterprises. Zep brings data from across a business into
+governed context graphs and serves that context to agents in production. Graphiti is the graph construction framework
+inside Zep. [Konig](https://www.getzep.com/platform/context-graph-engine/), Zep's graph database service, stores and
+serves millions of context graphs with low-latency retrieval.
+
+Teams use both to give agents memory. Neither is an agent memory product: Graphiti is a framework for building graphs,
+and Zep unifies, governs, and serves an enterprise's context.
 
 Read our paper: [Zep: A Temporal Knowledge Graph Architecture](https://arxiv.org/abs/2501.13956).
 
@@ -96,20 +99,23 @@ Read our paper: [Zep: A Temporal Knowledge Graph Architecture](https://arxiv.org
 
 | Aspect | Zep | Graphiti |
 |--------|-----|---------|
-| **What they are** | Managed context graph infrastructure | Open-source framework for building temporal knowledge graphs |
-| **Context graphs** | Manages vast numbers of per-user/entity context graphs with governance | Build and query individual context graphs |
-| **Graph database** | Proprietary [Context Graph Engine](https://www.getzep.com/platform/context-graph-engine/) — built for millions of context graphs with low-latency retrieval; no third-party graph database vendor required | Bring your own third-party graph database |
-| **User & conversation management** | Built-in users, threads, and message storage | Build your own |
+| **What it is** | The unified context layer for enterprises | An open-source framework for building temporal context graphs |
+| **Scope** | Unifies data from across an enterprise into governed context and serves it to agents | Builds and queries graphs inside your own application |
+| **Context graphs** | Manages millions of context graphs with governance | Builds and queries the graphs you define |
+| **Graph database** | [Konig](https://www.getzep.com/platform/context-graph-engine/), Zep's graph database service, built for millions of context graphs with low-latency retrieval; no third-party graph database required | Bring your own: Neo4j, FalkorDB, Amazon Neptune, or Relate |
+| **Users, threads, and ingestion** | Built-in users, threads, and ingestion for messages and business data | Build your own |
 | **Retrieval & performance** | Pre-configured, production-ready retrieval with sub-200ms performance at scale | Custom implementation required; performance depends on your setup |
-| **Developer tools** | Dashboard with graph visualization, debug logs, API logs; SDKs for Python, TypeScript, and Go | Build your own tools |
+| **Developer tools** | Dashboard with graph visualization, debug logs, API logs; CLI; SDKs for Python, TypeScript, and Go | Build your own tools |
 | **Enterprise features** | SLAs, support, security guarantees | Self-managed |
-| **Deployment** | Fully managed or in your cloud | Self-hosted only |
+| **Deployment** | Fully managed or in your cloud (BYOC) | Self-hosted only |
 
 ### When to choose which
 
-**Choose Zep** if you want a turnkey, enterprise-grade platform with security, performance, and support baked in.
+**Choose Zep** if you want an enterprise's context unified, governed, and served to agents in production, without
+building and operating that system yourself.
 
-**Choose Graphiti** if you want a flexible OSS core and you're comfortable building/operating the surrounding system.
+**Choose Graphiti** if you are building temporal context graphs into your own system and will operate the graph
+database, retrieval, and surrounding service yourself.
 
 ## Why Graphiti?
 
@@ -155,10 +161,10 @@ particularly suitable for applications requiring real-time interaction and preci
 
 Requirements:
 
-- Python 3.10 or higher
-- Neo4j 5.26 / FalkorDB 1.1.2 / Amazon Neptune Database Cluster or Neptune Analytics Graph + Amazon OpenSearch
-  Serverless collection (serves as the full text search backend) / Kuzu 0.11.2 (**deprecated**, see below)
-- OpenAI API key (Graphiti defaults to OpenAI for LLM inference and embedding)
+- Python 3.11 or higher
+- Neo4j 5.26 / FalkorDB 1.1.2 / Amazon Neptune Database Cluster or Neptune Analytics Graph + Amazon OpenSearch / Relate (embedded, Python 3.11+, no server)
+  Serverless collection (serves as the full text search backend)
+- An API key for an LLM provider: OpenAI, Anthropic, Google Gemini, or an OpenAI-compatible provider
 
 > [!IMPORTANT]
 > Graphiti works best with LLM services that support Structured Output (such as OpenAI, Anthropic, and Gemini).
@@ -203,22 +209,6 @@ pip install graphiti-core[falkordblite]
 uv add graphiti-core[falkordblite]
 ```
 
-### Installing with Kuzu Support
-
-> [!WARNING]
-> **Kuzu is deprecated** and will be removed in a future release — the upstream Kuzu project is no longer
-> maintained. New projects should use Neo4j or FalkorDB. The driver still ships for now but emits a
-> `DeprecationWarning`.
-
-If you plan to use Kuzu as your graph database backend, install with the Kuzu extra:
-
-```bash
-pip install graphiti-core[kuzu]
-
-# or with uv
-uv add graphiti-core[kuzu]
-```
-
 ### Installing with Amazon Neptune Support
 
 If you plan to use Amazon Neptune as your graph database backend, install with the Amazon Neptune extra:
@@ -230,20 +220,41 @@ pip install graphiti-core[neptune]
 uv add graphiti-core[neptune]
 ```
 
-### You can also install optional LLM providers as extras:
+### Installing with Relate Support
+
+Relate is an embedded graph database that runs inside your Python process, so it needs no
+separate server. It requires Python 3.11 or later. Install the Relate extra:
+
+```bash
+pip install graphiti-core[relate]
+
+# or with uv
+uv add graphiti-core[relate]
+```
+
+```python
+from graphiti_core import Graphiti
+from graphiti_core.driver.relate_driver import RelateDriver
+
+# ':memory:' (the default) is ephemeral; pass a file path to persist the graph
+driver = RelateDriver('/path/to/graph.relate')
+graphiti = Graphiti(graph_driver=driver)
+```
+
+### Optional LLM providers
+
+Use `OpenAIGenericClient` with `base_url="https://api.groq.com/openai/v1"` to use Groq.
+The OpenAI-compatible client does not need a Groq extra.
 
 ```bash
 # Install with Anthropic support
 pip install graphiti-core[anthropic]
 
-# Install with Groq support
-pip install graphiti-core[groq]
-
 # Install with Google Gemini support
 pip install graphiti-core[google-genai]
 
 # Install with multiple providers
-pip install graphiti-core[anthropic,groq,google-genai]
+pip install graphiti-core[anthropic,google-genai]
 
 # Install with FalkorDB and LLM providers
 pip install graphiti-core[falkordb,anthropic,google-genai]
@@ -257,32 +268,30 @@ pip install graphiti-core[neptune]
 Graphiti's ingestion pipelines are designed for high concurrency. By default, concurrency is set low to avoid LLM
 Provider 429 Rate Limit Errors. If you find Graphiti slow, please increase concurrency as described below.
 
-Concurrency controlled by the `SEMAPHORE_LIMIT` environment variable. By default, `SEMAPHORE_LIMIT` is set to `10`
-concurrent operations to help prevent `429` rate limit errors from your LLM provider. If you encounter such errors, try
-lowering this value.
+Set `max_coroutines` on `Graphiti` to control concurrent operations. The default is `20`. If your LLM provider returns
+`429` rate limit errors, set a lower value.
 
-If your LLM provider allows higher throughput, you can increase `SEMAPHORE_LIMIT` to boost episode ingestion
-performance.
+If your LLM provider allows higher throughput, set a higher `max_coroutines` value.
 
 ## Quick Start
 
 > [!IMPORTANT]
 > Graphiti defaults to using OpenAI for LLM inference and embedding. Ensure that an `OPENAI_API_KEY` is set in your
 > environment.
-> Support for Anthropic, Gemini, and Groq is available, too. Other LLM providers — both hosted OpenAI-compatible APIs
-> (DeepSeek, Together, OpenRouter, …) and local servers (Ollama, vLLM, llama.cpp, LM Studio) — may be used via their
+> Support for Anthropic and Gemini is available, too. Other LLM providers — including Groq, DeepSeek, Together,
+> OpenRouter, and local servers such as Ollama, vLLM, llama.cpp, and LM Studio — may be used via their
 > OpenAI-compatible endpoints; see
 > [Using Graphiti with OpenAI-compatible providers and local LLMs](#using-graphiti-with-openai-compatible-providers-and-local-llms).
 
 For a complete working example, see the [Quickstart Example](examples/quickstart/README.md) in the examples directory.
 The quickstart demonstrates:
 
-1. Connecting to a Neo4j, Amazon Neptune, FalkorDB, or Kuzu database
+1. Connecting to a Neo4j, Amazon Neptune, or FalkorDB database
 2. Initializing Graphiti indices and constraints
 3. Adding episodes to the graph (both text and structured JSON)
 4. Searching for relationships (edges) using hybrid search
 5. Reranking search results using graph distance
-6. Searching for nodes using predefined search recipes
+6. Searching for nodes with the simplified search interface
 
 The example is fully documented with clear explanations of each functionality and includes a comprehensive README with
 setup instructions and next steps.
@@ -307,9 +316,36 @@ You can use Docker Compose to quickly start the required services:
 
   This will start the FalkorDB Docker service and related components.
 
-## MCP Server
+## Reference MCP and REST servers
 
-The `mcp_server` directory contains a Model Context Protocol (MCP) server implementation for Graphiti. This server
+The `mcp_server` and `server` directories contain reference implementations of an MCP server and a REST server. These
+servers show how to put Graphiti behind a protocol. These servers are not production deployments.
+
+> [!WARNING]
+> The reference servers have no authentication, no authorization, and no prompt-injection protection. These omissions
+> are intentional. Do not expose the reference servers to an untrusted network.
+
+The reference servers have these limits:
+
+- The servers do not authenticate callers. Any caller can read, change, or delete data in any `group_id`.
+- The servers do not detect or block prompt injection. The servers send episode content and tool input to the
+  configured LLM without a filter.
+- The example Docker Compose files use default database credentials.
+
+Security reports about these limits are out of scope. Pull requests that add authentication, authorization, or
+prompt-injection filters to the reference servers are also out of scope. For more information, see the
+[security policy scope](SECURITY.md#scope).
+
+For a production deployment, use one of these options:
+
+- Use the `graphiti-core` library in your own service. Your service must supply authentication, authorization, tenant
+  isolation, and input controls.
+- Use [Zep](https://www.getzep.com), the unified context layer for enterprises, which is built on Graphiti. Zep is
+  available as a managed service or in your own cloud (BYOC). For a comparison, see [Zep vs Graphiti](#zep-vs-graphiti).
+
+### MCP Server
+
+The `mcp_server` directory contains a reference Model Context Protocol (MCP) server for Graphiti. This server
 allows AI assistants to interact with Graphiti's context graph capabilities through the MCP protocol.
 
 Key features of the MCP server include:
@@ -320,14 +356,14 @@ Key features of the MCP server include:
 - Group management for organizing related data
 - Graph maintenance operations
 
-The MCP server can be deployed using Docker with Neo4j, making it easy to integrate Graphiti into your AI assistant
+The MCP server supports Docker deployment with FalkorDB (default) or Neo4j.
 workflows.
 
 For detailed setup instructions and usage examples, see the [MCP server README](mcp_server/README.md).
 
-## REST Service
+### REST Service
 
-The `server` directory contains an API service for interacting with the Graphiti API. It is built using FastAPI.
+The `server` directory contains a reference REST service for the Graphiti API. The service uses FastAPI.
 
 Please see the [server README](server/README.md) for more information.
 
@@ -344,8 +380,7 @@ Database names are configured directly in the driver constructors:
 - **Neo4j**: Database name defaults to `neo4j` (hardcoded in Neo4jDriver)
 - **FalkorDB**: Database name defaults to `default_db` (hardcoded in FalkorDriver)
 
-As of v0.17.0, if you need to customize your database configuration, you can instantiate a database driver and pass it
-to the Graphiti constructor using the `graph_driver` parameter.
+Graphiti requires a driver: create one and pass it as `graph_driver`.
 
 #### Neo4j with Custom Database Name
 
@@ -389,23 +424,6 @@ driver = FalkorDriver(
 graphiti = Graphiti(graph_driver=driver)
 ```
 
-#### Kuzu
-
-> [!WARNING]
-> Kuzu is **deprecated** (upstream project unmaintained) and will be removed in a future release. Prefer Neo4j or
-> FalkorDB.
-
-```python
-from graphiti_core import Graphiti
-from graphiti_core.driver.kuzu_driver import KuzuDriver
-
-# Create a Kuzu driver
-driver = KuzuDriver(db="/tmp/graphiti.kuzu")
-
-# Pass the driver to Graphiti
-graphiti = Graphiti(graph_driver=driver)
-```
-
 #### Amazon Neptune
 
 ```python
@@ -435,6 +453,8 @@ Graphiti supports Azure OpenAI for both LLM inference and embeddings using Azure
 ```python
 from openai import AsyncOpenAI
 from graphiti_core import Graphiti
+from graphiti_core.llm_client import LLMRuntime, LLMTransport
+from graphiti_core.driver.neo4j_driver import Neo4jDriver
 from graphiti_core.llm_client.azure_openai_client import AzureOpenAILLMClient
 from graphiti_core.llm_client.config import LLMConfig
 from graphiti_core.embedder.azure_openai import AzureOpenAIEmbedderClient
@@ -449,8 +469,9 @@ azure_client = AsyncOpenAI(
 # Create LLM and Embedder clients
 llm_client = AzureOpenAILLMClient(
     azure_client=azure_client,
-    config=LLMConfig(model="gpt-5-mini", small_model="gpt-5-mini")  # Your Azure deployment name
+    config=LLMConfig(model="gpt-5-mini")  # Your Azure deployment name
 )
+llm_runtime = LLMRuntime(model=LLMTransport(llm_client).model("gpt-5-mini"))
 embedder_client = AzureOpenAIEmbedderClient(
     azure_client=azure_client,
     model="text-embedding-3-small"  # Your Azure embedding deployment name
@@ -458,10 +479,12 @@ embedder_client = AzureOpenAIEmbedderClient(
 
 # Initialize Graphiti with Azure OpenAI clients
 graphiti = Graphiti(
-    "bolt://localhost:7687",
-    "neo4j",
-    "password",
-    llm_client=llm_client,
+    graph_driver=Neo4jDriver(
+        uri="bolt://localhost:7687",
+        user="neo4j",
+        password="password",
+    ),
+    llm_runtime=llm_runtime,
     embedder=embedder_client,
 )
 
@@ -494,6 +517,8 @@ pip install "graphiti-core[google-genai]"
 
 ```python
 from graphiti_core import Graphiti
+from graphiti_core.llm_client import LLMRuntime, LLMTransport
+from graphiti_core.driver.neo4j_driver import Neo4jDriver
 from graphiti_core.llm_client.gemini_client import GeminiClient, LLMConfig
 from graphiti_core.embedder.gemini import GeminiEmbedder, GeminiEmbedderConfig
 from graphiti_core.cross_encoder.gemini_reranker_client import GeminiRerankerClient
@@ -501,21 +526,20 @@ from graphiti_core.cross_encoder.gemini_reranker_client import GeminiRerankerCli
 # Google API key configuration
 api_key = "<your-google-api-key>"
 
+gemini = LLMTransport(GeminiClient(config=LLMConfig(api_key=api_key)))
+
 # Initialize Graphiti with Gemini clients
 graphiti = Graphiti(
-    "bolt://localhost:7687",
-    "neo4j",
-    "password",
-    llm_client=GeminiClient(
-        config=LLMConfig(
-            api_key=api_key,
-            model="gemini-2.0-flash"
-        )
+    graph_driver=Neo4jDriver(
+        uri="bolt://localhost:7687",
+        user="neo4j",
+        password="password",
     ),
+    llm_runtime=LLMRuntime(model=gemini.model("gemini-3.6-flash")),
     embedder=GeminiEmbedder(
         config=GeminiEmbedderConfig(
             api_key=api_key,
-            embedding_model="embedding-001"
+            embedding_model="gemini-embedding-001"
         )
     ),
     cross_encoder=GeminiRerankerClient(
@@ -552,6 +576,8 @@ ollama pull nomic-embed-text # embeddings
 
 ```python
 from graphiti_core import Graphiti
+from graphiti_core.llm_client import LLMRuntime, LLMTransport
+from graphiti_core.driver.neo4j_driver import Neo4jDriver
 from graphiti_core.llm_client.config import LLMConfig
 from graphiti_core.llm_client.openai_generic_client import OpenAIGenericClient
 from graphiti_core.embedder.openai import OpenAIEmbedder, OpenAIEmbedderConfig
@@ -561,18 +587,20 @@ from graphiti_core.cross_encoder.openai_reranker_client import OpenAIRerankerCli
 llm_config = LLMConfig(
     api_key="ollama",  # Ollama doesn't require a real API key, but some placeholder is needed
     model="deepseek-r1:7b",
-    small_model="deepseek-r1:7b",
     base_url="http://localhost:11434/v1",  # Ollama's OpenAI-compatible endpoint
 )
 
 llm_client = OpenAIGenericClient(config=llm_config)
+llm_runtime = LLMRuntime(model=LLMTransport(llm_client).model("deepseek-r1:7b"))
 
 # Initialize Graphiti with Ollama clients
 graphiti = Graphiti(
-    "bolt://localhost:7687",
-    "neo4j",
-    "password",
-    llm_client=llm_client,
+    graph_driver=Neo4jDriver(
+        uri="bolt://localhost:7687",
+        user="neo4j",
+        password="password",
+    ),
+    llm_runtime=llm_runtime,
     embedder=OpenAIEmbedder(
         config=OpenAIEmbedderConfig(
             api_key="ollama",  # Placeholder API key
@@ -606,14 +634,304 @@ When using smaller or local models:
 - Prefer the most capable model you can run. Very small models frequently emit JSON that doesn't match the requested
   schema, which surfaces as extraction failures.
 - Responses wrapped in Markdown ` ```json ` code fences are stripped automatically.
-- Keep `SEMAPHORE_LIMIT` low (see [above](#default-to-low-concurrency-llm-provider-429-rate-limit-errors)) — local
+- Keep `max_coroutines` low (see [above](#default-to-low-concurrency-llm-provider-429-rate-limit-errors)) — local
   servers and some providers have limited concurrency.
+
+## Identity properties
+
+Use `identity_properties` to match entities by one or more attributes. Each entity type must exist in
+`entity_types`, and each identity property must be a field on that type. Graphiti extracts these fields
+before it resolves nodes. This lookup is supported by Neo4j and FalkorDB.
+
+After you create a `Graphiti` instance, pass the entity model and its identity fields to `add_episode`:
+
+```python
+from datetime import datetime, timezone
+
+from pydantic import BaseModel
+
+from graphiti_core.nodes import EpisodeType
+
+
+class Person(BaseModel):
+    email: str
+
+
+await graphiti.add_episode(
+    name='Conversation',
+    episode_body='Alex uses alex@example.com.',
+    source_description='chat',
+    reference_time=datetime.now(timezone.utc),
+    source=EpisodeType.message,
+    group_id='support-team',
+    entity_types={'Person': Person},
+    identity_properties={'Person': ['email']},
+)
+```
+
+## Entity and edge type hierarchies
+
+Declare a parent with `__parent_entity_type__` or `__parent_edge_type__`. The value must match a key
+in the corresponding type dictionary. Graphiti will extract the top-level type, then classify it as
+a subtype when the parent has valid children.
+
+```python
+from datetime import datetime, timezone
+from typing import ClassVar
+
+from pydantic import BaseModel
+
+from graphiti_core.nodes import EpisodeType
+
+
+class Person(BaseModel):
+    name: str
+
+
+class Employee(BaseModel):
+    __parent_entity_type__: ClassVar[str] = 'Person'
+    role: str
+
+
+entity_types = {'Person': Person, 'Employee': Employee}
+
+class RelatedTo(BaseModel):
+    pass
+
+
+class WorksOn(BaseModel):
+    __parent_edge_type__: ClassVar[str] = 'RELATED_TO'
+
+
+edge_types = {'RELATED_TO': RelatedTo, 'WORKS_ON': WorksOn}
+
+# Pass both dictionaries to add_episode or add_episode_bulk.
+await graphiti.add_episode(
+    name='Work update',
+    episode_body='Mira joined the platform team.',
+    source_description='chat',
+    reference_time=datetime.now(timezone.utc),
+    source=EpisodeType.message,
+    group_id='support-team',
+    entity_types=entity_types,
+    edge_types=edge_types,
+)
+```
+
+## LLM Runtime and Configurable Prompts
+
+``llm_runtime`` is the only LLM parameter of ``Graphiti``. The runtime owns the provider
+clients, the default model, the per-prompt model routes, and the prompt text. When you do
+not pass a runtime, Graphiti uses an ``OpenAIClient`` with its default model.
+
+Create one ``LLMTransport`` for each provider client. Each ``LLMModel`` binds a provider
+model ID to one transport:
+
+```python
+from graphiti_core import Graphiti
+from graphiti_core.llm_client import LLMRuntime, LLMTransport
+from graphiti_core.llm_client.anthropic_client import AnthropicClient
+
+anthropic = LLMTransport(AnthropicClient())
+graphiti = Graphiti(graph_driver=driver, llm_runtime=LLMRuntime(model=anthropic.model('claude-haiku-5-5')))
+```
+
+To change the prompt text, pass ``prompt_overrides`` (or a full ``library``) to the
+runtime. Override callables must return ``ChatPrompt`` (system + user). Response schemas
+are fixed and not overridable:
+
+```python
+from graphiti_core.llm_client import LLMPromptOverrides, LLMRuntime, LLMTransport, OpenAIClient
+from graphiti_core.prompts import ChatPrompt, SystemMessage, UserMessage
+
+def custom_extract_message(context: dict) -> ChatPrompt:
+    return ChatPrompt(
+        system=SystemMessage(content='Extract entities for my domain.'),
+        user=UserMessage(content=str(context.get('episode_content', ''))),
+    )
+
+openai = LLMTransport(OpenAIClient())
+runtime = LLMRuntime(
+    model=openai.model('gpt-6-luna'),
+    prompt_overrides=LLMPromptOverrides(
+        extract_nodes=LLMPromptOverrides.ExtractNodes(extract_message=custom_extract_message),
+    ),
+)
+
+graphiti = Graphiti(graph_driver=driver, llm_runtime=runtime)
+```
+
+Unspecified prompts keep the built-in defaults. Each override must return
+``ChatPrompt(system=..., user=...)``. Unicode handling is applied via
+``ChatPrompt.as_messages()``. ``create_prompt_library(overrides)`` makes a
+``ChatPromptLibrary`` that you can pass as ``LLMRuntime(library=...)``.
+
+To route prompts across providers, add ``PromptRoutes``. An unrouted prompt uses the
+default model:
+
+```python
+from typing import Literal
+
+from graphiti_core import Graphiti
+from graphiti_core.llm_client.anthropic_client import AnthropicClient
+from graphiti_core.llm_client import (
+    LLMRuntime,
+    LLMTransport,
+    OpenAIClient,
+    PromptRoutes,
+)
+
+OpenAIModels = Literal['gpt-5.1', 'gpt-5-nano']
+openai = LLMTransport[OpenAIModels](
+    OpenAIClient(),
+    models=['gpt-5.1', 'gpt-5-nano'],
+)
+
+AnthropicModels = Literal['claude-sonnet-5', 'claude-haiku-5-5']
+anthropic = LLMTransport[AnthropicModels](
+    AnthropicClient(),
+    models=['claude-sonnet-5', 'claude-haiku-5-5'],
+)
+
+main = openai.model('gpt-5.1')
+nano = openai.model('gpt-5-nano')
+haiku = anthropic.model('claude-haiku-5-5')
+runtime = LLMRuntime(
+    model=main,
+    routes=PromptRoutes(
+        extract_nodes=PromptRoutes.ExtractNodes(extract_attributes=nano),
+        dedupe_edges=PromptRoutes.DedupeEdges(
+            resolve_edge=haiku,
+        ),
+    ),
+)
+
+graphiti = Graphiti(graph_driver=driver, llm_runtime=runtime)
+```
+
+``LLMModel`` does not have a ``small_id`` field, and ``LLMConfig.small_model`` does not
+select a model. The selected model ID controls provider calls. A routed prompt uses that
+model ID. An unrouted prompt uses the default model ID. Route prompts that need a smaller
+model to that model explicitly.
+
+GLiNER2 binds model objects at initialization. It does not support per-prompt
+model routing. See ``spec/llm-runtime.md`` for the runtime API.
+
+### Jev dedupe
+
+JevClient routes node dedupe and edge resolution to TypeSafe Jev. Set
+``JEV_API_KEY`` before you create the client. The duplicate threshold defaults
+to 0.7. The contradiction threshold defaults to 0.8.
+
+Jev is a decision model. It answers typed questions with probabilities. It
+does not generate text. Use a general LLM as the default model. Route only
+``dedupe_nodes.nodes`` and ``dedupe_edges.resolve_edge`` to Jev. Do not use Jev
+for extraction, summaries, or other generation tasks.
+
+TypeSafe hosts the Jev API. Graphiti sends dedupe prompt content to TypeSafe.
+See the [FalkorDB Jev dedupe example](examples/jev/) for a runnable example.
+
+```python
+from graphiti_core import Graphiti
+from graphiti_core.llm_client import (
+    JevClient,
+    LLMRuntime,
+    LLMTransport,
+    OpenAIClient,
+    PromptRoutes,
+    jev_prompt_overrides,
+)
+
+openai = LLMTransport(OpenAIClient(), models=['gpt-6-luna'])
+jev = LLMTransport(JevClient(), models=['jev-latest'])
+jev_dedupe = jev.model('jev-latest', prompt_overrides=jev_prompt_overrides())
+
+runtime = LLMRuntime(
+    model=openai.model('gpt-6-luna'),
+    routes=PromptRoutes(
+        dedupe_nodes=PromptRoutes.DedupeNodes(nodes=jev_dedupe),
+        dedupe_edges=PromptRoutes.DedupeEdges(resolve_edge=jev_dedupe),
+    ),
+)
+graphiti = Graphiti(graph_driver=driver, llm_runtime=runtime)
+```
+
+### OpenAI Decisions dedupe
+
+``OpenAIDecisionsClient`` routes node dedupe and edge resolution to the OpenAI
+Decisions API. Use a general LLM as the default model. A decision model
+answers typed questions with probabilities and does not generate text. Do not
+use it for extraction, summaries, or other generation tasks.
+
+See the [OpenAI Decisions FalkorDB example](examples/openai_decisions/) for a
+runnable example.
+
+## Concurrent Ingestion for One Graph
+
+By default, Graphiti ingests the episodes of one graph (`group_id`) one at a time, because each episode must see
+the entities and the facts of the episodes before it. Concurrent ingestion is an opt-in mode that runs the
+extraction and the resolution of up to `window` episodes of one graph at the same time. Each episode then commits
+in the order of its `add_episode` call. At the commit, Graphiti compares the result of the episode with the commits
+that the analysis did not see, and repairs only the items that collide.
+
+```python
+from graphiti_core import Graphiti
+from graphiti_core.ingestion import ConcurrentIngestionConfig
+
+graphiti = Graphiti(
+    graph_driver=driver,
+    concurrent_ingestion=ConcurrentIngestionConfig(window=4),
+)
+group_id = 'support-team'
+
+# Start the calls in the order of the episodes. Each call returns after its commit and its enrichment.
+results = await asyncio.gather(
+    *[graphiti.add_episode(**episode, group_id=group_id) for episode in episodes]
+)
+```
+
+Notes:
+
+- The mode is off when `concurrent_ingestion` is `None`. Serial ingestion is then the same as before.
+- `enabled_for_group` selects the graphs that use the mode. The other graphs use serial ingestion.
+- `window` is the number of episodes of one graph that are in progress at one time. Each episode also uses up to
+  `max_coroutines` concurrent LLM calls, so the mode can send `window x max_coroutines` calls at one time.
+  Decrease one of the two values if your LLM provider returns `429` rate limit errors.
+- The default state store is in memory and is for one process. `SQLiteIngestionStateStore` keeps the state in a
+  file, so that more than one process on one machine can ingest into the same graph. A host application can supply
+  its own store with the `IngestionStateStore` interface.
+- `identity_properties` works in this mode. Give the same value in each call for one graph, because the commit of a
+  recovered unit uses the value of the call that recovers it.
+- The graph of a window larger than 1 can be different from the graph of serial ingestion, because the LLM sees the
+  episodes in a different context. The mode does not guarantee an equal graph.
+- The tests of this mode run on an in-memory graph and on embedded FalkorDB. The mode is not tested on Neo4j or
+  Amazon Neptune.
+
+See the [specification](spec/concurrent-group-ingestion.md) for the design, the phase functions for a host
+application with its own orchestration, the telemetry, and the limits. See the
+[example](examples/concurrent_ingestion/) for a script that ingests a JSONL file with serial or concurrent
+ingestion.
 
 ## Documentation
 
 - [Guides and API documentation](https://help.getzep.com/graphiti).
 - [Quick Start](https://help.getzep.com/graphiti/graphiti/quick-start)
 - [Building an agent with LangChain's LangGraph and Graphiti](https://help.getzep.com/graphiti/integrations/lang-graph-agent)
+
+## Versioning and maintenance
+
+Graphiti uses semantic versioning starting with 1.0.0. Breaking changes will appear only in a new major version.
+Minor versions from 1.1 onward will add features and internal changes without breaking the public API.
+
+After 1.0.0, 0.x versions will receive no new features or bug fixes. The final 0.x minor line, 0.32.x, will receive
+CVE security patches only. We will release these patches as patch versions. Versions before 0.32 will receive no
+patches.
+
+You can stay on a 0.x version. There is no forced migration or service cutoff. The 1.0 migration guide is
+[MIGRATION.md](MIGRATION.md).
+
+This policy applies only to Graphiti. The Zep SDKs have their own support policy. The Graphiti team will announce the
+end date for 0.32.x security patches in this README.
 
 ## Telemetry
 
@@ -629,7 +947,7 @@ When you initialize a Graphiti instance, we collect:
 - **Graphiti version**: The version you're using
 - **Configuration choices**:
   - LLM provider type (OpenAI, Azure, Anthropic, etc.)
-  - Database backend (Neo4j, FalkorDB, Kuzu, Amazon Neptune Database or Neptune Analytics)
+  - Database backend (Neo4j, FalkorDB, Amazon Neptune Database or Neptune Analytics)
   - Embedder provider (OpenAI, Azure, Voyage, etc.)
 
 ### What We Don't Collect
@@ -688,7 +1006,7 @@ os.environ['GRAPHITI_TELEMETRY_ENABLED'] = 'false'
 # Then initialize Graphiti as usual
 from graphiti_core import Graphiti
 
-graphiti = Graphiti(...)
+graphiti = Graphiti(graph_driver=driver)
 ```
 
 Telemetry is automatically disabled during test runs (when `pytest` is detected).

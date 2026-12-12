@@ -22,11 +22,11 @@ format:
 # Lint code
 lint:
 	$(RUFF) check
-	$(PYRIGHT) ./graphiti_core 
+	$(PYRIGHT)
 
 # Run tests
 test:
-	DISABLE_FALKORDB=1 DISABLE_KUZU=1 DISABLE_NEPTUNE=1 $(PYTEST) -m "not integration"
+	DISABLE_FALKORDB=1 DISABLE_NEPTUNE=1 $(PYTEST) -m "not integration"
 
 # Run format, lint, and test
 check: format lint test

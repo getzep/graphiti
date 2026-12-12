@@ -27,30 +27,6 @@ class EdgeNotFoundError(GraphitiError):
         super().__init__(self.message)
 
 
-class EdgesNotFoundError(GraphitiError):
-    """Raised when a list of edges is not found."""
-
-    def __init__(self, uuids: list[str]):
-        self.message = f'None of the edges for {uuids} were found.'
-        super().__init__(self.message)
-
-
-class GroupsEdgesNotFoundError(GraphitiError):
-    """Raised when no edges are found for a list of group ids."""
-
-    def __init__(self, group_ids: list[str]):
-        self.message = f'no edges found for group ids {group_ids}'
-        super().__init__(self.message)
-
-
-class GroupsNodesNotFoundError(GraphitiError):
-    """Raised when no nodes are found for a list of group ids."""
-
-    def __init__(self, group_ids: list[str]):
-        self.message = f'no nodes found for group ids {group_ids}'
-        super().__init__(self.message)
-
-
 class NodeNotFoundError(GraphitiError):
     """Raised when a node is not found."""
 
@@ -60,7 +36,7 @@ class NodeNotFoundError(GraphitiError):
 
 
 class SearchRerankerError(GraphitiError):
-    """Raised when a node is not found."""
+    """Raised when distance reranking has no center node."""
 
     def __init__(self, text: str):
         self.message = text
@@ -75,10 +51,18 @@ class EntityTypeValidationError(GraphitiError):
         super().__init__(self.message)
 
 
+class IdentityPropertyValidationError(GraphitiError):
+    """Raised when identity properties do not match the configured entity types."""
+
+    def __init__(self, entity_type: str, reason: str):
+        self.message = f'Invalid identity properties for {entity_type}: {reason}'
+        super().__init__(self.message)
+
+
 class GroupIdValidationError(GraphitiError):
     """Raised when a group_id contains invalid characters."""
 
-    def __init__(self, group_id: str):
+    def __init__(self, group_id: str | None):
         self.message = f'group_id "{group_id}" must contain only alphanumeric characters, dashes, or underscores'
         super().__init__(self.message)
 
@@ -92,4 +76,36 @@ class NodeLabelValidationError(GraphitiError, ValueError):
             'node_labels must start with a letter or underscore and contain only '
             f'alphanumeric characters or underscores: {label_list}'
         )
+        super().__init__(self.message)
+
+
+class UnitExpiredError(GraphitiError):
+    """Raised when an ingestion unit calls the state store after its deadline or after it failed."""
+
+    def __init__(self, group_id: str, seq: int):
+        self.message = f'ingestion unit {seq} of group {group_id} is expired or failed'
+        super().__init__(self.message)
+
+
+class UnitInProgressError(GraphitiError):
+    """Raised when an admission names the `unit_id` of an ingestion unit that is in progress.
+
+    The admission writes nothing. The host can try again after the lease time of the unit.
+    """
+
+    def __init__(self, group_id: str, unit_id: str, seq: int):
+        self.group_id = group_id
+        self.unit_id = unit_id
+        self.seq = seq
+        self.message = (
+            f'ingestion unit {seq} of group {group_id} with the unit_id {unit_id} is in progress'
+        )
+        super().__init__(self.message)
+
+
+class StaleCommitError(GraphitiError):
+    """Raised when a commit attempt uses a fence that is not the current fence of the unit."""
+
+    def __init__(self, group_id: str, seq: int):
+        self.message = f'commit attempt for ingestion unit {seq} of group {group_id} is stale'
         super().__init__(self.message)

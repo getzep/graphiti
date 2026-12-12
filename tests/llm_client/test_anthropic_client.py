@@ -16,13 +16,16 @@ limitations under the License.
 
 # Running tests: pytest -xvs tests/llm_client/test_anthropic_client.py
 
+import logging
 import os
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 from pydantic import BaseModel
 
-from graphiti_core.llm_client.anthropic_client import AnthropicClient
+from graphiti_core.llm_client.anthropic_client import (
+    AnthropicClient,
+)
 from graphiti_core.llm_client.config import LLMConfig
 from graphiti_core.llm_client.errors import RateLimitError, RefusalError
 from graphiti_core.prompts.models import Message
@@ -55,7 +58,7 @@ def anthropic_client(mock_async_anthropic):
         config = LLMConfig(
             api_key='test_api_key', model='test-model', temperature=0.5, max_tokens=1000
         )
-        client = AnthropicClient(config=config, cache=False)
+        client = AnthropicClient(config=config)
         # Replace the client's client with our mock to ensure we're using the mock
         client.client = mock_async_anthropic
         return client
@@ -69,27 +72,34 @@ class TestAnthropicClientInitialization:
         config = LLMConfig(
             api_key='test_api_key', model='test-model', temperature=0.5, max_tokens=1000
         )
-        client = AnthropicClient(config=config, cache=False)
+        client = AnthropicClient(config=config)
 
         assert client.config == config
         assert client.model == 'test-model'
         assert client.temperature == 0.5
         assert client.max_tokens == 1000
 
+    @pytest.mark.parametrize(('temperature', 'warns'), [(0.5, True), (1, False), (None, False)])
+    def test_init_warns_when_temperature_is_ignored(self, caplog, temperature, warns):
+        config = LLMConfig(api_key='test_api_key', temperature=temperature)
+        with caplog.at_level(logging.WARNING, logger='graphiti_core.llm_client.anthropic_client'):
+            AnthropicClient(config=config)
+        assert ('ignores temperature' in caplog.text) == warns
+
     def test_init_with_default_model(self):
         """Test initialization with default model when none is provided."""
         config = LLMConfig(api_key='test_api_key')
-        client = AnthropicClient(config=config, cache=False)
+        client = AnthropicClient(config=config)
 
-        assert client.model == 'claude-haiku-4-5-latest'
+        assert client.model == 'claude-haiku-5-5'
 
     @patch.dict(os.environ, {'ANTHROPIC_API_KEY': 'env_api_key'})
     def test_init_without_config(self):
         """Test initialization without a config, using environment variable."""
-        client = AnthropicClient(cache=False)
+        client = AnthropicClient()
 
         assert client.config.api_key == 'env_api_key'
-        assert client.model == 'claude-haiku-4-5-latest'
+        assert client.model == 'claude-haiku-5-5'
 
     def test_init_with_custom_client(self):
         """Test initialization with a custom AsyncAnthropic client."""
@@ -127,6 +137,7 @@ class TestAnthropicClientGenerateResponse:
         assert isinstance(result, dict)
         assert result['test_field'] == 'test_value'
         mock_async_anthropic.messages.create.assert_called_once()
+        assert 'temperature' not in mock_async_anthropic.messages.create.call_args.kwargs
 
     @pytest.mark.asyncio
     async def test_generate_response_with_text_response(

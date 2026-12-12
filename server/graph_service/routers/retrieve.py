@@ -1,4 +1,4 @@
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from fastapi import APIRouter, status
 
@@ -19,24 +19,24 @@ async def search(query: SearchQuery, graphiti: ZepGraphitiDep):
     relevant_edges = await graphiti.search(
         group_ids=query.group_ids,
         query=query.query,
-        num_results=query.max_facts,
+        limit=query.max_facts,
     )
-    facts = [get_fact_result_from_edge(edge) for edge in relevant_edges]
+    facts = [get_fact_result_from_edge(edge) for edge in relevant_edges.edges]
     return SearchResults(
         facts=facts,
     )
 
 
 @router.get('/entity-edge/{uuid}', status_code=status.HTTP_200_OK)
-async def get_entity_edge(uuid: str, graphiti: ZepGraphitiDep):
-    entity_edge = await graphiti.get_entity_edge(uuid)
+async def get_entity_edge(uuid: str, group_id: str, graphiti: ZepGraphitiDep):
+    entity_edge = await graphiti.get_entity_edge(uuid, group_id)
     return get_fact_result_from_edge(entity_edge)
 
 
 @router.get('/episodes/{group_id}', status_code=status.HTTP_200_OK)
 async def get_episodes(group_id: str, last_n: int, graphiti: ZepGraphitiDep):
     episodes = await graphiti.retrieve_episodes(
-        group_ids=[group_id], last_n=last_n, reference_time=datetime.now(timezone.utc)
+        group_ids=[group_id], last_n=last_n, reference_time=datetime.now(UTC)
     )
     return episodes
 
@@ -50,9 +50,9 @@ async def get_memory(
     result = await graphiti.search(
         group_ids=[request.group_id],
         query=combined_query,
-        num_results=request.max_facts,
+        limit=request.max_facts,
     )
-    facts = [get_fact_result_from_edge(edge) for edge in result]
+    facts = [get_fact_result_from_edge(edge) for edge in result.edges]
     return GetMemoryResponse(facts=facts)
 
 

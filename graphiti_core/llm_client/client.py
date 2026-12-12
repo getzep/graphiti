@@ -14,41 +14,25 @@ See the License for the specific language governing permissions and
 limitations under the License.
 """
 
-import hashlib
 import json
 import logging
 import typing
 from abc import ABC, abstractmethod
 
 import httpx
+import openai
 from pydantic import BaseModel
 from tenacity import retry, retry_if_exception, stop_after_attempt, wait_random_exponential
 
 from ..prompts.models import Message
 from ..tracer import NoOpTracer, Tracer
-from .cache import LLMCache
 from .config import DEFAULT_MAX_TOKENS, LLMConfig, ModelSize
 from .errors import EmptyResponseError, RateLimitError
 from .token_tracker import TokenUsageTracker
 
-DEFAULT_TEMPERATURE = 0
-DEFAULT_CACHE_DIR = './llm_cache'
 
-
-def get_extraction_language_instruction(group_id: str | None = None) -> str:
-    """Returns instruction for language extraction behavior.
-
-    Override this function to customize language extraction:
-    - Return empty string to disable multilingual instructions
-    - Return custom instructions for specific language requirements
-    - Use group_id to provide different instructions per group/partition
-
-    Args:
-        group_id: Optional partition identifier for the graph
-
-    Returns:
-        str: Language instruction to append to system messages
-    """
+def get_extraction_language_instruction() -> str:
+    """Return the instruction for language extraction behavior."""
     return (
         '\n\nAny extracted information should be returned in the same language as it was written in. '
         'Only output non-English text when the user has written full sentences or phrases in that non-English language. '
@@ -68,12 +52,14 @@ def is_server_or_retry_error(exception):
         return True
 
     return (
+        isinstance(exception, openai.APIStatusError) and 500 <= exception.status_code < 600
+    ) or (
         isinstance(exception, httpx.HTTPStatusError) and 500 <= exception.response.status_code < 600
     )
 
 
 class LLMClient(ABC):
-    def __init__(self, config: LLMConfig | None, cache: bool = False):
+    def __init__(self, config: LLMConfig | None):
         if config is None:
             config = LLMConfig()
 
@@ -82,14 +68,8 @@ class LLMClient(ABC):
         self.small_model = config.small_model
         self.temperature = config.temperature
         self.max_tokens = config.max_tokens
-        self.cache_enabled = cache
-        self.cache_dir = None
         self.tracer: Tracer = NoOpTracer()
         self.token_tracker: TokenUsageTracker = TokenUsageTracker()
-
-        # Only create the cache directory if caching is enabled
-        if self.cache_enabled:
-            self.cache_dir = LLMCache(DEFAULT_CACHE_DIR)
 
     def set_tracer(self, tracer: Tracer) -> None:
         """Set the tracer for this LLM client."""
@@ -134,11 +114,12 @@ class LLMClient(ABC):
         response_model: type[BaseModel] | None = None,
         max_tokens: int = DEFAULT_MAX_TOKENS,
         model_size: ModelSize = ModelSize.medium,
+        *,
+        model: str | None,
     ) -> dict[str, typing.Any]:
-        try:
-            return await self._generate_response(messages, response_model, max_tokens, model_size)
-        except (httpx.HTTPStatusError, RateLimitError) as e:
-            raise e
+        return await self._generate_response(
+            messages, response_model, max_tokens, model_size, model=model
+        )
 
     @abstractmethod
     async def _generate_response(
@@ -147,14 +128,10 @@ class LLMClient(ABC):
         response_model: type[BaseModel] | None = None,
         max_tokens: int = DEFAULT_MAX_TOKENS,
         model_size: ModelSize = ModelSize.medium,
+        *,
+        model: str | None,
     ) -> dict[str, typing.Any]:
         pass
-
-    def _get_cache_key(self, messages: list[Message]) -> str:
-        # Create a unique cache key based on the messages and model
-        message_str = json.dumps([m.model_dump() for m in messages], sort_keys=True)
-        key_str = f'{self.model}:{message_str}'
-        return hashlib.md5(key_str.encode()).hexdigest()
 
     def _apply_attribute_extraction_preamble(
         self, messages: list[Message], attribute_extraction: bool
@@ -200,10 +177,10 @@ class LLMClient(ABC):
         response_model: type[BaseModel] | None = None,
         max_tokens: int | None = None,
         model_size: ModelSize = ModelSize.medium,
-        group_id: str | None = None,
         prompt_name: str | None = None,
         *,
         attribute_extraction: bool = False,
+        model: str | None = None,
     ) -> dict[str, typing.Any]:
         if max_tokens is None:
             max_tokens = self.max_tokens
@@ -221,7 +198,7 @@ class LLMClient(ABC):
             )
 
         # Add multilingual extraction instructions
-        messages[0].content += get_extraction_language_instruction(group_id)
+        messages[0].content += get_extraction_language_instruction()
 
         for message in messages:
             message.content = self._clean_input(message.content)
@@ -232,37 +209,24 @@ class LLMClient(ABC):
                 'llm.provider': self._get_provider_type(),
                 'model.size': model_size.value,
                 'max_tokens': max_tokens,
-                'cache.enabled': self.cache_enabled,
             }
             if prompt_name:
                 attributes['prompt.name'] = prompt_name
             span.add_attributes(attributes)
 
-            # Check cache first
-            if self.cache_enabled and self.cache_dir is not None:
-                cache_key = self._get_cache_key(messages)
-                cached_response = self.cache_dir.get(cache_key)
-                if cached_response is not None:
-                    logger.debug(f'Cache hit for {cache_key}')
-                    span.add_attributes({'cache.hit': True})
-                    return cached_response
-
-            span.add_attributes({'cache.hit': False})
-
             # Execute LLM call
             try:
                 response = await self._generate_response_with_retry(
-                    messages, response_model, max_tokens, model_size
+                    messages,
+                    response_model,
+                    max_tokens,
+                    model_size,
+                    model=model,
                 )
             except Exception as e:
                 span.set_status('error', str(e))
                 span.record_exception(e)
                 raise
-
-            # Cache response if enabled
-            if self.cache_enabled and self.cache_dir is not None:
-                cache_key = self._get_cache_key(messages)
-                self.cache_dir.set(cache_key, response)
 
             return response
 
@@ -275,8 +239,6 @@ class LLMClient(ABC):
             return 'anthropic'
         elif 'gemini' in class_name:
             return 'gemini'
-        elif 'groq' in class_name:
-            return 'groq'
         else:
             return 'unknown'
 
