@@ -19,7 +19,7 @@ import logging
 from collections.abc import Sequence
 from datetime import datetime
 from time import time
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Protocol, TypeVar
 from uuid import uuid4
 
 from pydantic import BaseModel
@@ -237,6 +237,21 @@ class AddBulkEpisodeResults(BaseModel):
 class AddTripletResults(BaseModel):
     nodes: list[EntityNode]
     edges: list[EntityEdge]
+
+
+class _HasUuid(Protocol):
+    uuid: str
+
+
+THasUuid = TypeVar('THasUuid', bound=_HasUuid)
+
+
+def _in_requested_uuid_order(
+    items: Sequence[THasUuid], requested_uuids: list[str]
+) -> list[THasUuid]:
+    """Return items in the caller-specified UUID order, dropping any that were not found."""
+    by_uuid = {item.uuid: item for item in items}
+    return [by_uuid[uuid] for uuid in requested_uuids if uuid in by_uuid]
 
 
 def _default_llm_runtime() -> LLMRuntime:
@@ -1535,6 +1550,11 @@ class Graphiti:
                         driver, previous_episode_uuids, group_id=group_id, require_all=True
                     )
                 )
+
+                if previous_episode_uuids is not None:
+                    previous_episodes = _in_requested_uuid_order(
+                        previous_episodes, previous_episode_uuids
+                    )
 
                 # Get or create episode
                 episode = (
