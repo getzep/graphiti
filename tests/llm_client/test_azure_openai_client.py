@@ -84,10 +84,12 @@ async def test_reasoning_fields_forwarded_for_supported_models():
         verbosity='high',
     )
 
-    call_args = dummy_client.responses.parse_calls[0]
+    call_args = dummy_client.responses.create_calls[0]
     assert 'temperature' not in call_args
     assert call_args['reasoning'] == {'effort': 'intense'}
-    assert call_args['text'] == {'verbosity': 'high'}
+    assert call_args['text']['verbosity'] == 'high'
+    assert call_args['text']['format']['type'] == 'json_schema'
+    assert 'text_format' not in call_args
 
     await client._create_completion(
         model='o3-custom',

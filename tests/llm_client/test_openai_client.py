@@ -108,14 +108,17 @@ async def test_gpt_5_5_structured_completion_sends_none_effort_and_no_temperatur
         verbosity='low',
     )
 
-    assert len(dummy.responses.parse_calls) == 1
-    call_args = dummy.responses.parse_calls[0]
+    assert len(dummy.responses.create_calls) == 1
+    call_args = dummy.responses.create_calls[0]
     assert call_args['model'] == 'gpt-5.5'
     # Reasoning models do not accept temperature
     assert 'temperature' not in call_args
     # 'auto' resolves to 'none' for gpt-5.5
     assert call_args['reasoning'] == {'effort': 'none'}
-    assert call_args['text'] == {'verbosity': 'low'}
+    assert call_args['text']['verbosity'] == 'low'
+    assert call_args['text']['format']['type'] == 'json_schema'
+    assert call_args['text']['format']['strict'] is True
+    assert 'text_format' not in call_args
     assert 'extra_body' not in call_args
 
 
@@ -141,7 +144,7 @@ async def test_structured_completion_uses_reasoning_fields_for_model(model, expe
         reasoning='auto',
     )
 
-    call_args = dummy.responses.parse_calls[0]
+    call_args = dummy.responses.create_calls[0]
     if expected_effort is None:
         assert 'reasoning' not in call_args
         assert call_args['temperature'] == 0.5
@@ -170,7 +173,7 @@ async def test_explicit_reasoning_overrides_auto():
         verbosity='low',
     )
 
-    call_args = dummy.responses.parse_calls[0]
+    call_args = dummy.responses.create_calls[0]
     assert call_args['reasoning'] == {'effort': 'high'}
 
 
@@ -189,10 +192,11 @@ async def test_non_reasoning_model_omits_reasoning_and_keeps_temperature():
         verbosity='low',
     )
 
-    call_args = dummy.responses.parse_calls[0]
+    call_args = dummy.responses.create_calls[0]
     assert call_args.get('temperature') == 0.4
     assert 'reasoning' not in call_args
-    assert 'text' not in call_args
+    # text carries only the schema: verbosity is for reasoning models
+    assert 'verbosity' not in call_args['text']
 
 
 @pytest.mark.asyncio
@@ -211,7 +215,7 @@ async def test_empty_string_reasoning_is_not_sent():
         verbosity='low',
     )
 
-    call_args = dummy.responses.parse_calls[0]
+    call_args = dummy.responses.create_calls[0]
     assert 'reasoning' not in call_args
 
 
@@ -231,7 +235,7 @@ async def test_original_gpt_5_family_defaults_to_minimal():
         verbosity='low',
     )
 
-    call_args = dummy.responses.parse_calls[0]
+    call_args = dummy.responses.create_calls[0]
     assert call_args['reasoning'] == {'effort': 'minimal'}
     assert 'temperature' not in call_args
 
@@ -295,8 +299,8 @@ async def test_create_completion_keeps_temperature_for_non_reasoning_model():
 @pytest.mark.asyncio
 async def test_responses_incomplete_max_output_tokens_raises_without_retry():
     class IncompleteResponses(DummyResponses):
-        async def parse(self, **kwargs):
-            self.parse_calls.append(kwargs)
+        async def create(self, **kwargs):
+            self.create_calls.append(kwargs)
             return SimpleNamespace(
                 status='incomplete',
                 incomplete_details=SimpleNamespace(reason='max_output_tokens'),
@@ -317,7 +321,7 @@ async def test_responses_incomplete_max_output_tokens_raises_without_retry():
         )
 
     assert exc_info.value.max_tokens == 32
-    assert len(dummy.responses.parse_calls) == 1
+    assert len(dummy.responses.create_calls) == 1
     usage = client.token_tracker.get_usage()['test_prompt']
     assert usage.call_count == 1
     assert usage.total_input_tokens == 14
@@ -327,8 +331,8 @@ async def test_responses_incomplete_max_output_tokens_raises_without_retry():
 @pytest.mark.asyncio
 async def test_length_finish_reason_error_raises_output_truncated_without_retry():
     class LengthErrorResponses(DummyResponses):
-        async def parse(self, **kwargs):
-            self.parse_calls.append(kwargs)
+        async def create(self, **kwargs):
+            self.create_calls.append(kwargs)
             completion = SimpleNamespace(usage=SimpleNamespace(input_tokens=9, output_tokens=48))
             raise openai.LengthFinishReasonError(completion=completion)  # type: ignore[arg-type]
 
@@ -345,7 +349,7 @@ async def test_length_finish_reason_error_raises_output_truncated_without_retry(
         )
 
     assert exc_info.value.max_tokens == 48
-    assert len(dummy.responses.parse_calls) == 1
+    assert len(dummy.responses.create_calls) == 1
     usage = client.token_tracker.get_usage()['test_prompt']
     assert usage.call_count == 1
     assert usage.total_input_tokens == 9
@@ -394,9 +398,9 @@ async def test_chat_finish_reason_length_raises_without_retry():
 @pytest.mark.asyncio
 async def test_failed_parse_retry_records_usage_for_all_attempts():
     class FlakyResponses(DummyResponses):
-        async def parse(self, **kwargs):
-            self.parse_calls.append(kwargs)
-            if len(self.parse_calls) == 1:
+        async def create(self, **kwargs):
+            self.create_calls.append(kwargs)
+            if len(self.create_calls) == 1:
                 return SimpleNamespace(
                     output_text='not json',
                     usage=SimpleNamespace(input_tokens=11, output_tokens=2),
@@ -417,7 +421,7 @@ async def test_failed_parse_retry_records_usage_for_all_attempts():
     )
 
     assert result == {'foo': 'bar'}
-    assert len(dummy.responses.parse_calls) == 2
+    assert len(dummy.responses.create_calls) == 2
     usage = client.token_tracker.get_usage()['test_prompt']
     assert usage.call_count == 2
     assert usage.total_input_tokens == 31

@@ -22,6 +22,7 @@ from abc import abstractmethod
 from typing import Any, ClassVar
 
 import openai
+from openai.lib._parsing._responses import type_to_text_format_param
 from openai.types.chat import ChatCompletionMessageParam
 from pydantic import BaseModel
 
@@ -167,6 +168,22 @@ class BaseOpenAIClient(LLMClient):
             self._coerce_token_count(getattr(usage, 'prompt_tokens', 0)),
             self._coerce_token_count(getattr(usage, 'completion_tokens', 0)),
         )
+
+    @staticmethod
+    def _structured_text_param(
+        response_model: type[BaseModel], verbosity: str | None = None
+    ) -> dict[str, Any]:
+        """The ``text`` request param for a strict JSON-schema response.
+
+        Sent through ``responses.create`` rather than ``responses.parse(text_format=...)``:
+        the request is the same, but ``parse`` validates the output text before returning,
+        so a reply cut off at ``max_output_tokens`` mid-JSON raised a pydantic error before
+        ``_check_truncation`` and usage recording could see the response.
+        """
+        text: dict[str, Any] = {'format': type_to_text_format_param(response_model)}
+        if verbosity is not None:
+            text['verbosity'] = verbosity
+        return text
 
     def _check_truncation(self, response: Any, max_tokens: int | None = None) -> None:
         """Raise OutputTruncatedError if an OpenAI/Azure response stopped at the token limit."""

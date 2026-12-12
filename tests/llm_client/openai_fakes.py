@@ -19,10 +19,10 @@ from types import SimpleNamespace
 
 class DummyResponses:
     def __init__(self):
-        self.parse_calls: list[dict] = []
+        self.create_calls: list[dict] = []
 
-    async def parse(self, **kwargs):
-        self.parse_calls.append(kwargs)
+    async def create(self, **kwargs):
+        self.create_calls.append(kwargs)
         return SimpleNamespace(output_text='{}')
 
 
