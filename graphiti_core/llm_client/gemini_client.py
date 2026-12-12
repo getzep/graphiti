@@ -25,7 +25,7 @@ from pydantic import BaseModel
 from ..prompts.models import Message
 from .client import LLMClient, get_extraction_language_instruction
 from .config import LLMConfig, ModelSize
-from .errors import RateLimitError
+from .errors import OutputTruncatedError, RateLimitError
 
 if TYPE_CHECKING:
     from google import genai
@@ -146,6 +146,19 @@ class GeminiClient(LLMClient):
         block_reason = getattr(prompt_feedback, 'block_reason', None)
         if block_reason:
             raise Exception(f'Prompt blocked by Gemini: {block_reason}')
+
+    def _check_truncation(self, response: typing.Any, max_tokens: int | None = None) -> None:
+        """Raise OutputTruncatedError if Gemini stopped due to max output tokens."""
+        candidates = getattr(response, 'candidates', None)
+        if not candidates:
+            return
+        finish_reason = getattr(candidates[0], 'finish_reason', None)
+        if finish_reason == 'MAX_TOKENS' or getattr(finish_reason, 'value', None) == 'MAX_TOKENS':
+            limit_text = f' ({max_tokens})' if max_tokens is not None else ''
+            raise OutputTruncatedError(
+                f'Output length exceeded max tokens{limit_text}',
+                max_tokens=max_tokens,
+            )
 
     def _get_model_for_size(
         self,
@@ -291,19 +304,23 @@ class GeminiClient(LLMClient):
                 config=generation_config,
             )
 
-            # Extract token usage from the response
-            input_tokens = 0
-            output_tokens = 0
-            if hasattr(response, 'usage_metadata') and response.usage_metadata:
-                input_tokens = getattr(response.usage_metadata, 'prompt_token_count', 0) or 0
-                output_tokens = getattr(response.usage_metadata, 'candidates_token_count', 0) or 0
+            # Extract and record token usage immediately before block/truncation/parse checks
+            usage_metadata = getattr(response, 'usage_metadata', None)
+            input_tokens = self._coerce_token_count(
+                getattr(usage_metadata, 'prompt_token_count', 0)
+            )
+            output_tokens = self._coerce_token_count(
+                getattr(usage_metadata, 'candidates_token_count', 0)
+            )
+            self._record_attempt_usage(input_tokens, output_tokens)
 
             # Always capture the raw output for debugging
             raw_output = getattr(response, 'text', None)
 
-            # Check for safety and prompt blocks
+            # Check for safety blocks, prompt blocks, and max-token truncation
             self._check_safety_blocks(response)
             self._check_prompt_blocks(response)
+            self._check_truncation(response, resolved_max_tokens)
 
             # If this was a structured output request, parse the response into the Pydantic model
             if response_model is not None:
@@ -331,6 +348,8 @@ class GeminiClient(LLMClient):
             # Otherwise, return the response text as a dictionary
             return {'content': raw_output}, input_tokens, output_tokens
 
+        except (RateLimitError, OutputTruncatedError):
+            raise
         except Exception as e:
             # Check if it's a rate limit error based on Gemini API error codes
             error_message = str(e).lower()
@@ -391,23 +410,19 @@ class GeminiClient(LLMClient):
             retry_count = 0
             last_error = None
             last_output = None
-            total_input_tokens = 0
-            total_output_tokens = 0
 
             while retry_count < self.MAX_RETRIES:
                 try:
-                    response, input_tokens, output_tokens = await self._generate_response(
-                        messages=messages,
-                        response_model=response_model,
-                        max_tokens=max_tokens,
-                        model_size=model_size,
-                        model=model,
-                    )
-                    total_input_tokens += input_tokens
-                    total_output_tokens += output_tokens
-
-                    # Record token usage
-                    self.token_tracker.record(prompt_name, total_input_tokens, total_output_tokens)
+                    with self._track_attempt_usage(prompt_name) as recorded:
+                        response, input_tokens, output_tokens = await self._generate_response(
+                            messages=messages,
+                            response_model=response_model,
+                            max_tokens=max_tokens,
+                            model_size=model_size,
+                            model=model,
+                        )
+                    if not recorded[0]:
+                        self.token_tracker.record(prompt_name, input_tokens, output_tokens)
 
                     last_output = (
                         response.get('content')
@@ -415,8 +430,8 @@ class GeminiClient(LLMClient):
                         else None
                     )
                     return response
-                except RateLimitError as e:
-                    # Rate limit errors should not trigger retries (fail fast)
+                except (RateLimitError, OutputTruncatedError) as e:
+                    # Rate limit and truncation errors should not trigger unchanged retries
                     span.set_status('error', str(e))
                     raise e
                 except Exception as e:
