@@ -466,26 +466,19 @@ class SearchOperations:
                             input_ids.append({'id': r['id'], 'score': score})
 
                 # Match the edge ides and return the values
-                query = """
+                query = (
+                    """
                 UNWIND $ids as i
-                MATCH ()-[r]->()
-                WHERE id(r) = i.id
+                MATCH ()-[e]->()
+                WHERE id(e) = i.id
                 RETURN
-                    r.uuid AS uuid,
-                    r.group_id AS group_id,
-                    startNode(r).uuid AS source_node_uuid,
-                    endNode(r).uuid AS target_node_uuid,
-                    r.created_at AS created_at,
-                    r.name AS name,
-                    r.fact AS fact,
-                    split(r.episodes, ",") AS episodes,
-                    r.expired_at AS expired_at,
-                    r.valid_at AS valid_at,
-                    r.invalid_at AS invalid_at,
-                    properties(r) AS attributes
+                """
+                    + get_entity_edge_return_query(GraphProvider.NEPTUNE)
+                    + """
                 ORDER BY i.score DESC
                 LIMIT $limit
                     """
+                )
                 records, _, _ = await driver.execute_query(
                     query,
                     ids=input_ids,
