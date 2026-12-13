@@ -138,17 +138,23 @@ Here is who does what:
      ```
      make install
      ```
-   - To run integration tests, set the appropriate environment variables
+   - To run integration tests, set the appropriate environment variables:
 
      ```
-     export TEST_OPENAI_API_KEY=...
-     export TEST_OPENAI_MODEL=...
+     export OPENAI_API_KEY=...
      export TEST_ANTHROPIC_API_KEY=...
+     export NEO4J_URI=bolt://localhost:7687
+     export NEO4J_USER=neo4j
+     export NEO4J_PASSWORD=...
+     export FALKORDB_HOST=localhost
+     export FALKORDB_PORT=6379
+     export FALKORDB_USER=...
+     export FALKORDB_PASSWORD=...
 
-     # For Neo4j
-     export TEST_URI=neo4j://...
-     export TEST_USER=...
-     export TEST_PASSWORD=...
+     # Set a value to 1 to skip that provider.
+     # export DISABLE_NEO4J=1
+     # export DISABLE_FALKORDB=1
+     # export DISABLE_RELATE=1
      ```
 
 ## Making Changes
@@ -321,14 +327,15 @@ operations.
    `EntityEdgeOperations`, `EpisodicEdgeOperations`, `CommunityEdgeOperations`, `HasEpisodeEdgeOperations`,
    `NextEpisodeEdgeOperations`, `SearchOperations`, and `GraphMaintenanceOperations`.
 4. Expose those concrete operations from the driver via the corresponding `@property` accessors on `GraphDriver`.
-5. Add provider-specific query variants to `graphiti_core/models/nodes/node_db_queries.py` and
+5. Add provider-specific query strings to `graphiti_core/models/nodes/node_db_queries.py` and
    `graphiti_core/models/edges/edge_db_queries.py`.
 6. If the backend needs connection or transaction management, implement a matching `GraphDriverSession`.
 7. Register the backend dependency in `pyproject.toml` under `[project.optional-dependencies]` and add tests under
    `tests/driver/`.
 
 For reference implementations, start with `graphiti_core/driver/neo4j_driver.py`,
-`graphiti_core/driver/falkordb_driver.py`, and `graphiti_core/driver/neptune_driver.py`.
+`graphiti_core/driver/falkordb_driver.py`, `graphiti_core/driver/neptune_driver.py`, and
+`graphiti_core/driver/relate_driver.py`.
 
 ### Testing
 

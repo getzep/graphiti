@@ -16,10 +16,12 @@ limitations under the License.
 
 # Running tests: pytest -xvs tests/cross_encoder/test_gemini_reranker_client.py
 
+import asyncio
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
+import graphiti_core.cross_encoder.gemini_reranker_client as gemini_reranker_module
 from graphiti_core.cross_encoder.gemini_reranker_client import GeminiRerankerClient
 from graphiti_core.llm_client import LLMConfig, RateLimitError
 
@@ -80,6 +82,29 @@ class TestGeminiRerankerClientInitialization:
 
 class TestGeminiRerankerClientRanking:
     """Tests for GeminiRerankerClient rank method."""
+
+    @pytest.mark.asyncio
+    async def test_rank_passes_max_coroutines(self, mock_gemini_client):
+        mock_gemini_client.aio.models.generate_content.side_effect = [
+            create_mock_response('85'),
+            create_mock_response('45'),
+        ]
+        client = GeminiRerankerClient(
+            config=LLMConfig(api_key='test_api_key', model='test-model'),
+            client=mock_gemini_client,
+            max_coroutines=3,
+        )
+        captured_limits = []
+
+        async def gather_with_limit(*coroutines, max_coroutines=None):
+            captured_limits.append(max_coroutines)
+            return await asyncio.gather(*coroutines)
+
+        with patch.object(gemini_reranker_module, 'semaphore_gather', gather_with_limit):
+            result = await client.rank('query', ['first passage', 'second passage'])
+
+        assert len(result) == 2
+        assert captured_limits == [3]
 
     @pytest.mark.asyncio
     async def test_rank_basic_functionality(self, gemini_reranker_client, mock_gemini_client):

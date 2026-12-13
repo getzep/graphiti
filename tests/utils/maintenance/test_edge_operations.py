@@ -1,25 +1,45 @@
-from datetime import datetime, timedelta, timezone
-from types import SimpleNamespace
+from datetime import UTC, datetime, timedelta
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
-from pydantic import BaseModel
+from pydantic import BaseModel, create_model
 
 from graphiti_core.edges import EntityEdge
 from graphiti_core.nodes import EntityNode, EpisodicNode
+from graphiti_core.prompts import (
+    ChatPrompt,
+    SystemMessage,
+    UserMessage,
+    default_chat_prompt_library,
+)
 from graphiti_core.prompts.extract_edges import Edge as ExtractedEdge
 from graphiti_core.prompts.extract_edges import (
     ExtractedEdges,
 )
 from graphiti_core.search.search_config import SearchResults
 from graphiti_core.utils.maintenance import edge_operations as edge_ops
+from graphiti_core.utils.maintenance import edge_type_hierarchy
 from graphiti_core.utils.maintenance.edge_operations import (
-    _pair_search_filter,
-    _same_pair_edges,
     extract_edges,
+    pair_search_filter,
     resolve_extracted_edge,
     resolve_extracted_edges,
+    same_pair_edges,
 )
+from tests.llm_runtime_helpers import make_clients_for
+
+
+def _clients_for(llm_client=None, **kwargs):
+    if llm_client is None:
+        llm_client = kwargs.pop('llm_client', MagicMock())
+    return make_clients_for(
+        llm_client,
+        library=default_chat_prompt_library,
+        driver=kwargs.pop('driver', MagicMock()),
+        embedder=kwargs.pop('embedder', MagicMock()),
+        cross_encoder=kwargs.pop('cross_encoder', MagicMock()),
+        tracer=kwargs.pop('tracer', MagicMock()),
+    )
 
 
 @pytest.fixture
@@ -38,7 +58,7 @@ def mock_extracted_edge():
         group_id='group_1',
         fact='Test fact',
         episodes=['episode_1'],
-        created_at=datetime.now(timezone.utc),
+        created_at=datetime.now(UTC),
         valid_at=None,
         invalid_at=None,
     )
@@ -54,8 +74,8 @@ def mock_related_edges():
             group_id='group_1',
             fact='Related fact',
             episodes=['episode_2'],
-            created_at=datetime.now(timezone.utc) - timedelta(days=1),
-            valid_at=datetime.now(timezone.utc) - timedelta(days=1),
+            created_at=datetime.now(UTC) - timedelta(days=1),
+            valid_at=datetime.now(UTC) - timedelta(days=1),
             invalid_at=None,
         )
     ]
@@ -71,8 +91,8 @@ def mock_existing_edges():
             group_id='group_1',
             fact='Existing fact',
             episodes=['episode_3'],
-            created_at=datetime.now(timezone.utc) - timedelta(days=2),
-            valid_at=datetime.now(timezone.utc) - timedelta(days=2),
+            created_at=datetime.now(UTC) - timedelta(days=2),
+            valid_at=datetime.now(UTC) - timedelta(days=2),
             invalid_at=None,
         )
     ]
@@ -83,7 +103,7 @@ def mock_current_episode():
     return EpisodicNode(
         uuid='episode_1',
         content='Current episode content',
-        valid_at=datetime.now(timezone.utc),
+        valid_at=datetime.now(UTC),
         name='Current Episode',
         group_id='group_1',
         source='message',
@@ -97,7 +117,7 @@ def mock_previous_episodes():
         EpisodicNode(
             uuid='episode_2',
             content='Previous episode content',
-            valid_at=datetime.now(timezone.utc) - timedelta(days=1),
+            valid_at=datetime.now(UTC) - timedelta(days=1),
             name='Previous Episode',
             group_id='group_1',
             source='message',
@@ -124,7 +144,7 @@ async def test_resolve_extracted_edge_exact_fact_short_circuit(
         group_id='group_1',
         fact='Related fact',
         episodes=['episode_1'],
-        created_at=datetime.now(timezone.utc),
+        created_at=datetime.now(UTC),
         valid_at=None,
         invalid_at=None,
     )
@@ -137,14 +157,14 @@ async def test_resolve_extracted_edge_exact_fact_short_circuit(
             group_id='group_1',
             fact=' related FACT  ',
             episodes=['episode_2'],
-            created_at=datetime.now(timezone.utc) - timedelta(days=1),
+            created_at=datetime.now(UTC) - timedelta(days=1),
             valid_at=None,
             invalid_at=None,
         )
     ]
 
     resolved_edge, duplicate_edges, invalidated = await resolve_extracted_edge(
-        mock_llm_client,
+        _clients_for(mock_llm_client),
         extracted,
         related_edges,
         mock_existing_edges,
@@ -169,7 +189,7 @@ async def test_resolve_extracted_edge_merges_episode_provenance(exact_match, moc
         source='message',
         source_description='test',
         content='Episode content',
-        valid_at=datetime.now(timezone.utc),
+        valid_at=datetime.now(UTC),
     )
     extracted_edge = EntityEdge(
         uuid='extracted-edge',
@@ -179,7 +199,7 @@ async def test_resolve_extracted_edge_merges_episode_provenance(exact_match, moc
         group_id='group_1',
         fact='Related fact' if exact_match else 'Extracted fact',
         episodes=['episode_1', 'episode_2'],
-        created_at=datetime.now(timezone.utc),
+        created_at=datetime.now(UTC),
     )
     existing_edge = EntityEdge(
         uuid='existing-edge',
@@ -189,7 +209,7 @@ async def test_resolve_extracted_edge_merges_episode_provenance(exact_match, moc
         group_id='group_1',
         fact='Related fact',
         episodes=['episode_0'],
-        created_at=datetime.now(timezone.utc) - timedelta(days=1),
+        created_at=datetime.now(UTC) - timedelta(days=1),
     )
 
     if not exact_match:
@@ -199,7 +219,7 @@ async def test_resolve_extracted_edge_merges_episode_provenance(exact_match, moc
         }
 
     resolved_edge, _, _ = await resolve_extracted_edge(
-        mock_llm_client,
+        _clients_for(mock_llm_client),
         extracted_edge,
         [existing_edge],
         [],
@@ -210,7 +230,7 @@ async def test_resolve_extracted_edge_merges_episode_provenance(exact_match, moc
     assert resolved_edge.episodes == ['episode_0', 'episode_1', 'episode_2']
 
     resolved_edge, _, _ = await resolve_extracted_edge(
-        mock_llm_client,
+        _clients_for(mock_llm_client),
         extracted_edge,
         [existing_edge],
         [],
@@ -241,14 +261,14 @@ async def test_resolve_extracted_edge_keeps_caller_attributes_without_schema(
         group_id='group_1',
         fact='Customer viewed listing 42',
         episodes=['episode_1'],
-        created_at=datetime.now(timezone.utc),
+        created_at=datetime.now(UTC),
         valid_at=None,
         invalid_at=None,
         attributes={'event_name': 'car_viewed', 'event_id': '42'},
     )
 
     resolved_edge, duplicate_edges, invalidated = await resolve_extracted_edge(
-        mock_llm_client,
+        _clients_for(mock_llm_client),
         extracted,
         related_edges=[],
         existing_edges=mock_existing_edges,
@@ -282,14 +302,14 @@ async def test_resolve_extracted_edge_clears_attributes_when_schema_omits_type(
         group_id='group_1',
         fact='Customer viewed listing 42',
         episodes=['episode_1'],
-        created_at=datetime.now(timezone.utc),
+        created_at=datetime.now(UTC),
         valid_at=None,
         invalid_at=None,
         attributes={'event_name': 'car_viewed'},
     )
 
     resolved_edge, _, _ = await resolve_extracted_edge(
-        mock_llm_client,
+        _clients_for(mock_llm_client),
         extracted,
         related_edges=[],
         existing_edges=mock_existing_edges,
@@ -307,7 +327,6 @@ class OccurredAtEdge(BaseModel):
 @pytest.mark.asyncio
 async def test_resolve_extracted_edges_keeps_unknown_names(monkeypatch):
     monkeypatch.setattr(edge_ops, 'create_entity_edge_embeddings', AsyncMock(return_value=None))
-    monkeypatch.setattr(EntityEdge, 'get_between_nodes', AsyncMock(return_value=[]))
 
     async def immediate_gather(*aws, max_coroutines=None):
         return [await aw for aw in aws]
@@ -323,7 +342,7 @@ async def test_resolve_extracted_edges_keeps_unknown_names(monkeypatch):
         }
     )
 
-    clients = SimpleNamespace(
+    clients = _clients_for(
         driver=MagicMock(),
         llm_client=llm_client,
         embedder=MagicMock(),
@@ -350,7 +369,7 @@ async def test_resolve_extracted_edges_keeps_unknown_names(monkeypatch):
         group_id='group_1',
         fact='User interacted with topic',
         episodes=[],
-        created_at=datetime.now(timezone.utc),
+        created_at=datetime.now(UTC),
         valid_at=None,
         invalid_at=None,
     )
@@ -362,7 +381,7 @@ async def test_resolve_extracted_edges_keeps_unknown_names(monkeypatch):
         source='message',
         source_description='desc',
         content='Episode content',
-        valid_at=datetime.now(timezone.utc),
+        valid_at=datetime.now(UTC),
     )
 
     edge_types = {'OCCURRED_AT': OccurredAtEdge}
@@ -420,7 +439,7 @@ def _signature_edge(name: str, source: EntityNode, target: EntityNode) -> Entity
         fact=f'{source.name} {name} {target.name}',
         attributes={'note': 'x'},
         episodes=[],
-        created_at=datetime.now(timezone.utc),
+        created_at=datetime.now(UTC),
         valid_at=None,
         invalid_at=None,
     )
@@ -530,7 +549,6 @@ def test_enforce_edge_type_signatures_treats_unknown_endpoint_as_generic_entity(
 async def test_resolve_extracted_edges_applies_signature_before_dedupe(monkeypatch):
     embed = AsyncMock(return_value=None)
     monkeypatch.setattr(edge_ops, 'create_entity_edge_embeddings', embed)
-    monkeypatch.setattr(EntityEdge, 'get_between_nodes', AsyncMock(return_value=[]))
 
     async def immediate_gather(*aws, max_coroutines=None):
         return [await aw for aw in aws]
@@ -542,7 +560,7 @@ async def test_resolve_extracted_edges_applies_signature_before_dedupe(monkeypat
     llm_client.generate_response = AsyncMock(
         return_value={'duplicate_facts': [], 'contradicted_facts': []}
     )
-    clients = SimpleNamespace(
+    clients = _clients_for(
         driver=MagicMock(), llm_client=llm_client, embedder=MagicMock(), cross_encoder=MagicMock()
     )
 
@@ -558,7 +576,7 @@ async def test_resolve_extracted_edges_applies_signature_before_dedupe(monkeypat
         source='message',
         source_description='desc',
         content='Episode content',
-        valid_at=datetime.now(timezone.utc),
+        valid_at=datetime.now(UTC),
     )
 
     resolved, _, new_edges = await resolve_extracted_edges(
@@ -608,6 +626,94 @@ async def test_resolve_extracted_edges_applies_signature_before_dedupe(monkeypat
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    'use_default_edge_type_map',
+    [False, True],
+    ids=['declared-parent-signature', 'none-uses-default-entity-signature'],
+)
+async def test_resolve_parent_edge_with_stored_subtype_keeps_subtype_attributes(
+    monkeypatch,
+    use_default_edge_type_map,
+):
+    related_to_type = create_model('RELATED_TO')
+    works_for_type = create_model('WORKS_FOR', role=(str | None, None))
+    setattr(works_for_type, edge_type_hierarchy.PARENT_EDGE_TYPE_ATTR, 'RELATED_TO')
+    edge_types = {'RELATED_TO': related_to_type, 'WORKS_FOR': works_for_type}
+
+    extracted_edge = EntityEdge(
+        source_node_uuid='source_uuid',
+        target_node_uuid='target_uuid',
+        name='RELATED_TO',
+        group_id='group_1',
+        fact='Mira has an employment relationship with Acme.',
+        created_at=datetime.now(UTC),
+        valid_at=datetime.now(UTC),
+    )
+    stored_edge = EntityEdge(
+        source_node_uuid='source_uuid',
+        target_node_uuid='target_uuid',
+        name='WORKS_FOR',
+        group_id='group_1',
+        fact='Mira works for Acme.',
+        attributes={'role': 'engineer'},
+        created_at=datetime.now(UTC),
+        valid_at=datetime.now(UTC),
+    )
+    episode = EpisodicNode(
+        uuid='episode_uuid',
+        name='Episode',
+        group_id='group_1',
+        source='message',
+        source_description='desc',
+        content='Mira works for Acme.',
+        valid_at=datetime.now(UTC),
+    )
+    source = EntityNode(uuid='source_uuid', name='Mira', group_id='group_1')
+    target = EntityNode(uuid='target_uuid', name='Acme', group_id='group_1')
+    generate_prompt = AsyncMock(
+        side_effect=[
+            {'duplicate_facts': [0], 'contradicted_facts': []},
+            {'role': 'manager'},
+        ]
+    )
+    monkeypatch.setattr(edge_ops, 'generate_prompt_response', generate_prompt)
+    monkeypatch.setattr(edge_ops, 'classify_edge_subtypes', AsyncMock(return_value=None))
+    monkeypatch.setattr(edge_ops, 'create_entity_edge_embeddings', AsyncMock())
+    monkeypatch.setattr(
+        edge_ops,
+        'search',
+        AsyncMock(
+            side_effect=[
+                SearchResults(edges=[stored_edge]),
+                SearchResults(edges=[]),
+            ]
+        ),
+    )
+    clients = _clients_for(
+        driver=MagicMock(),
+        llm_client=MagicMock(),
+        embedder=MagicMock(),
+        cross_encoder=MagicMock(),
+    )
+
+    edge_type_map = None if use_default_edge_type_map else {('Entity', 'Entity'): ['RELATED_TO']}
+    default_edge_type_map = {('Entity', 'Entity'): list(edge_types)}
+    resolved, _, new_edges = await resolve_extracted_edges(
+        clients,
+        [extracted_edge],
+        episode,
+        [source, target],
+        edge_types,
+        edge_type_map or default_edge_type_map,
+    )
+
+    assert resolved[0].uuid == stored_edge.uuid
+    assert resolved[0].attributes == {'role': 'manager'}
+    assert new_edges == []
+    assert generate_prompt.await_args_list[1].kwargs['response_model'] is works_for_type
+
+
+@pytest.mark.asyncio
 async def test_resolve_extracted_edge_uses_integer_indices_for_duplicates(mock_llm_client):
     """Test that resolve_extracted_edge correctly uses integer indices for LLM duplicate detection."""
     # Mock LLM to return duplicate_facts with integer indices
@@ -623,7 +729,7 @@ async def test_resolve_extracted_edge_uses_integer_indices_for_duplicates(mock_l
         group_id='group_1',
         fact='User likes yoga',
         episodes=[],
-        created_at=datetime.now(timezone.utc),
+        created_at=datetime.now(UTC),
         valid_at=None,
         invalid_at=None,
     )
@@ -635,7 +741,7 @@ async def test_resolve_extracted_edge_uses_integer_indices_for_duplicates(mock_l
         source='message',
         source_description='desc',
         content='Episode content',
-        valid_at=datetime.now(timezone.utc),
+        valid_at=datetime.now(UTC),
     )
 
     # Create multiple related edges - LLM should receive these with integer indices
@@ -646,7 +752,7 @@ async def test_resolve_extracted_edge_uses_integer_indices_for_duplicates(mock_l
         group_id='group_1',
         fact='User enjoys yoga',
         episodes=['episode_1'],
-        created_at=datetime.now(timezone.utc) - timedelta(days=1),
+        created_at=datetime.now(UTC) - timedelta(days=1),
         valid_at=None,
         invalid_at=None,
     )
@@ -658,7 +764,7 @@ async def test_resolve_extracted_edge_uses_integer_indices_for_duplicates(mock_l
         group_id='group_1',
         fact='User practices yoga',
         episodes=['episode_2'],
-        created_at=datetime.now(timezone.utc) - timedelta(days=2),
+        created_at=datetime.now(UTC) - timedelta(days=2),
         valid_at=None,
         invalid_at=None,
     )
@@ -670,7 +776,7 @@ async def test_resolve_extracted_edge_uses_integer_indices_for_duplicates(mock_l
         group_id='group_1',
         fact='User loves swimming',
         episodes=['episode_3'],
-        created_at=datetime.now(timezone.utc) - timedelta(days=3),
+        created_at=datetime.now(UTC) - timedelta(days=3),
         valid_at=None,
         invalid_at=None,
     )
@@ -678,7 +784,7 @@ async def test_resolve_extracted_edge_uses_integer_indices_for_duplicates(mock_l
     related_edges = [related_edge_0, related_edge_1, related_edge_2]
 
     resolved_edge, invalidated, duplicates = await resolve_extracted_edge(
-        mock_llm_client,
+        _clients_for(mock_llm_client),
         extracted_edge,
         related_edges,
         [],
@@ -706,18 +812,18 @@ async def test_resolve_extracted_edge_uses_integer_indices_for_duplicates(mock_l
 async def test_resolve_extracted_edges_fast_path_deduplication(monkeypatch):
     """Test that resolve_extracted_edges deduplicates exact matches before parallel processing."""
     monkeypatch.setattr(edge_ops, 'create_entity_edge_embeddings', AsyncMock(return_value=None))
-    monkeypatch.setattr(EntityEdge, 'get_between_nodes', AsyncMock(return_value=[]))
 
     # Track how many times resolve_extracted_edge is called
     resolve_call_count = 0
 
     async def mock_resolve_extracted_edge(
-        llm_client,
         extracted_edge,
         related_edges,
         existing_edges,
         episode,
         edge_type_candidates=None,
+        *,
+        clients,
     ):
         nonlocal resolve_call_count
         resolve_call_count += 1
@@ -735,7 +841,7 @@ async def test_resolve_extracted_edges_fast_path_deduplication(monkeypatch):
     monkeypatch.setattr(edge_ops, '_dedupe_extracted_edge', mock_resolve_extracted_edge)
 
     llm_client = MagicMock()
-    clients = SimpleNamespace(
+    clients = _clients_for(
         driver=MagicMock(),
         llm_client=llm_client,
         embedder=MagicMock(),
@@ -763,7 +869,7 @@ async def test_resolve_extracted_edges_fast_path_deduplication(monkeypatch):
         group_id='group_1',
         fact='assistant recommends yoga poses',
         episodes=[],
-        created_at=datetime.now(timezone.utc),
+        created_at=datetime.now(UTC),
         valid_at=None,
         invalid_at=None,
     )
@@ -775,7 +881,7 @@ async def test_resolve_extracted_edges_fast_path_deduplication(monkeypatch):
         group_id='group_1',
         fact='  Assistant Recommends YOGA Poses  ',  # Different whitespace/case
         episodes=[],
-        created_at=datetime.now(timezone.utc),
+        created_at=datetime.now(UTC),
         valid_at=None,
         invalid_at=None,
     )
@@ -787,7 +893,7 @@ async def test_resolve_extracted_edges_fast_path_deduplication(monkeypatch):
         group_id='group_1',
         fact='assistant recommends yoga poses',
         episodes=[],
-        created_at=datetime.now(timezone.utc),
+        created_at=datetime.now(UTC),
         valid_at=None,
         invalid_at=None,
     )
@@ -799,7 +905,7 @@ async def test_resolve_extracted_edges_fast_path_deduplication(monkeypatch):
         source='message',
         source_description='desc',
         content='Episode content',
-        valid_at=datetime.now(timezone.utc),
+        valid_at=datetime.now(UTC),
     )
 
     resolved_edges, invalidated_edges, new_edges = await resolve_extracted_edges(
@@ -831,17 +937,17 @@ async def test_resolve_extracted_edges_fast_path_deduplicates_reverse_direction_
     monkeypatch, reverse_fact, reverse_name, expected_edge_uuids
 ):
     monkeypatch.setattr(edge_ops, 'create_entity_edge_embeddings', AsyncMock(return_value=None))
-    monkeypatch.setattr(EntityEdge, 'get_between_nodes', AsyncMock(return_value=[]))
 
     resolve_call_count = 0
 
     async def mock_resolve_extracted_edge(
-        llm_client,
         extracted_edge,
         related_edges,
         existing_edges,
         episode,
         edge_type_candidates=None,
+        *,
+        clients,
     ):
         nonlocal resolve_call_count
         resolve_call_count += 1
@@ -855,7 +961,7 @@ async def test_resolve_extracted_edges_fast_path_deduplicates_reverse_direction_
     monkeypatch.setattr(edge_ops, 'search', search_mock)
     monkeypatch.setattr(edge_ops, '_dedupe_extracted_edge', mock_resolve_extracted_edge)
 
-    clients = SimpleNamespace(
+    clients = _clients_for(
         driver=MagicMock(),
         llm_client=MagicMock(),
         embedder=MagicMock(),
@@ -881,7 +987,7 @@ async def test_resolve_extracted_edges_fast_path_deduplicates_reverse_direction_
         group_id='group_1',
         fact='assistant recommends yoga poses',
         episodes=[],
-        created_at=datetime.now(timezone.utc),
+        created_at=datetime.now(UTC),
         valid_at=None,
         invalid_at=None,
     )
@@ -893,7 +999,7 @@ async def test_resolve_extracted_edges_fast_path_deduplicates_reverse_direction_
         group_id='group_1',
         fact=reverse_fact,
         episodes=[],
-        created_at=datetime.now(timezone.utc),
+        created_at=datetime.now(UTC),
         valid_at=None,
         invalid_at=None,
     )
@@ -904,7 +1010,7 @@ async def test_resolve_extracted_edges_fast_path_deduplicates_reverse_direction_
         source='message',
         source_description='desc',
         content='Episode content',
-        valid_at=datetime.now(timezone.utc),
+        valid_at=datetime.now(UTC),
     )
 
     resolved_edges, invalidated_edges, new_edges = await resolve_extracted_edges(
@@ -1077,7 +1183,7 @@ async def test_extract_edges_keeps_self_edges(monkeypatch):
     mock_llm = MagicMock()
     mock_llm.generate_response = AsyncMock(return_value=llm_response)
 
-    clients = SimpleNamespace(
+    clients = _clients_for(
         driver=MagicMock(),
         llm_client=mock_llm,
         embedder=MagicMock(),
@@ -1091,7 +1197,7 @@ async def test_extract_edges_keeps_self_edges(monkeypatch):
         source='message',
         source_description='desc',
         content='Alice congratulated Bob. Alice feels happy.',
-        valid_at=datetime.now(timezone.utc),
+        valid_at=datetime.now(UTC),
     )
 
     edges, _materialized = await extract_edges(
@@ -1141,7 +1247,7 @@ async def test_extract_edges_keeps_valid_edges_with_same_name_different_nodes(mo
     mock_llm = MagicMock()
     mock_llm.generate_response = AsyncMock(return_value=llm_response)
 
-    clients = SimpleNamespace(
+    clients = _clients_for(
         driver=MagicMock(),
         llm_client=mock_llm,
         embedder=MagicMock(),
@@ -1155,7 +1261,7 @@ async def test_extract_edges_keeps_valid_edges_with_same_name_different_nodes(mo
         source='message',
         source_description='desc',
         content='Alice lives in Paris.',
-        valid_at=datetime.now(timezone.utc),
+        valid_at=datetime.now(UTC),
     )
 
     edges, _materialized = await extract_edges(
@@ -1199,7 +1305,7 @@ async def test_extract_edges_materializes_missing_target_endpoint():
     mock_llm = MagicMock()
     mock_llm.generate_response = AsyncMock(return_value=llm_response)
 
-    clients = SimpleNamespace(
+    clients = _clients_for(
         driver=MagicMock(),
         llm_client=mock_llm,
         embedder=MagicMock(),
@@ -1213,7 +1319,7 @@ async def test_extract_edges_materializes_missing_target_endpoint():
         source='message',
         source_description='desc',
         content='AMI is pinned at version 2.18.1.',
-        valid_at=datetime.now(timezone.utc),
+        valid_at=datetime.now(UTC),
     )
 
     edges, materialized = await extract_edges(
@@ -1267,7 +1373,7 @@ async def test_extract_edges_does_not_keep_orphans_when_edge_filtered():
 
     mock_llm = MagicMock()
     mock_llm.generate_response = AsyncMock(return_value=llm_response)
-    clients = SimpleNamespace(
+    clients = _clients_for(
         driver=MagicMock(),
         llm_client=mock_llm,
         embedder=MagicMock(),
@@ -1280,7 +1386,7 @@ async def test_extract_edges_does_not_keep_orphans_when_edge_filtered():
         source='message',
         source_description='desc',
         content='AMI is pinned at version 2.18.1.',
-        valid_at=datetime.now(timezone.utc),
+        valid_at=datetime.now(UTC),
     )
 
     edges, materialized = await extract_edges(
@@ -1344,7 +1450,7 @@ async def test_extract_edges_strict_edge_types_filters_derived_relations():
 
     mock_llm = MagicMock()
     mock_llm.generate_response = AsyncMock(return_value=llm_response)
-    clients = SimpleNamespace(
+    clients = _clients_for(
         driver=MagicMock(),
         llm_client=mock_llm,
         embedder=MagicMock(),
@@ -1358,7 +1464,7 @@ async def test_extract_edges_strict_edge_types_filters_derived_relations():
         source='message',
         source_description='desc',
         content='Atlas Home Robot integrates with Acme Smart Hub.',
-        valid_at=datetime.now(timezone.utc),
+        valid_at=datetime.now(UTC),
     )
 
     edges, _materialized = await extract_edges(
@@ -1378,6 +1484,60 @@ async def test_extract_edges_strict_edge_types_filters_derived_relations():
     )
     assert 'If a relationship does not match any FACT_TYPE, skip it' in prompt_text
     assert 'Do not derive a new relation_type' in prompt_text
+
+
+@pytest.mark.asyncio
+async def test_extract_edges_with_empty_edge_type_map_keeps_default_signature(monkeypatch):
+    class CUSTOM_EDGE(BaseModel):
+        """A custom edge type."""
+
+        pass
+
+    mock_llm = MagicMock()
+    mock_llm.generate_response = AsyncMock(return_value=ExtractedEdges(edges=[]).model_dump())
+    clients = _clients_for(
+        driver=MagicMock(),
+        llm_client=mock_llm,
+        embedder=MagicMock(),
+        cross_encoder=MagicMock(),
+    )
+    prompt_context = {}
+    generate_prompt_response = edge_ops.generate_prompt_response
+
+    async def capture_prompt_context(clients, prompt_name, context, **kwargs):
+        prompt_context.update(context)
+        return await generate_prompt_response(clients, prompt_name, context, **kwargs)
+
+    monkeypatch.setattr(edge_ops, 'generate_prompt_response', capture_prompt_context)
+
+    episode = EpisodicNode(
+        uuid='ep_uuid',
+        name='Episode',
+        group_id='group_1',
+        source='message',
+        source_description='desc',
+        content='A custom edge fact.',
+        valid_at=datetime.now(UTC),
+    )
+
+    await extract_edges(
+        clients,
+        episode,
+        [],
+        [],
+        {},
+        edge_types={'CUSTOM_EDGE': CUSTOM_EDGE},
+        strict_edge_types=True,
+    )
+
+    mock_llm.generate_response.assert_awaited_once()
+    assert prompt_context['edge_types'] == [
+        {
+            'fact_type_name': 'CUSTOM_EDGE',
+            'fact_type_signatures': [('Entity', 'Entity')],
+            'fact_type_description': 'A custom edge type.',
+        }
+    ]
 
 
 class _EmploymentEdge(BaseModel):
@@ -1414,7 +1574,7 @@ async def test_resolve_extracted_edge_overcap_attribute_preserves_prior(monkeypa
         group_id='group_1',
         fact='Sam was promoted to Senior Engineer at Northwind',
         episodes=[],
-        created_at=datetime.now(timezone.utc),
+        created_at=datetime.now(UTC),
         valid_at=None,
         invalid_at=None,
         attributes={'title': 'Engineer', 'is_current': 'true'},
@@ -1427,11 +1587,11 @@ async def test_resolve_extracted_edge_overcap_attribute_preserves_prior(monkeypa
         source='message',
         source_description='desc',
         content='Sam was promoted to Senior Engineer.',
-        valid_at=datetime.now(timezone.utc),
+        valid_at=datetime.now(UTC),
     )
 
     resolved, dupes, invalidated = await resolve_extracted_edge(
-        llm_client,
+        _clients_for(llm_client),
         extracted_edge,
         related_edges=[],
         existing_edges=[],
@@ -1464,7 +1624,7 @@ async def test_resolve_extracted_edge_keeps_initial_null_attributes(monkeypatch)
         group_id='group_1',
         fact='Sam is a Senior Engineer at Northwind',
         episodes=[],
-        created_at=datetime.now(timezone.utc),
+        created_at=datetime.now(UTC),
         valid_at=None,
         invalid_at=None,
     )
@@ -1476,11 +1636,11 @@ async def test_resolve_extracted_edge_keeps_initial_null_attributes(monkeypatch)
         source='message',
         source_description='desc',
         content='Sam is a Senior Engineer at Northwind.',
-        valid_at=datetime.now(timezone.utc),
+        valid_at=datetime.now(UTC),
     )
 
     resolved, dupes, invalidated = await resolve_extracted_edge(
-        llm_client,
+        _clients_for(llm_client),
         extracted_edge,
         related_edges=[],
         existing_edges=[],
@@ -1503,7 +1663,7 @@ def _candidate_edge(idx: int, fact: str, embedding: list[float] | None, age_minu
         fact=fact,
         fact_embedding=embedding,
         episodes=[],
-        created_at=datetime.now(timezone.utc) - timedelta(minutes=age_minutes),
+        created_at=datetime.now(UTC) - timedelta(minutes=age_minutes),
         valid_at=None,
         invalid_at=None,
     )
@@ -1522,7 +1682,7 @@ async def test_resolve_extracted_edges_dedupes_against_reverse_direction(monkeyp
         group_id='group_1',
         fact='Yoga is liked by the user',
         episodes=[],
-        created_at=datetime.now(timezone.utc) - timedelta(days=1),
+        created_at=datetime.now(UTC) - timedelta(days=1),
         valid_at=None,
         invalid_at=None,
     )
@@ -1554,7 +1714,7 @@ async def test_resolve_extracted_edges_dedupes_against_reverse_direction(monkeyp
         group_id='group_1',
         fact='User likes yoga',
         episodes=[],
-        created_at=datetime.now(timezone.utc),
+        created_at=datetime.now(UTC),
         valid_at=None,
         invalid_at=None,
     )
@@ -1565,7 +1725,7 @@ async def test_resolve_extracted_edges_dedupes_against_reverse_direction(monkeyp
         source='message',
         source_description='desc',
         content='Episode content',
-        valid_at=datetime.now(timezone.utc),
+        valid_at=datetime.now(UTC),
     )
     nodes = [
         EntityNode(uuid='source_uuid', name='User', group_id='group_1', labels=['Entity']),
@@ -1573,7 +1733,7 @@ async def test_resolve_extracted_edges_dedupes_against_reverse_direction(monkeyp
     ]
 
     resolved_edges, invalidated_edges, new_edges = await resolve_extracted_edges(
-        clients=SimpleNamespace(
+        clients=_clients_for(
             driver=MagicMock(),
             llm_client=llm_client,
             embedder=MagicMock(),
@@ -1606,7 +1766,7 @@ def test_same_pair_edges_keeps_both_orientations_drops_strays():
     stray = _candidate_edge(4, 'stray', None)
     stray.source_node_uuid, stray.target_node_uuid = 'a', 'c'
 
-    result = _same_pair_edges(extracted, [forward, reverse, self_loop, stray])
+    result = same_pair_edges(extracted, [forward, reverse, self_loop, stray])
 
     assert [e.uuid for e in result] == ['candidate_1', 'candidate_2']
 
@@ -1620,13 +1780,13 @@ def test_same_pair_edges_self_loop_pair():
     other = _candidate_edge(2, 'other', None)
     other.source_node_uuid, other.target_node_uuid = 'a', 'b'
 
-    result = _same_pair_edges(extracted, [self_loop, other])
+    result = same_pair_edges(extracted, [self_loop, other])
 
     assert [e.uuid for e in result] == ['candidate_1']
 
 
 def test_pair_search_filter_sets_both_endpoint_lists(mock_extracted_edge):
-    search_filter = _pair_search_filter(mock_extracted_edge)
+    search_filter = pair_search_filter(mock_extracted_edge)
 
     assert search_filter.edge_source_node_uuids == ['source_uuid', 'target_uuid']
     assert search_filter.edge_target_node_uuids == ['source_uuid', 'target_uuid']
@@ -1665,7 +1825,7 @@ async def test_resolve_extracted_edges_pair_scopes_duplicate_search(monkeypatch)
         group_id='group_1',
         fact='  user LIKES yoga ',  # normalizes to the existing fact
         episodes=[],
-        created_at=datetime.now(timezone.utc),
+        created_at=datetime.now(UTC),
         valid_at=None,
         invalid_at=None,
     )
@@ -1676,7 +1836,7 @@ async def test_resolve_extracted_edges_pair_scopes_duplicate_search(monkeypatch)
         source='message',
         source_description='desc',
         content='Episode content',
-        valid_at=datetime.now(timezone.utc),
+        valid_at=datetime.now(UTC),
     )
     nodes = [
         EntityNode(uuid='source_uuid', name='User', group_id='group_1', labels=['Entity']),
@@ -1684,7 +1844,7 @@ async def test_resolve_extracted_edges_pair_scopes_duplicate_search(monkeypatch)
     ]
 
     resolved_edges, invalidated_edges, _ = await resolve_extracted_edges(
-        clients=SimpleNamespace(
+        clients=_clients_for(
             driver=MagicMock(),
             llm_client=MagicMock(),
             embedder=MagicMock(),
@@ -1711,25 +1871,23 @@ async def test_resolve_extracted_edges_pair_scopes_duplicate_search(monkeypatch)
 
 
 @pytest.mark.asyncio
-async def test_resolve_extracted_edges_merges_override_candidates(monkeypatch):
+async def test_resolve_extracted_edges_uses_search_candidates(monkeypatch):
     monkeypatch.setattr(edge_ops, 'create_entity_edge_embeddings', AsyncMock(return_value=None))
 
     async def immediate_gather(*aws, max_coroutines=None):
         return [await aw for aw in aws]
 
     monkeypatch.setattr(edge_ops, 'semaphore_gather', immediate_gather)
-    monkeypatch.setattr(edge_ops, 'search', AsyncMock(return_value=SearchResults()))
-
     seen_related: list[list[EntityEdge]] = []
 
     async def capture_resolve(
-        llm_client,
         extracted_edge,
         related_edges,
         existing_edges,
         episode,
         edge_type_candidates=None,
-        **kwargs,
+        *,
+        clients,
     ):
         seen_related.append(related_edges)
         return extracted_edge, [], None
@@ -1744,10 +1902,11 @@ async def test_resolve_extracted_edges_merges_override_candidates(monkeypatch):
         group_id='group_1',
         fact='User likes yoga',
         episodes=[],
-        created_at=datetime.now(timezone.utc),
+        created_at=datetime.now(UTC),
         valid_at=None,
         invalid_at=None,
     )
+    monkeypatch.setattr(edge_ops, 'search', AsyncMock(return_value=SearchResults(edges=[override])))
     extracted = EntityEdge(
         source_node_uuid='source_uuid',
         target_node_uuid='target_uuid',
@@ -1755,7 +1914,7 @@ async def test_resolve_extracted_edges_merges_override_candidates(monkeypatch):
         group_id='group_1',
         fact='User likes yoga',
         episodes=[],
-        created_at=datetime.now(timezone.utc),
+        created_at=datetime.now(UTC),
         valid_at=None,
         invalid_at=None,
     )
@@ -1770,11 +1929,11 @@ async def test_resolve_extracted_edges_merges_override_candidates(monkeypatch):
         source='message',
         source_description='desc',
         content='Episode content',
-        valid_at=datetime.now(timezone.utc),
+        valid_at=datetime.now(UTC),
     )
 
     await resolve_extracted_edges(
-        clients=SimpleNamespace(
+        clients=_clients_for(
             driver=MagicMock(),
             llm_client=MagicMock(),
             embedder=MagicMock(),
@@ -1785,7 +1944,6 @@ async def test_resolve_extracted_edges_merges_override_candidates(monkeypatch):
         entities=nodes,
         edge_types={},
         edge_type_map={},
-        existing_edges_override=[override],
     )
 
     assert len(seen_related) == 1
@@ -1822,7 +1980,7 @@ async def test_resolve_extracted_edges_reuses_fact_embedding_for_searches(monkey
         fact='User likes yoga',
         fact_embedding=sentinel_embedding,
         episodes=[],
-        created_at=datetime.now(timezone.utc),
+        created_at=datetime.now(UTC),
         valid_at=None,
         invalid_at=None,
     )
@@ -1833,7 +1991,7 @@ async def test_resolve_extracted_edges_reuses_fact_embedding_for_searches(monkey
         source='message',
         source_description='desc',
         content='Episode content',
-        valid_at=datetime.now(timezone.utc),
+        valid_at=datetime.now(UTC),
     )
     nodes = [
         EntityNode(uuid='source_uuid', name='User', group_id='group_1', labels=['Entity']),
@@ -1845,7 +2003,7 @@ async def test_resolve_extracted_edges_reuses_fact_embedding_for_searches(monkey
     )
 
     await resolve_extracted_edges(
-        clients=SimpleNamespace(
+        clients=_clients_for(
             driver=MagicMock(),
             llm_client=llm_client,
             embedder=MagicMock(),
@@ -1875,7 +2033,7 @@ async def test_resolve_extracted_edge_retries_timestamps_for_untagged_pairwise(m
         group_id='group_1',
         fact='Alice knows Bob.',
         episodes=['episode_1'],
-        created_at=datetime.now(timezone.utc),
+        created_at=datetime.now(UTC),
         valid_at=None,
         invalid_at=None,
     )
@@ -1886,24 +2044,25 @@ async def test_resolve_extracted_edge_retries_timestamps_for_untagged_pairwise(m
         source='message',
         source_description='desc',
         content='Alice knows Bob.',
-        valid_at=datetime.now(timezone.utc),
+        valid_at=datetime.now(UTC),
     )
 
+    clients = _clients_for(llm_client)
     await resolve_extracted_edge(
-        llm_client,
+        clients,
         extracted_edge,
         related_edges=[],
         existing_edges=[],
         episode=episode,
     )
 
-    helper.assert_awaited_once_with(llm_client, extracted_edge, episode)
+    helper.assert_awaited_once_with(extracted_edge, episode, clients=clients)
 
 
 @pytest.mark.asyncio
 async def test_extract_edge_timestamps_prefers_edge_reference_time(monkeypatch):
-    edge_reference_time = datetime(2024, 1, 1, tzinfo=timezone.utc)
-    episode_reference_time = datetime(2024, 2, 1, tzinfo=timezone.utc)
+    edge_reference_time = datetime(2024, 1, 1, tzinfo=UTC)
+    episode_reference_time = datetime(2024, 2, 1, tzinfo=UTC)
     edge = EntityEdge(
         source_node_uuid='source_uuid',
         target_node_uuid='target_uuid',
@@ -1911,7 +2070,7 @@ async def test_extract_edge_timestamps_prefers_edge_reference_time(monkeypatch):
         group_id='group_1',
         fact='Alice knows Bob.',
         episodes=['episode_1'],
-        created_at=datetime.now(timezone.utc),
+        created_at=datetime.now(UTC),
         reference_time=edge_reference_time,
     )
     episode = EpisodicNode(
@@ -1923,8 +2082,10 @@ async def test_extract_edge_timestamps_prefers_edge_reference_time(monkeypatch):
         content=edge.fact,
         valid_at=episode_reference_time,
     )
-    prompt = MagicMock(return_value=[])
-    monkeypatch.setattr(edge_ops.prompt_library.extract_edges, 'extract_timestamps', prompt)
+    prompt = MagicMock(
+        return_value=ChatPrompt(system=SystemMessage(content='s'), user=UserMessage(content='u'))
+    )
+    monkeypatch.setattr(default_chat_prompt_library.extract_edges, 'extract_timestamps', prompt)
     apply_timestamps = MagicMock()
     monkeypatch.setattr(edge_ops, 'apply_extracted_timestamps', apply_timestamps)
     llm_client = MagicMock()
@@ -1932,7 +2093,7 @@ async def test_extract_edge_timestamps_prefers_edge_reference_time(monkeypatch):
         return_value={'valid_at': '2024-01-02T00:00:00Z', 'invalid_at': None}
     )
 
-    await edge_ops._extract_edge_timestamps(llm_client, edge, episode)
+    await edge_ops._extract_edge_timestamps(edge, episode, clients=_clients_for(llm_client))
 
     prompt.assert_called_once_with(
         {

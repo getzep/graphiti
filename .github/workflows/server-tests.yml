@@ -47,7 +47,7 @@ jobs:
       - name: Set up Python
         uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with:
-          python-version: "3.10"
+          python-version: "3.11"
       - name: Install uv
         uses: astral-sh/setup-uv@caf0cab7a618c569241d31dcd442f54681755d39 # v3
         with:
@@ -105,8 +105,6 @@ jobs:
           UV_NO_SYNC: "1"
           # Use the gpt-6-luna model for the live pipeline.
           MODEL_NAME: gpt-6-luna
-          # Raise episode/LLM-call concurrency so the live episode processes quickly.
-          SEMAPHORE_LIMIT: "20"
         # pytest exits 5 when no tests are collected. The legitimate case is a fork
         # PR with no OPENAI_API_KEY: the suite self-skips at module level. When the
         # key IS present (same-repo run) exit 5 is unexpected — the live suite should

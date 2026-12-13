@@ -1,16 +1,21 @@
 from functools import lru_cache
 from typing import Annotated
 
+from dotenv import load_dotenv
 from fastapi import Depends
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict  # type: ignore
+
+# Before 1.0, the import of graphiti_core made this same call. The installed package
+# is in server/.venv, so its search also found server/.env first. load_dotenv() does
+# not replace a variable that is set, and Settings reads names without case, as before.
+load_dotenv()
 
 
 class Settings(BaseSettings):
     openai_api_key: str
     openai_base_url: str | None = Field(None)
     model_name: str | None = Field(None)
-    embedding_model_name: str | None = Field(None)
     neo4j_uri: str | None = Field(None)
     neo4j_user: str | None = Field(None)
     neo4j_password: str | None = Field(None)

@@ -14,11 +14,11 @@ See the License for the specific language governing permissions and
 limitations under the License.
 """
 
+import re
 from datetime import datetime, timedelta
 
 import pytest
 
-from graphiti_core.driver.driver import GraphProvider
 from graphiti_core.search.search_filters import (
     ComparisonOperator,
     DateFilter,
@@ -58,7 +58,7 @@ def test_edge_temporal_filter_does_not_collide_across_or_groups(field):
         }
     )
 
-    queries, params = edge_search_filter_query_constructor(filters, GraphProvider.NEO4J)
+    queries, params = edge_search_filter_query_constructor(filters)
     query_text = queries[0]
 
     # Group 0's first condition must bind to D_OLD, group 1's only condition to D_NEW.
@@ -98,12 +98,10 @@ def test_edge_temporal_filter_single_or_group_keeps_predictable_keys(field):
         }
     )
 
-    queries, params = edge_search_filter_query_constructor(filters, GraphProvider.NEO4J)
+    queries, params = edge_search_filter_query_constructor(filters)
     query_text = queries[0]
 
     # Every $<key> referenced in the query must exist in params.
-    import re
-
     referenced = set(re.findall(r'\$(\w+)', query_text))
     missing = referenced - set(params.keys())
     assert not missing, f'query references params not provided: {missing}; query={query_text}'

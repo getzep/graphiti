@@ -1,6 +1,7 @@
 """Factory classes for creating LLM, Embedder, and Database clients."""
 
 import re
+from typing import TYPE_CHECKING
 
 from graphiti_core.cross_encoder.client import CrossEncoderClient
 from graphiti_core.embedder import EmbedderClient, OpenAIEmbedder
@@ -9,6 +10,10 @@ from graphiti_core.llm_client.config import LLMConfig as GraphitiLLMConfig
 from graphiti_core.llm_client.openai_generic_client import OpenAIGenericClient
 
 from config.schema import DatabaseConfig, EmbedderConfig, LLMConfig
+
+if TYPE_CHECKING:
+    from openai import AsyncOpenAI
+
 
 # Try to import FalkorDriver if available
 try:
@@ -61,13 +66,6 @@ try:
 except ImportError:
     HAS_GEMINI = False
 
-try:
-    from graphiti_core.llm_client.groq_client import GroqClient
-
-    HAS_GROQ = True
-except ImportError:
-    HAS_GROQ = False
-
 
 def _validate_api_key(provider_name: str, api_key: str | None, logger) -> str:
     """Validate API key is present.
@@ -93,6 +91,18 @@ def _validate_api_key(provider_name: str, api_key: str | None, logger) -> str:
     return api_key
 
 
+def _azure_v1_client(api_url: str, api_key: str | None) -> tuple['AsyncOpenAI', str]:
+    from openai import AsyncOpenAI
+
+    base_url = api_url
+    if not base_url.endswith('/'):
+        base_url += '/'
+    if not base_url.endswith('openai/v1/'):
+        base_url += 'openai/v1/'
+
+    return AsyncOpenAI(base_url=base_url, api_key=api_key), base_url
+
+
 def is_non_openai_provider(base_url: str | None) -> bool:
     """
     Detect if the base_url points to a non-OpenAI provider.
@@ -111,12 +121,11 @@ def is_non_openai_provider(base_url: str | None) -> bool:
 
 
 def reasoning_effort_for_model(model: str) -> str | None:
-    """Reasoning effort for reasoning models, or None for non-reasoning models.
+    """Select the reasoning effort for an OpenAI-compatible model.
 
-    GPT 5.1+ and later major versions use 'none'. Other GPT-5 versions and
-    o-series models use 'minimal'.
+    GPT-5.1 and later versions use 'none'. Earlier GPT-5 versions and o3 models use 'minimal'.
     """
-    if model.startswith(('o1', 'o3')):
+    if model.startswith('o3'):
         return 'minimal'
     version = re.match(r'gpt-(\d+)(?:\.(\d+))?', model)
     if version is None or int(version.group(1)) < 5:
@@ -196,25 +205,10 @@ class LLMClientFactory:
                     raise ValueError('Azure OpenAI API URL is required')
 
                 # Currently using API key authentication
-                # TODO: Add Azure AD authentication support for v1 API compatibility
                 api_key = azure_config.api_key
                 _validate_api_key('Azure OpenAI', api_key, logger)
 
-                # Azure OpenAI should use the standard AsyncOpenAI client with v1 compatibility endpoint
-                # See: https://github.com/getzep/graphiti README Azure OpenAI section
-                from openai import AsyncOpenAI
-
-                # Ensure the base_url ends with /openai/v1/ for Azure v1 compatibility
-                base_url = azure_config.api_url
-                if not base_url.endswith('/'):
-                    base_url += '/'
-                if not base_url.endswith('openai/v1/'):
-                    base_url += 'openai/v1/'
-
-                azure_client = AsyncOpenAI(
-                    base_url=base_url,
-                    api_key=api_key,
-                )
+                azure_client, base_url = _azure_v1_client(azure_config.api_url, api_key)
 
                 # Then create the LLMConfig
                 from graphiti_core.llm_client.config import LLMConfig as CoreLLMConfig
@@ -281,8 +275,6 @@ class LLMClientFactory:
                 return GeminiClient(config=llm_config)
 
             case 'groq':
-                if not HAS_GROQ:
-                    raise ValueError('Groq client not available in current graphiti-core version')
                 if not config.providers.groq:
                     raise ValueError('Groq provider configuration not found')
 
@@ -298,7 +290,11 @@ class LLMClientFactory:
                     temperature=config.temperature,  # type: ignore[arg-type]
                     max_tokens=config.max_tokens,
                 )
-                return GroqClient(config=llm_config)
+                return OpenAIGenericClient(
+                    config=llm_config,
+                    max_tokens=config.max_tokens,
+                    structured_output_mode='json_object',
+                )
 
             case _:
                 raise ValueError(f'Unsupported LLM provider: {provider}')
@@ -347,25 +343,10 @@ class EmbedderFactory:
                     raise ValueError('Azure OpenAI API URL is required')
 
                 # Currently using API key authentication
-                # TODO: Add Azure AD authentication support for v1 API compatibility
                 api_key = azure_config.api_key
                 _validate_api_key('Azure OpenAI Embedder', api_key, logger)
 
-                # Azure OpenAI should use the standard AsyncOpenAI client with v1 compatibility endpoint
-                # See: https://github.com/getzep/graphiti README Azure OpenAI section
-                from openai import AsyncOpenAI
-
-                # Ensure the base_url ends with /openai/v1/ for Azure v1 compatibility
-                base_url = azure_config.api_url
-                if not base_url.endswith('/'):
-                    base_url += '/'
-                if not base_url.endswith('openai/v1/'):
-                    base_url += 'openai/v1/'
-
-                azure_client = AsyncOpenAI(
-                    base_url=base_url,
-                    api_key=api_key,
-                )
+                azure_client, _ = _azure_v1_client(azure_config.api_url, api_key)
 
                 return AzureOpenAIEmbedderClient(
                     azure_client=azure_client,
@@ -387,7 +368,7 @@ class EmbedderFactory:
 
                 gemini_config = GeminiEmbedderConfig(
                     api_key=api_key,
-                    embedding_model=config.model or 'models/text-embedding-004',
+                    embedding_model=config.model or 'gemini-embedding-001',
                     embedding_dim=config.dimensions or 768,
                 )
                 return GeminiEmbedder(config=gemini_config)
@@ -553,8 +534,6 @@ class DatabaseDriverFactory:
                     'user': username,
                     'password': password,
                     'database': database,
-                    # Note: use_parallel_runtime would need to be passed
-                    # to the driver after initialization if supported
                 }
 
             case 'falkordb':
@@ -588,7 +567,6 @@ class DatabaseDriverFactory:
                 username = username or parsed.username or falkor_config.username
 
                 return {
-                    'driver': 'falkordb',
                     'host': host,
                     'port': port,
                     'username': username,

@@ -72,7 +72,7 @@ runtime = LLMRuntime(
         dedupe_edges=PromptRoutes.DedupeEdges(resolve_edge=jev_dedupe),
     ),
 )
-graphiti = Graphiti(..., llm_runtime=runtime)
+graphiti = Graphiti(graph_driver=driver, llm_runtime=runtime)
 ```
 
 Jev is a decision model. It answers typed questions with probabilities. It
