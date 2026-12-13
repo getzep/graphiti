@@ -17,7 +17,6 @@ limitations under the License.
 # Concurrent ingestion for one graph: change sets, state stores, phases, and the scheduler.
 
 from graphiti_core.errors import (
-    ChangeSetRejected,
     StaleCommitError,
     UnitExpiredError,
     UnitInProgressError,
@@ -68,7 +67,6 @@ __all__ = [
     'AnalysisStart',
     'ApplyResult',
     'ChangeSet',
-    'ChangeSetRejected',
     'CommitRecover',
     'CommitResult',
     'CommitTurn',

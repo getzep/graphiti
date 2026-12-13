@@ -14,7 +14,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 """
 
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 import pytest
 from pydantic import ValidationError
@@ -35,7 +35,7 @@ from graphiti_core.ingestion.config import ConcurrentIngestionConfig
 from graphiti_core.ingestion.state_store import InMemoryIngestionStateStore
 from graphiti_core.nodes import EntityNode, EpisodeType, EpisodicNode
 
-T0 = datetime(2026, 1, 1, tzinfo=timezone.utc)
+T0 = datetime(2026, 1, 1, tzinfo=UTC)
 
 
 def make_edge(**values) -> EntityEdge:

@@ -17,9 +17,8 @@ limitations under the License.
 import logging
 from typing import Any
 
-from graphiti_core.driver.driver import GraphProvider
+from graphiti_core.driver.driver import GraphDriver, GraphProvider
 from graphiti_core.driver.operations.search_ops import SearchOperations
-from graphiti_core.driver.query_executor import QueryExecutor
 from graphiti_core.driver.record_parsers import (
     community_node_from_record,
     entity_edge_from_record,
@@ -74,11 +73,35 @@ def _build_relate_fulltext_query(
 
 
 class RelateSearchOperations(SearchOperations):
+    async def get_embeddings_for_nodes(
+        self,
+        driver: Any,
+        nodes: list[EntityNode],
+    ) -> dict[str, list[float]]:
+        nodes_by_group: dict[str, list[Any]] = {}
+        for node in nodes:
+            nodes_by_group.setdefault(node.group_id, []).append(node)
+        for group_id, group_nodes in nodes_by_group.items():
+            await driver.entity_node_ops.load_embeddings_bulk(driver, group_nodes, group_id)
+        return {node.uuid: node.name_embedding for node in nodes if node.name_embedding}
+
+    async def get_embeddings_for_edges(
+        self,
+        driver: Any,
+        edges: list[EntityEdge],
+    ) -> dict[str, list[float]]:
+        edges_by_group: dict[str, list[Any]] = {}
+        for edge in edges:
+            edges_by_group.setdefault(edge.group_id, []).append(edge)
+        for group_id, group_edges in edges_by_group.items():
+            await driver.entity_edge_ops.load_embeddings_bulk(driver, group_edges, group_id)
+        return {edge.uuid: edge.fact_embedding for edge in edges if edge.fact_embedding}
+
     # --- Node search ---
 
     async def node_fulltext_search(
         self,
-        executor: QueryExecutor,
+        driver: GraphDriver,
         query: str,
         search_filter: SearchFilters,
         group_ids: list[str] | None = None,
@@ -89,7 +112,7 @@ class RelateSearchOperations(SearchOperations):
             return []
 
         filter_queries, filter_params = node_search_filter_query_constructor(
-            search_filter, GraphProvider.RELATE
+            search_filter,
         )
 
         if group_ids is not None:
@@ -101,9 +124,7 @@ class RelateSearchOperations(SearchOperations):
             filter_query = ' WHERE ' + (' AND '.join(filter_queries))
 
         cypher = (
-            get_nodes_query(
-                'node_name_and_summary', '$query', limit=limit, provider=GraphProvider.RELATE
-            )
+            get_nodes_query('node_name_and_summary', '$query', provider=GraphProvider.RELATE)
             + 'YIELD node AS n, score'
             + filter_query
             + """
@@ -115,7 +136,7 @@ class RelateSearchOperations(SearchOperations):
             + get_entity_node_return_query(GraphProvider.RELATE)
         )
 
-        records, _, _ = await executor.execute_query(
+        records, _, _ = await driver.execute_query(
             cypher,
             query=fuzzy_query,
             limit=limit,
@@ -126,7 +147,7 @@ class RelateSearchOperations(SearchOperations):
 
     async def node_similarity_search(
         self,
-        executor: QueryExecutor,
+        driver: GraphDriver,
         search_vector: list[float],
         search_filter: SearchFilters,
         group_ids: list[str] | None = None,
@@ -134,7 +155,7 @@ class RelateSearchOperations(SearchOperations):
         min_score: float = 0.6,
     ) -> list[EntityNode]:
         filter_queries, filter_params = node_search_filter_query_constructor(
-            search_filter, GraphProvider.RELATE
+            search_filter,
         )
 
         if group_ids is not None:
@@ -164,7 +185,7 @@ class RelateSearchOperations(SearchOperations):
             """
         )
 
-        records, _, _ = await executor.execute_query(
+        records, _, _ = await driver.execute_query(
             cypher,
             search_vector=search_vector,
             limit=limit,
@@ -176,19 +197,21 @@ class RelateSearchOperations(SearchOperations):
 
     async def node_bfs_search(
         self,
-        executor: QueryExecutor,
-        origin_uuids: list[str],
+        driver: GraphDriver,
+        bfs_origin_node_uuids: list[str] | None,
         search_filter: SearchFilters,
-        max_depth: int,
+        bfs_max_depth: int,
         group_ids: list[str] | None = None,
         limit: int = 10,
     ) -> list[EntityNode]:
-        if not origin_uuids or max_depth < 1:
+        if not bfs_origin_node_uuids:
+            return []
+        if bfs_max_depth < 1:
             return []
 
-        clamped_depth = min(max_depth, RELATE_MAX_BFS_DEPTH)
+        clamped_depth = min(bfs_max_depth, RELATE_MAX_BFS_DEPTH)
         filter_queries, filter_params = node_search_filter_query_constructor(
-            search_filter, GraphProvider.RELATE
+            search_filter,
         )
 
         if group_ids is not None:
@@ -216,9 +239,9 @@ class RelateSearchOperations(SearchOperations):
             """
         )
 
-        records, _, _ = await executor.execute_query(
+        records, _, _ = await driver.execute_query(
             cypher,
-            bfs_origin_node_uuids=origin_uuids,
+            bfs_origin_node_uuids=bfs_origin_node_uuids,
             limit=limit,
             **filter_params,
         )
@@ -229,7 +252,7 @@ class RelateSearchOperations(SearchOperations):
 
     async def edge_fulltext_search(
         self,
-        executor: QueryExecutor,
+        driver: GraphDriver,
         query: str,
         search_filter: SearchFilters,
         group_ids: list[str] | None = None,
@@ -240,7 +263,7 @@ class RelateSearchOperations(SearchOperations):
             return []
 
         filter_queries, filter_params = edge_search_filter_query_constructor(
-            search_filter, GraphProvider.RELATE
+            search_filter,
         )
 
         if group_ids is not None:
@@ -252,9 +275,7 @@ class RelateSearchOperations(SearchOperations):
             filter_query = ' WHERE ' + (' AND '.join(filter_queries))
 
         cypher = (
-            get_relationships_query(
-                'edge_name_and_fact', limit=limit, provider=GraphProvider.RELATE
-            )
+            get_relationships_query('edge_name_and_fact', provider=GraphProvider.RELATE)
             + """
             YIELD relationship AS rel, score
             MATCH (n:Entity)-[e:RELATES_TO {uuid: rel.uuid}]->(m:Entity)
@@ -271,7 +292,7 @@ class RelateSearchOperations(SearchOperations):
             """
         )
 
-        records, _, _ = await executor.execute_query(
+        records, _, _ = await driver.execute_query(
             cypher,
             query=fuzzy_query,
             limit=limit,
@@ -282,30 +303,20 @@ class RelateSearchOperations(SearchOperations):
 
     async def edge_similarity_search(
         self,
-        executor: QueryExecutor,
+        driver: GraphDriver,
         search_vector: list[float],
-        source_node_uuid: str | None,
-        target_node_uuid: str | None,
         search_filter: SearchFilters,
         group_ids: list[str] | None = None,
         limit: int = 10,
         min_score: float = 0.6,
     ) -> list[EntityEdge]:
         filter_queries, filter_params = edge_search_filter_query_constructor(
-            search_filter, GraphProvider.RELATE
+            search_filter,
         )
 
         if group_ids is not None:
             filter_queries.append('e.group_id IN $group_ids')
             filter_params['group_ids'] = group_ids
-
-            if source_node_uuid is not None:
-                filter_params['source_uuid'] = source_node_uuid
-                filter_queries.append('n.uuid = $source_uuid')
-
-            if target_node_uuid is not None:
-                filter_params['target_uuid'] = target_node_uuid
-                filter_queries.append('m.uuid = $target_uuid')
 
         filter_query = ''
         if filter_queries:
@@ -330,7 +341,7 @@ class RelateSearchOperations(SearchOperations):
             """
         )
 
-        records, _, _ = await executor.execute_query(
+        records, _, _ = await driver.execute_query(
             cypher,
             search_vector=search_vector,
             limit=limit,
@@ -342,19 +353,21 @@ class RelateSearchOperations(SearchOperations):
 
     async def edge_bfs_search(
         self,
-        executor: QueryExecutor,
-        origin_uuids: list[str],
-        max_depth: int,
+        driver: GraphDriver,
+        bfs_origin_node_uuids: list[str] | None,
+        bfs_max_depth: int,
         search_filter: SearchFilters,
         group_ids: list[str] | None = None,
         limit: int = 10,
     ) -> list[EntityEdge]:
-        if not origin_uuids or max_depth < 1:
+        if not bfs_origin_node_uuids:
+            return []
+        if bfs_max_depth < 1:
             return []
 
-        clamped_depth = min(max_depth, RELATE_MAX_BFS_DEPTH)
+        clamped_depth = min(bfs_max_depth, RELATE_MAX_BFS_DEPTH)
         filter_queries, filter_params = edge_search_filter_query_constructor(
-            search_filter, GraphProvider.RELATE
+            search_filter,
         )
 
         if group_ids is not None:
@@ -384,10 +397,9 @@ class RelateSearchOperations(SearchOperations):
             """
         )
 
-        records, _, _ = await executor.execute_query(
+        records, _, _ = await driver.execute_query(
             cypher,
-            bfs_origin_node_uuids=origin_uuids,
-            depth=clamped_depth,
+            bfs_origin_node_uuids=bfs_origin_node_uuids,
             limit=limit,
             **filter_params,
         )
@@ -398,9 +410,8 @@ class RelateSearchOperations(SearchOperations):
 
     async def episode_fulltext_search(
         self,
-        executor: QueryExecutor,
+        driver: GraphDriver,
         query: str,
-        search_filter: SearchFilters,  # noqa: ARG002
         group_ids: list[str] | None = None,
         limit: int = 10,
     ) -> list[EpisodicNode]:
@@ -415,7 +426,7 @@ class RelateSearchOperations(SearchOperations):
             filter_params['group_ids'] = group_ids
 
         cypher = (
-            get_nodes_query('episode_content', '$query', limit=limit, provider=GraphProvider.RELATE)
+            get_nodes_query('episode_content', '$query', provider=GraphProvider.RELATE)
             + """
             YIELD node AS episode, score
             MATCH (e:Episodic)
@@ -432,7 +443,7 @@ class RelateSearchOperations(SearchOperations):
             """
         )
 
-        records, _, _ = await executor.execute_query(
+        records, _, _ = await driver.execute_query(
             cypher, query=fuzzy_query, limit=limit, **filter_params
         )
 
@@ -442,7 +453,7 @@ class RelateSearchOperations(SearchOperations):
 
     async def community_fulltext_search(
         self,
-        executor: QueryExecutor,
+        driver: GraphDriver,
         query: str,
         group_ids: list[str] | None = None,
         limit: int = 10,
@@ -458,7 +469,7 @@ class RelateSearchOperations(SearchOperations):
             filter_params['group_ids'] = group_ids
 
         cypher = (
-            get_nodes_query('community_name', '$query', limit=limit, provider=GraphProvider.RELATE)
+            get_nodes_query('community_name', '$query', provider=GraphProvider.RELATE)
             + """
             YIELD node AS c, score
             WITH c, score
@@ -474,7 +485,7 @@ class RelateSearchOperations(SearchOperations):
             """
         )
 
-        records, _, _ = await executor.execute_query(
+        records, _, _ = await driver.execute_query(
             cypher, query=fuzzy_query, limit=limit, **filter_params
         )
 
@@ -482,7 +493,7 @@ class RelateSearchOperations(SearchOperations):
 
     async def community_similarity_search(
         self,
-        executor: QueryExecutor,
+        driver: GraphDriver,
         search_vector: list[float],
         group_ids: list[str] | None = None,
         limit: int = 10,
@@ -515,7 +526,7 @@ class RelateSearchOperations(SearchOperations):
             """
         )
 
-        records, _, _ = await executor.execute_query(
+        records, _, _ = await driver.execute_query(
             cypher,
             search_vector=search_vector,
             limit=limit,
@@ -524,127 +535,3 @@ class RelateSearchOperations(SearchOperations):
         )
 
         return [community_node_from_record(r) for r in records]
-
-    # --- Rerankers ---
-
-    async def node_distance_reranker(
-        self,
-        executor: QueryExecutor,
-        node_uuids: list[str],
-        center_node_uuid: str,
-        min_score: float = 0,
-    ) -> list[EntityNode]:
-        filtered_uuids = [u for u in node_uuids if u != center_node_uuid]
-        scores: dict[str, float] = {center_node_uuid: 0.0}
-
-        if filtered_uuids:
-            cypher = """
-            UNWIND $node_uuids AS node_uuid
-            MATCH (center:Entity {uuid: $center_uuid})-[:RELATES_TO]-(n:Entity {uuid: node_uuid})
-            RETURN 1 AS score, node_uuid AS uuid
-            """
-
-            results, _, _ = await executor.execute_query(
-                cypher,
-                node_uuids=filtered_uuids,
-                center_uuid=center_node_uuid,
-            )
-
-            for result in results:
-                scores[result['uuid']] = result['score']
-
-        for uuid in filtered_uuids:
-            if uuid not in scores:
-                scores[uuid] = float('inf')
-
-        filtered_uuids.sort(key=lambda cur_uuid: scores[cur_uuid])
-
-        if center_node_uuid in node_uuids:
-            scores[center_node_uuid] = 0.1
-            filtered_uuids = [center_node_uuid] + filtered_uuids
-
-        reranked_uuids = [u for u in filtered_uuids if (1 / scores[u]) >= min_score]
-
-        if not reranked_uuids:
-            return []
-
-        get_query = """
-            MATCH (n:Entity)
-            WHERE n.uuid IN $uuids
-            RETURN
-            """ + get_entity_node_return_query(GraphProvider.RELATE)
-
-        records, _, _ = await executor.execute_query(get_query, uuids=reranked_uuids)
-
-        node_map = {r['uuid']: entity_node_from_record(r) for r in records}
-        return [node_map[u] for u in reranked_uuids if u in node_map]
-
-    async def episode_mentions_reranker(
-        self,
-        executor: QueryExecutor,
-        node_uuids: list[str],
-        min_score: float = 0,
-    ) -> list[EntityNode]:
-        if not node_uuids:
-            return []
-
-        scores: dict[str, float] = {}
-
-        results, _, _ = await executor.execute_query(
-            """
-            UNWIND $node_uuids AS node_uuid
-            MATCH (episode:Episodic)-[r:MENTIONS]->(n:Entity {uuid: node_uuid})
-            RETURN count(*) AS score, n.uuid AS uuid
-            """,
-            node_uuids=node_uuids,
-        )
-
-        for result in results:
-            scores[result['uuid']] = result['score']
-
-        for uuid in node_uuids:
-            if uuid not in scores:
-                scores[uuid] = 0
-
-        sorted_uuids = list(node_uuids)
-        sorted_uuids.sort(key=lambda cur_uuid: scores[cur_uuid], reverse=True)
-
-        reranked_uuids = [u for u in sorted_uuids if scores[u] >= min_score]
-
-        if not reranked_uuids:
-            return []
-
-        get_query = """
-            MATCH (n:Entity)
-            WHERE n.uuid IN $uuids
-            RETURN
-            """ + get_entity_node_return_query(GraphProvider.RELATE)
-
-        records, _, _ = await executor.execute_query(get_query, uuids=reranked_uuids)
-
-        node_map = {r['uuid']: entity_node_from_record(r) for r in records}
-        return [node_map[u] for u in reranked_uuids if u in node_map]
-
-    # --- Filter builders ---
-
-    def build_node_search_filters(self, search_filters: SearchFilters) -> Any:
-        filter_queries, filter_params = node_search_filter_query_constructor(
-            search_filters, GraphProvider.RELATE
-        )
-        return {'filter_queries': filter_queries, 'filter_params': filter_params}
-
-    def build_edge_search_filters(self, search_filters: SearchFilters) -> Any:
-        filter_queries, filter_params = edge_search_filter_query_constructor(
-            search_filters, GraphProvider.RELATE
-        )
-        return {'filter_queries': filter_queries, 'filter_params': filter_params}
-
-    # --- Fulltext query builder ---
-
-    def build_fulltext_query(
-        self,
-        query: str,
-        group_ids: list[str] | None = None,
-        max_query_length: int = MAX_QUERY_LENGTH,
-    ) -> str:
-        return _build_relate_fulltext_query(query, group_ids, max_query_length)

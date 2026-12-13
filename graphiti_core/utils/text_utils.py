@@ -86,19 +86,3 @@ def concatenate_episodes(episodes: list[EpisodicNode]) -> str:
         timestamp = ep.valid_at.isoformat() if ep.valid_at else 'unknown'
         parts.append(f'[Episode {i}] (timestamp: {timestamp})\n{ep.content}')
     return '\n\n'.join(parts)
-
-
-def concatenate_timeline(episodes: list[EpisodicNode], timeline: list[EpisodicNode]) -> str:
-    """Render ``timeline`` in order, numbering the members of ``episodes`` by their index in
-    ``episodes`` and marking every other episode as context only."""
-    index_by_uuid = {ep.uuid: i for i, ep in enumerate(episodes)}
-    parts: list[str] = []
-    for ep in timeline:
-        timestamp = ep.valid_at.isoformat() if ep.valid_at else 'unknown'
-        idx = index_by_uuid.get(ep.uuid)
-        if idx is None:
-            header = f'[CONTEXT EPISODE] (timestamp: {timestamp})'
-        else:
-            header = f'[Episode {idx}] (timestamp: {timestamp})'
-        parts.append(f'{header}\n{ep.content}')
-    return '\n\n'.join(parts)

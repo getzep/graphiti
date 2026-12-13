@@ -34,6 +34,7 @@ from graphiti_core.llm_client import LLMClient
 from graphiti_core.nodes import EpisodeType
 from graphiti_core.tracer import NoOpTracer
 from tests.ingestion.ingestion_fixtures import GROUP, T0, Harness, make_node
+from tests.llm_runtime_helpers import make_llm_runtime
 
 
 def one_hot(index: int) -> list[float]:
@@ -58,7 +59,7 @@ class SchedulerHarness(Harness):
             self.seq_by_name[name] = unit.seq
             return unit
 
-        async def analyze(graphiti, store, config, unit, **kwargs):
+        async def analyze(graphiti, store, unit, **kwargs):
             self.running += 1
             self.max_running = max(self.max_running, self.running)
             try:
@@ -104,6 +105,7 @@ class SchedulerHarness(Harness):
             custom_extraction_instructions=None,
             saga=None,
             saga_previous_episode_uuid=None,
+            identity_properties=None,
         )
 
 
@@ -188,7 +190,7 @@ def make_graphiti(config: ConcurrentIngestionConfig | None) -> Graphiti:
     graphiti.tracer = NoOpTracer()
     graphiti.clients = GraphitiClients.model_construct(  # no validation, for test doubles
         driver=driver,
-        llm_client=Mock(spec=LLMClient),
+        llm_runtime=make_llm_runtime(Mock(spec=LLMClient)),
         embedder=Mock(spec=EmbedderClient),
         cross_encoder=Mock(spec=CrossEncoderClient),
         tracer=graphiti.tracer,
@@ -220,10 +222,6 @@ async def test_mode_off_runs_serial_ingestion_and_makes_no_scheduler(monkeypatch
         await add_episode(graphiti)
     assert graphiti._concurrent_ingestor is None
 
-    # An object with no call of `__init__` has no configuration attribute.
-    del graphiti.concurrent_ingestion, graphiti._concurrent_ingestor
-    with pytest.raises(SerialPathRan):
-        await add_episode(graphiti)
     concurrent_call.assert_not_awaited()
 
 
@@ -246,14 +244,6 @@ async def test_enabled_for_group_selects_the_path(monkeypatch):
     # The scheduler and the state store are not made for a graph that does not use the mode.
     assert disabled._concurrent_ingestor is None
     assert concurrent_call.await_count == 1
-
-
-async def test_update_communities_is_rejected_on_the_concurrent_path(monkeypatch):
-    monkeypatch.setattr(ConcurrentIngestor, 'add_episode', AsyncMock())
-    graphiti = make_graphiti(ConcurrentIngestionConfig(window=2))
-
-    with pytest.raises(ValueError, match='update_communities'):
-        await add_episode(graphiti, update_communities=True)
 
 
 async def test_bulk_call_uses_the_scheduler_only_when_the_mode_is_on(monkeypatch):

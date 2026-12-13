@@ -8,8 +8,10 @@ import asyncio
 import contextlib
 import json
 import time
+from typing import cast
 
 import pytest
+from mcp.types import TextContent
 from test_fixtures import (
     TestDataGenerator,
     graphiti_test_client,
@@ -43,9 +45,11 @@ class TestAsyncQueueManagement:
             await asyncio.sleep(10)  # Allow time for sequential processing
 
             # Retrieve episodes and verify order
-            result = await session.call_tool('get_episodes', {'group_id': group_id, 'last_n': 10})
+            result = await session.call_tool(
+                'get_episodes', {'group_ids': group_id, 'max_episodes': 10}
+            )
 
-            processed_episodes = json.loads(result.content[0].text)['episodes']
+            processed_episodes = json.loads(cast(TextContent, result.content[0]).text)['episodes']
 
             # Verify all episodes were processed
             assert len(processed_episodes) >= 5, (
@@ -163,11 +167,11 @@ class TestConcurrentOperations:
             search_tasks = []
             for query in search_queries:
                 task = session.call_tool(
-                    'search_memory_nodes',
+                    'search_nodes',
                     {
                         'query': query,
-                        'group_id': group_id,
-                        'limit': 10,
+                        'group_ids': group_id,
+                        'max_nodes': 10,
                     },
                 )
                 search_tasks.append(task)
@@ -206,11 +210,11 @@ class TestConcurrentOperations:
             # Search operation
             operations.append(
                 session.call_tool(
-                    'search_memory_nodes',
+                    'search_nodes',
                     {
                         'query': 'test',
-                        'group_id': group_id,
-                        'limit': 5,
+                        'group_ids': group_id,
+                        'max_nodes': 5,
                     },
                 )
             )
@@ -220,8 +224,8 @@ class TestConcurrentOperations:
                 session.call_tool(
                     'get_episodes',
                     {
-                        'group_id': group_id,
-                        'last_n': 10,
+                        'group_ids': group_id,
+                        'max_episodes': 10,
                     },
                 )
             )
@@ -434,13 +438,13 @@ class TestAsyncStreamHandling:
             result = await session.call_tool(
                 'get_episodes',
                 {
-                    'group_id': group_id,
-                    'last_n': 100,  # Request all
+                    'group_ids': group_id,
+                    'max_episodes': 100,  # Request all
                 },
             )
 
             # Verify response handling
-            episodes = json.loads(result.content[0].text)['episodes']
+            episodes = json.loads(cast(TextContent, result.content[0]).text)['episodes']
             assert len(episodes) >= 20, f'Expected at least 20 episodes, got {len(episodes)}'
 
     @pytest.mark.asyncio
@@ -473,12 +477,12 @@ class TestAsyncStreamHandling:
                 result = await session.call_tool(
                     'get_episodes',
                     {
-                        'group_id': group_id,
-                        'last_n': 100,
+                        'group_ids': group_id,
+                        'max_episodes': 100,
                     },
                 )
 
-                episodes = json.loads(result.content[0].text)['episodes']
+                episodes = json.loads(cast(TextContent, result.content[0]).text)['episodes']
                 expected_min = (batch + 1) * 5
                 assert len(episodes) >= expected_min, (
                     f'Batch {batch}: Expected at least {expected_min} episodes'

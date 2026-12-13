@@ -2,10 +2,11 @@
 
 ## Supported Versions
 
-| Version | Supported |
+| Version | Support |
 | --- | --- |
-| Latest `0.x` release | Yes |
-| Older releases | No |
+| `1.x` | All fixes |
+| `0.32.x` | Security fixes only |
+| `< 0.32` | Not supported |
 
 ## Scope
 
