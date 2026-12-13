@@ -18,10 +18,14 @@ from __future__ import annotations
 
 import logging
 from datetime import UTC, datetime, timedelta
+from functools import partial
+from importlib.metadata import version
 from pathlib import Path
 from unittest.mock import AsyncMock, patch
+from uuid import UUID
 
 import pytest
+from packaging.version import Version
 
 relate = pytest.importorskip('relate')
 
@@ -53,7 +57,11 @@ from graphiti_core.edges import (  # noqa: E402
     NextEpisodeEdge,
 )
 from graphiti_core.embedder.client import EmbedderClient  # noqa: E402
-from graphiti_core.errors import EdgeNotFoundError, NodeNotFoundError  # noqa: E402
+from graphiti_core.errors import (  # noqa: E402
+    EdgeNotFoundError,
+    GroupIdValidationError,
+    NodeNotFoundError,
+)
 from graphiti_core.models.nodes.node_db_queries import (  # noqa: E402
     get_entity_node_save_bulk_query,
     get_entity_node_update_bulk_query,
@@ -167,6 +175,7 @@ async def test_entity_node_ops_uses_supplied_labels():
             driver, 'g1', {'email': 'a@example.com'}, ['Person'], 10
         )
 
+    assert execute_query.await_args is not None
     assert 'MATCH (n:Entity:Person)' in execute_query.await_args.args[0]
 
 
@@ -178,6 +187,7 @@ async def test_entity_node_ops_load_embeddings_uses_supplied_group_id():
     with patch.object(driver, 'execute_query', execute_query):
         await driver.entity_node_ops.load_embeddings(driver, node, 'g2')
 
+    assert execute_query.await_args is not None
     assert execute_query.await_args.kwargs['group_id'] == 'g2'
 
 
@@ -189,6 +199,7 @@ async def test_community_node_ops_load_embedding_uses_supplied_group_id():
     with patch.object(driver, 'execute_query', execute_query):
         await driver.community_node_ops.load_name_embedding(driver, node, 'g2')
 
+    assert execute_query.await_args is not None
     assert execute_query.await_args.kwargs['group_id'] == 'g2'
 
 
@@ -208,6 +219,7 @@ async def test_entity_edge_ops_load_embeddings_uses_supplied_group_id():
     with patch.object(driver, 'execute_query', execute_query):
         await driver.entity_edge_ops.load_embeddings(driver, edge, 'g2')
 
+    assert execute_query.await_args is not None
     assert execute_query.await_args.kwargs['group_id'] == 'g2'
 
 
@@ -338,7 +350,7 @@ async def test_node_crud_and_attribute_lookup(driver: RelateDriver):
     assert fetched.name_embedding == [1.0, 0.0, 0.0]
 
     by_attr = await driver.entity_node_ops.get_by_attribute_values(
-        driver, 'grp-1', {'role': 'engineer'}, node_labels=['Person']
+        driver, 'grp-1', {'role': 'engineer'}, ['Person']
     )
     assert [n.uuid for n in by_attr] == ['ent-1']
 
@@ -718,6 +730,307 @@ async def test_search_ops_and_bfs_depth_clamping(driver: RelateDriver):
         e.uuid
         for e in await utils_edge_bfs_search(driver, ['s-1'], 600, filters, group_ids=['g-search'])
     ] == ['s-edge']
+
+
+@pytest.mark.parametrize(
+    ('query', 'expected'),
+    [
+        ('GPT-4', {'GPT-4', 'GPT', '4'}),
+        ('AT&T', {'AT&T', 'AT', 'T'}),
+        ('foo:bar', {'foo:bar', 'foo', 'bar'}),
+        ('OR', {'OR'}),
+        ('AND', {'AND'}),
+        ('NOT', {'NOT'}),
+        ('NASA', {'NASA'}),
+        ('["(CAFÉ* {Orchid?})"]', {'Café', 'Orchid'}),
+        ('中文', {'中文'}),
+        ('か\u3099', {'か\u3099'}),  # Decomposed が.
+        ('snake_case', {'snake_case'}),
+        ('_', {'_'}),
+        ('___', {'___'}),
+        # Relate 1.3.0 first recognizes enclosed Katakana in its analyzer.
+        ('㋐', {'㋐'} if Version(version('relate-db')) >= Version('1.3.0') else set()),
+    ],
+)
+async def test_fulltext_search_treats_query_as_plain_text(
+    driver: RelateDriver,
+    query: str,
+    expected: set[str],
+):
+    await driver.build_indices_and_constraints()
+    await driver.entity_node_ops.save_bulk(
+        driver,
+        [
+            EntityNode(name=name, group_id='terms')
+            for name in (
+                'GPT-4',
+                'GPT',
+                '4',
+                'AT&T',
+                'AT',
+                'T',
+                'foo:bar',
+                'foo',
+                'bar',
+                'OR',
+                'AND',
+                'NOT',
+                'NASA',
+                'A D',
+                'Café',
+                'Orchid',
+                'Orchidarium',
+                '中文',
+                'か\u3099',
+                'snake_case',
+                'snake case',
+                '_',
+                '___',
+                '㋐',
+            )
+        ],
+    )
+
+    results = await driver.search_ops.node_fulltext_search(driver, query, SearchFilters())
+
+    assert {node.name for node in results} == expected
+
+
+@pytest.mark.parametrize(
+    ('query', 'matches_if_accepted'),
+    [
+        pytest.param('我想了解这些中文文献主要描述了哪些内容。' * 60, False, id='cjk'),
+        pytest.param('fern ' + 'ア㋐' * 1024, True, id='katakana'),
+    ],
+)
+@pytest.mark.parametrize('kind', ['node', 'edge', 'episode', 'community'])
+async def test_fulltext_search_handles_large_unicode_query(
+    driver: RelateDriver, kind: str, query: str, matches_if_accepted: bool
+):
+    await driver.build_indices_and_constraints()
+    await driver.execute_query(
+        """
+        CREATE (:Entity {uuid: 'node', group_id: 'garden', name: 'fern',
+                         summary: '', created_at: datetime()})
+                 -[:RELATES_TO {uuid: 'edge', group_id: 'garden', fact: 'fern',
+                                name: 'OBSERVES', episodes: [], created_at: datetime()}]->
+               (:Entity {uuid: 'target', group_id: 'garden'}),
+               (:Episodic {uuid: 'episode', group_id: 'garden', content: 'fern',
+                           name: 'Notes', source: 'text', source_description: '', entity_edges: [],
+                           created_at: datetime(), valid_at: datetime()}),
+               (:Community {uuid: 'community', group_id: 'garden', name: 'fern',
+                            summary: '', created_at: datetime()})
+        """
+    )
+
+    ops = driver.search_ops
+    filters = SearchFilters()
+    search = {
+        'node': partial(ops.node_fulltext_search, driver, search_filter=filters),
+        'edge': partial(ops.edge_fulltext_search, driver, search_filter=filters),
+        'episode': partial(ops.episode_fulltext_search, driver),
+        'community': partial(ops.community_fulltext_search, driver),
+    }[kind]
+
+    # Both inputs fit Graphiti's whitespace limit, but Relate may reject them
+    # depending on its analyzer. Relate 1.0.1 does not limit the clause count.
+    uuids = [hit.uuid for hit in await search(query)]
+    if matches_if_accepted and Version(version('relate-db')) == Version('1.0.1'):
+        assert uuids == [kind]
+    elif matches_if_accepted:
+        assert uuids in ([], [kind])
+    else:
+        assert uuids == []
+    # The very next query uses the same worker thread, connection and index.
+    assert [hit.uuid for hit in await search('fern')] == [kind]
+
+
+@pytest.mark.parametrize(
+    'error',
+    [
+        pytest.param(
+            relate.ProgrammingError('syntax error: parse error: more than 1024 clauses'),
+            id='unrelated-programming-error',
+        ),
+        pytest.param(
+            relate.ProgrammingError(
+                "syntax error: Invalid fulltext query 'more than 1024 clauses': unsupported phrase"
+            ),
+            id='limit-text-in-query-not-reason',
+        ),
+        pytest.param(
+            RuntimeError('syntax error: Invalid fulltext query: more than 1024 clauses'),
+            id='unrelated-exception-type',
+        ),
+    ],
+)
+async def test_fulltext_search_reraises_unrelated_errors(driver: RelateDriver, error: Exception):
+    with (
+        patch.object(driver, 'execute_query', AsyncMock(side_effect=error)),
+        pytest.raises(type(error)) as exc_info,
+    ):
+        await driver.search_ops.node_fulltext_search(driver, 'fern', SearchFilters())
+
+    assert exc_info.value is error
+
+
+@pytest.mark.parametrize(
+    ('query', 'group_ids'),
+    [('orchid', []), ('', None), (' \t\n ', None), (' \t"(?) [{*}] +-!&&||^~/:\\。 ', None)],
+)
+async def test_fulltext_search_does_not_query_an_index_when_no_hits_are_possible(
+    driver: RelateDriver,
+    query: str,
+    group_ids: list[str] | None,
+):
+    # Deliberately leave the indexes unbuilt: there should be no procedure calls.
+    ops = driver.search_ops
+    filters = SearchFilters()
+    assert await ops.node_fulltext_search(driver, query, filters, group_ids) == []
+    assert await ops.edge_fulltext_search(driver, query, filters, group_ids) == []
+    assert await ops.episode_fulltext_search(driver, query, group_ids) == []
+    assert await ops.community_fulltext_search(driver, query, group_ids) == []
+
+
+@pytest.mark.parametrize(
+    ('query', 'group_ids', 'expected'),
+    [
+        ('orchid', None, {'a', 'outside', 'default'}),
+        ('orchid cactus', None, {'a', 'b', 'outside', 'default'}),
+        ('orchid AND (cactus)', ['garden-a', 'garden-b'], {'a', 'b'}),
+        pytest.param(
+            'orchid ' + ' '.join(f'10.0.0.{i}' for i in range(32)),
+            ['garden-a'],
+            {'a'},
+            id='punctuation-heavy-query',
+        ),
+        ('orchid', [''], {'default'}),
+    ],
+)
+async def test_fulltext_search_scopes_keyword_matches(
+    driver: RelateDriver,
+    query: str,
+    group_ids: list[str] | None,
+    expected: set[str],
+):
+    await driver.build_indices_and_constraints()
+    await driver.entity_node_ops.save_bulk(
+        driver,
+        [
+            EntityNode(uuid=uuid, name=name, group_id=group_id)
+            for uuid, name, group_id in [
+                ('a', 'Orchid', 'garden-a'),
+                ('b', 'Cactus', 'garden-b'),
+                ('outside', 'Orchid orchid cactus', 'garden-a-extra'),
+                ('unmatched', 'Fern', 'garden-b'),
+                ('default', 'Orchid', ''),
+            ]
+        ],
+    )
+
+    results = await driver.search_ops.node_fulltext_search(
+        driver, query, SearchFilters(), group_ids=group_ids
+    )
+
+    assert {node.uuid for node in results} == expected
+
+
+@pytest.mark.parametrize('kind', ['node', 'edge'])
+async def test_fulltext_search_filters_before_applying_limit(driver: RelateDriver, kind: str):
+    await driver.build_indices_and_constraints()
+    # Shorter texts score higher for the same single occurrence of "orchid".
+    # Put more than 50 distractors ahead of both in-scope hits to catch over-fetch caps.
+    hits = [
+        {'uuid': f'distractor-{i}', 'text': 'orchid', 'group_id': 'outside'} for i in range(51)
+    ] + [
+        {'uuid': 'second', 'text': 'orchid fern moss', 'group_id': 'garden2'},
+        {'uuid': 'best', 'text': 'orchid fern', 'group_id': 'garden1'},
+    ]
+    await driver.execute_query(
+        """
+        UNWIND $hits AS hit
+        CREATE (:Entity {uuid: hit.uuid, group_id: hit.group_id, name: hit.text,
+                         summary: '', created_at: datetime()})
+                 -[:RELATES_TO {uuid: hit.uuid, group_id: hit.group_id, fact: hit.text,
+                                name: 'OBSERVES', episodes: [], created_at: datetime()}]->
+               (:Entity {uuid: hit.uuid + '-target', group_id: hit.group_id})
+        """,
+        hits=hits,
+    )
+
+    ops = driver.search_ops
+    search = ops.node_fulltext_search if kind == 'node' else ops.edge_fulltext_search
+    filters = SearchFilters()
+    for limit, expected in [(1, ['best']), (2, ['best', 'second'])]:
+        results = await search(
+            driver, 'orchid', filters, group_ids=['garden2', 'garden1'], limit=limit
+        )
+        assert [hit.uuid for hit in results] == expected
+
+    # Verify the fixture really puts both in-scope hits behind all distractors.
+    unfiltered = await search(driver, 'orchid', filters, limit=len(hits))
+    assert len(unfiltered) == len(hits)
+    assert [hit.uuid for hit in unfiltered[-2:]] == ['best', 'second']
+
+
+async def test_fulltext_search_rejects_invalid_group_ids(driver: RelateDriver):
+    with pytest.raises(GroupIdValidationError):
+        await driver.search_ops.node_fulltext_search(
+            driver, 'orchid', SearchFilters(), group_ids=['garden-a', 'bad"group']
+        )
+
+
+@pytest.mark.parametrize('kind', ['episode', 'edge'])
+async def test_fulltext_search_filters_the_index_hit_not_another_record_with_its_uuid(
+    driver: RelateDriver,
+    kind: str,
+):
+    await driver.build_indices_and_constraints()
+    await driver.execute_query(
+        """
+        UNWIND [{group_id: 'a', text: 'orchid'}, {group_id: 'b', text: 'fern'}] AS item
+        CREATE (:Episodic {uuid: 'episode', group_id: item.group_id, content: item.text,
+                           name: 'Notes', source: 'text', source_description: '', entity_edges: [],
+                           created_at: datetime(), valid_at: datetime()}),
+               (:Entity {uuid: 'source', group_id: item.group_id})
+                 -[:RELATES_TO {uuid: 'edge', group_id: item.group_id, fact: item.text,
+                                name: 'OBSERVES', episodes: [], created_at: datetime()}]->
+               (:Entity {uuid: 'target', group_id: item.group_id})
+        """
+    )
+
+    if kind == 'episode':
+        assert await driver.search_ops.episode_fulltext_search(driver, 'orchid', ['b']) == []
+    else:
+        assert (
+            await driver.search_ops.edge_fulltext_search(driver, 'orchid', SearchFilters(), ['b'])
+            == []
+        )
+
+
+async def test_uuid_result_is_a_string(driver: RelateDriver):
+    rows, _, _ = await driver.execute_query('RETURN uuid() AS id')
+
+    value = rows[0]['id']
+    assert isinstance(value, str)
+    assert str(UUID(value)) == value
+
+
+async def test_uuid_properties_and_nested_results_are_strings(driver: RelateDriver):
+    await driver.execute_query(
+        'CREATE (:Source {token: uuid()})-[:EDGE {token: uuid()}]->(:Target)'
+    )
+    rows, _, _ = await driver.execute_query(
+        'MATCH (n:Source)-[r:EDGE]->(:Target) RETURN n, r, {tokens: [n.token, r.token]} AS nested'
+    )
+
+    (row,) = rows
+    node_token = row['n']['properties']['token']
+    edge_token = row['r']['properties']['token']
+    for value in (node_token, edge_token):
+        assert isinstance(value, str)
+        assert str(UUID(value)) == value
+    assert row['nested'] == {'tokens': [node_token, edge_token]}
 
 
 async def test_transactions_sessions_and_file_persistence(tmp_path: Path):
