@@ -716,15 +716,22 @@ class Graphiti:
 
         return saga
 
-    async def build_indices_and_constraints(self, delete_existing: bool = False):
+    async def build_indices_and_constraints(
+        self, delete_existing: bool = False, embedding_dim: int | None = None
+    ):
         """Build indexes and constraints for the configured graph database.
 
         The graph driver performs the backend-specific operations.
 
         Args:
             delete_existing: Whether to delete existing indexes before creating them.
+            embedding_dim: Size of the embeddings this deployment stores. Backends that keep a
+                vector index (FalkorDB) build it at this dimension; omit it and no vector index
+                is created, because a wrong dimension is worse than none.
         """
-        await self.driver.build_indices_and_constraints(delete_existing)
+        await self.driver.build_indices_and_constraints(
+            delete_existing, embedding_dim=embedding_dim
+        )
 
     async def _extract_and_resolve_nodes(
         self,

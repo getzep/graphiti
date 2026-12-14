@@ -99,8 +99,12 @@ class GraphDriver(QueryExecutor, ABC):
     async def delete_all_indexes(self) -> None:
         await self.graph_ops.delete_all_indexes(self)
 
-    async def build_indices_and_constraints(self, delete_existing: bool = False):
-        await self.graph_ops.build_indices_and_constraints(self, delete_existing=delete_existing)
+    async def build_indices_and_constraints(
+        self, delete_existing: bool = False, embedding_dim: int | None = None
+    ):
+        await self.graph_ops.build_indices_and_constraints(
+            self, delete_existing=delete_existing, embedding_dim=embedding_dim
+        )
 
     @property
     def database(self) -> str:

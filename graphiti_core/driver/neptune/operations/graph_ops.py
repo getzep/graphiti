@@ -33,6 +33,7 @@ class NeptuneGraphMaintenanceOperations(GraphMaintenanceOperations):
         self,
         executor: QueryExecutor,
         delete_existing: bool = False,
+        embedding_dim: int | None = None,   # backend keeps no vector index; accepted for parity
     ) -> None:
         if delete_existing:
             await self._driver.delete_aoss_indices()

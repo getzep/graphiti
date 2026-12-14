@@ -84,6 +84,7 @@ class GraphMaintenanceOperations:
         self,
         executor: QueryExecutor,
         delete_existing: bool = False,
+        embedding_dim: int | None = None,
     ) -> None:
         raise NotImplementedError
 
