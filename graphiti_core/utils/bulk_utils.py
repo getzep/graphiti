@@ -41,7 +41,11 @@ from graphiti_core.utils.maintenance.dedup_helpers import (
     normalize_string_exact,
     promote_resolved_node,
 )
-from graphiti_core.utils.maintenance.edge_operations import extract_edges, resolve_extracted_edge
+from graphiti_core.utils.maintenance.edge_operations import (
+    EdgeDecision,
+    decide_edge_against_candidates,
+    extract_edges,
+)
 from graphiti_core.utils.maintenance.graph_data_operations import (
     EPISODE_WINDOW_LEN,
     retrieve_episodes,
@@ -617,31 +621,34 @@ async def dedupe_edges_bulk(
                 if similarity >= min_score:
                     candidates.append(existing_edge)
 
-            dedupe_tuples.append((episode_tuples[i][0], edge, candidates))
+            if candidates:
+                dedupe_tuples.append((episode_tuples[i][0], edge, candidates))
 
-    bulk_edge_resolutions: list[
-        tuple[EntityEdge, EntityEdge, list[EntityEdge]]
-    ] = await semaphore_gather(
-        *[
-            resolve_extracted_edge(
-                clients,
-                edge,
-                candidates,
-                candidates,
-                episode,
-                edge_types,
-            )
-            for episode, edge, candidates in dedupe_tuples
-        ],
-        max_coroutines=clients.max_coroutines,
+    bulk_edge_decisions: list[EdgeDecision] = (
+        await semaphore_gather(
+            *[
+                decide_edge_against_candidates(
+                    edge,
+                    candidates,
+                    candidates,
+                    clients=clients,
+                )
+                for _episode, edge, candidates in dedupe_tuples
+            ],
+            max_coroutines=clients.max_coroutines,
+        )
+        if dedupe_tuples
+        else []
     )
 
     # add_episode_bulk does not invalidate edges.
     duplicate_pairs: list[tuple[str, str]] = []
-    for i, (_, _, duplicates) in enumerate(bulk_edge_resolutions):
-        episode, edge, candidates = dedupe_tuples[i]
-        for duplicate in duplicates:
-            duplicate_pairs.append((edge.uuid, duplicate.uuid))
+    for (_, edge, _), decision in zip(dedupe_tuples, bulk_edge_decisions, strict=True):
+        if decision.exact_match is not None:
+            duplicate_pairs.append((edge.uuid, decision.exact_match.uuid))
+        else:
+            for duplicate in decision.duplicates:
+                duplicate_pairs.append((edge.uuid, duplicate.uuid))
 
     # Now we compress the duplicate_map, so that 3 -> 2 and 2 -> becomes 3 -> 1 (sorted by uuid)
     compressed_map: dict[str, str] = compress_uuid_map(duplicate_pairs)

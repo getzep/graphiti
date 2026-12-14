@@ -1065,16 +1065,21 @@ class Graphiti:
             use_combined_extraction=use_combined_extraction,
         )
 
-        for index, (episode, _previous_episodes) in enumerate(episode_context):
-            nodes = extracted_nodes_bulk[index]
-            await classify_entity_subtypes(
-                clients,
-                nodes,
-                [episode],
-                {node.uuid: [0] for node in nodes},
-                entity_types,
-                custom_extraction_instructions,
-                excluded_entity_types=excluded_entity_types,
+        if entity_types:
+            await semaphore_gather(
+                *[
+                    classify_entity_subtypes(
+                        clients,
+                        extracted_nodes_bulk[index],
+                        [episode],
+                        {node.uuid: [0] for node in extracted_nodes_bulk[index]},
+                        entity_types,
+                        custom_extraction_instructions,
+                        excluded_entity_types=excluded_entity_types,
+                    )
+                    for index, (episode, _previous_episodes) in enumerate(episode_context)
+                ],
+                max_coroutines=self.max_coroutines,
             )
 
         if identity_properties:
@@ -1129,6 +1134,7 @@ class Graphiti:
         hydrate: bool = True,
         trace: 'ResolutionTrace | None' = None,
         custom_extraction_instructions: str | None = None,
+        nodes_already_resolved: bool = False,
     ) -> tuple[list[EntityNode], list[EntityEdge], list[EntityEdge], dict[str, str]]:
         """Resolve nodes and edges against the existing graph.
 
@@ -1150,48 +1156,49 @@ class Graphiti:
                     nodes_by_episode_unique[episode.uuid].append(node)
                     nodes_uuid_set.add(node.uuid)
 
-        # Resolve nodes
-        async def resolve_nodes(
-            episode: EpisodicNode,
-            previous_episodes: list[EpisodicNode],
-        ):
-            nodes = nodes_by_episode_unique[episode.uuid]
-            return await resolve_extracted_nodes(
-                clients,
-                nodes,
-                episode,
-                previous_episodes,
-                entity_types,
-                identity_properties=identity_properties or None,
-                **trace_kwargs,
+        uuid_map: dict[str, str] = {}
+        if not nodes_already_resolved:
+            # Resolve nodes
+            async def resolve_nodes(
+                episode: EpisodicNode,
+                previous_episodes: list[EpisodicNode],
+            ):
+                nodes = nodes_by_episode_unique[episode.uuid]
+                return await resolve_extracted_nodes(
+                    clients,
+                    nodes,
+                    episode,
+                    previous_episodes,
+                    entity_types,
+                    identity_properties=identity_properties or None,
+                    **trace_kwargs,
+                )
+
+            node_results = await semaphore_gather(
+                *[
+                    resolve_nodes(episode, previous_episodes)
+                    for episode, previous_episodes in episode_context
+                ],
+                max_coroutines=self.max_coroutines,
             )
 
-        node_results = await semaphore_gather(
-            *[
-                resolve_nodes(episode, previous_episodes)
-                for episode, previous_episodes in episode_context
-            ],
-            max_coroutines=self.max_coroutines,
-        )
+            resolved_nodes: list[EntityNode] = []
+            for result in node_results:
+                resolved_nodes.extend(result[0])
+                uuid_map.update(result[1])
 
-        resolved_nodes: list[EntityNode] = []
-        uuid_map: dict[str, str] = {}
-        for result in node_results:
-            resolved_nodes.extend(result[0])
-            uuid_map.update(result[1])
+            # Update nodes_by_uuid with resolved nodes
+            for resolved_node in resolved_nodes:
+                nodes_by_uuid[resolved_node.uuid] = resolved_node
 
-        # Update nodes_by_uuid with resolved nodes
-        for resolved_node in resolved_nodes:
-            nodes_by_uuid[resolved_node.uuid] = resolved_node
-
-        # Update nodes_by_episode_unique with resolved pointers
-        for episode_uuid, nodes in nodes_by_episode_unique.items():
-            updated_nodes: list[EntityNode] = []
-            for node in nodes:
-                updated_node_uuid = uuid_map.get(node.uuid, node.uuid)
-                updated_node = nodes_by_uuid[updated_node_uuid]
-                updated_nodes.append(updated_node)
-            nodes_by_episode_unique[episode_uuid] = updated_nodes
+            # Update nodes_by_episode_unique with resolved pointers
+            for episode_uuid, nodes in nodes_by_episode_unique.items():
+                updated_nodes: list[EntityNode] = []
+                for node in nodes:
+                    updated_node_uuid = uuid_map.get(node.uuid, node.uuid)
+                    updated_node = nodes_by_uuid[updated_node_uuid]
+                    updated_nodes.append(updated_node)
+                nodes_by_episode_unique[episode_uuid] = updated_nodes
 
         if identity_properties:
             mentioning_episodes_by_node_uuid: dict[str, list[EpisodicNode]] = {}
@@ -1890,6 +1897,7 @@ class Graphiti:
                     identity_properties=identity_properties,
                     clients=clients,
                     custom_extraction_instructions=custom_extraction_instructions,
+                    nodes_already_resolved=True,
                 )
 
                 # Resolved pointers for episodic edges
