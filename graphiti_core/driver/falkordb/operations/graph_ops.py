@@ -20,7 +20,11 @@ from typing import TYPE_CHECKING, cast
 from graphiti_core.driver.driver import GraphDriver, GraphProvider
 from graphiti_core.driver.operations.graph_ops import GraphMaintenanceOperations
 from graphiti_core.driver.query_executor import QueryExecutor
-from graphiti_core.graph_queries import get_fulltext_indices, get_range_indices
+from graphiti_core.graph_queries import (
+    get_fulltext_indices,
+    get_range_indices,
+    get_vector_indices,
+)
 
 if TYPE_CHECKING:
     from graphiti_core.driver.falkordb_driver import FalkorDriver
@@ -53,13 +57,19 @@ class FalkorGraphMaintenanceOperations(GraphMaintenanceOperations):
         self,
         executor: QueryExecutor,
         delete_existing: bool = False,
+        embedding_dim: int | None = None,
     ) -> None:
         if delete_existing:
             await self.delete_all_indexes(executor)
 
         range_indices = get_range_indices(GraphProvider.FALKORDB)
         fulltext_indices = get_fulltext_indices(GraphProvider.FALKORDB)
-        index_queries = range_indices + fulltext_indices
+        # A vector index is only useful at the embedder's own dimension, so it is built only when
+        # the caller supplies one; there is no safe default to guess.
+        vector_indices = (
+            get_vector_indices(GraphProvider.FALKORDB, embedding_dim) if embedding_dim else []
+        )
+        index_queries = range_indices + fulltext_indices + vector_indices
 
         # FalkorDB executes indices sequentially (catches "already indexed" in execute_query)
         # Keep range indexes first; FalkorDB 6.x range lookups fail if fulltext indexes cover a property first.
