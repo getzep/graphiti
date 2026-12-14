@@ -2135,6 +2135,16 @@
       "created_at": "2026-12-01T13:04:39Z",
       "repoId": 840056306,
       "pullRequestNo": 2061
+    },
+    {
+      "name": "pranjal-jain",
+      "email": "pranjal.bitspilani@gmail.com",
+      "accountType": "personal",
+      "id": 3640478,
+      "comment_id": 7714931188,
+      "created_at": "2026-12-14T21:45:34Z",
+      "repoId": 840056306,
+      "pullRequestNo": 2330
     }
   ]
 }
