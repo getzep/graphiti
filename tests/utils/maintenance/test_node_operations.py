@@ -1225,3 +1225,60 @@ async def test_extract_attributes_preserves_prior_attributes_when_label_not_in_e
     )
 
     assert results[0].attributes == {'age': 30, 'city': 'New York'}
+
+
+async def _llm_verdict(monkeypatch, existing_name: str, extracted_name: str):
+    candidate = EntityNode(name=existing_name, group_id='group', labels=['Entity'])
+    extracted = EntityNode(name=extracted_name, group_id='group', labels=['Entity'])
+    state = DedupResolutionState(resolved_nodes=[None], uuid_map={}, unresolved_indices=[0])
+    monkeypatch.setattr(
+        default_chat_prompt_library.dedupe_nodes,
+        'nodes',
+        lambda context: ChatPrompt(
+            system=SystemMessage(content='s'), user=UserMessage(content='u')
+        ),
+    )
+    llm_client = MagicMock()
+    llm_client.max_tokens = 32768
+    llm_client.generate_response = AsyncMock(
+        return_value={
+            'entity_resolutions': [{'id': 0, 'name': existing_name, 'duplicate_candidate_id': 0}]
+        }
+    )
+    await _resolve_with_llm(
+        [extracted],
+        build_candidate_indexes([candidate]),
+        state,
+        episode=_make_episode(),
+        previous_episodes=[],
+        entity_types=None,
+        clients=_clients_for(llm_client),
+    )
+    return candidate, extracted, state
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ('existing_name', 'extracted_name'),
+    [('AD 2025-0125', 'AD 2025-0124'), ('SR-2023-008', 'SR-2023-004')],
+)
+async def test_resolve_with_llm_vetoes_merge_when_numbers_contradict(
+    monkeypatch, existing_name, extracted_name
+):
+    _, extracted, state = await _llm_verdict(monkeypatch, existing_name, extracted_name)
+
+    assert state.resolved_nodes[0].uuid == extracted.uuid
+    assert state.duplicate_pairs == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ('existing_name', 'extracted_name'),
+    [('Boeing 737-800', 'Boeing 737'), ('Juan Perez (DNI 12345678)', 'Juan Perez')],
+)
+async def test_resolve_with_llm_keeps_merge_when_numbers_do_not_contradict(
+    monkeypatch, existing_name, extracted_name
+):
+    candidate, _, state = await _llm_verdict(monkeypatch, existing_name, extracted_name)
+
+    assert state.resolved_nodes[0].uuid == candidate.uuid
