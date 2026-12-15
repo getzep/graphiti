@@ -543,7 +543,9 @@ class Graphiti:
           the next run picks up any episode whose ``created_at`` is greater
           than this value. It advances only to the latest episode actually
           included in the summary prompt, so byte-budgeted episodes remain
-          reachable on subsequent runs.
+          reachable on subsequent runs. ``last_summarized_episode_uuid``
+          breaks ties between episodes that share the watermark's
+          ``created_at``.
         - ``last_summarized_episode_valid_at`` is the *temporal* watermark:
           the maximum ``valid_at`` (episode reference time) across the
           episodes covered by the current summary. Consumers asking "how
@@ -585,17 +587,20 @@ class Graphiti:
         # eligible because last_summarized_at advances only through this batch.
         max_episodes = MAX_SAGA_EPISODES_FOR_SUMMARY
         since = saga.last_summarized_at
+        after_uuid = saga.last_summarized_episode_uuid
         existing_summary = truncate_at_sentence(saga.summary or '', SAGA_SUMMARY_MAX_CHARS)
 
         records = await driver.saga_node_ops.get_episodes_for_summary(
-            driver, saga_id, group_id, since, max_episodes
+            driver, saga_id, group_id, since, limit=max_episodes, after_uuid=after_uuid
         )
         episodes_data: list[tuple[str, datetime | None, datetime]] = []
+        episode_uuids: list[str | None] = []
         for r in records:
             content = r.get('content')
             created_at = parse_db_date(r.get('created_at'))
             if content and created_at is not None:
                 episodes_data.append((content, parse_db_date(r.get('valid_at')), created_at))
+                episode_uuids.append(r.get('uuid'))
 
         if not episodes_data:
             saga._summary_episodes_fetched = 0
@@ -680,6 +685,7 @@ class Graphiti:
             return saga
         valid_ats = [valid_at for _, valid_at, _ in episodes_data if valid_at is not None]
         summarized_created_ats = [created_at for _, _, created_at in episodes_data]
+        last_selected_episode_uuid = episode_uuids[len(episodes_data) - 1]
 
         context = _prompt_context(episodes_data)
 
@@ -700,6 +706,11 @@ class Graphiti:
         # through the episodes that were actually sent to the summary prompt so
         # byte-budgeted later episodes remain reachable on subsequent runs.
         saga.last_summarized_at = max(summarized_created_ats) if summarized_created_ats else None
+        # The uuid tie-breaker advances with the same selected batch as the
+        # created_at watermark, so tied episodes left in the backlog stay
+        # reachable on the next run.
+        if last_selected_episode_uuid is not None:
+            saga.last_summarized_episode_uuid = last_selected_episode_uuid
         # Episode-time watermark for public/temporal consumers: advance only
         # forward to the latest reference time we just summarized. If no
         # episode in this batch carried a valid_at, leave the previous value unchanged.

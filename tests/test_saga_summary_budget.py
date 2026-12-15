@@ -100,10 +100,17 @@ class _FakeLLMClient:
 def _make_graphiti(operations, llm):
     graphiti = make_bare_graphiti()
 
-    async def get_episodes_for_summary(_executor, _saga_uuid, _group_id, _since, _limit):
+    async def get_episodes_for_summary(
+        _executor, _saga_uuid, _group_id, _since, limit, after_uuid=None
+    ):
         return [
-            {'content': content, 'valid_at': valid_at, 'created_at': created_at}
-            for content, valid_at, created_at in operations.episodes
+            {
+                'content': content,
+                'valid_at': valid_at,
+                'created_at': created_at,
+                'uuid': f'episode-{index}',
+            }
+            for index, (content, valid_at, created_at) in enumerate(operations.episodes)
         ]
 
     driver = SimpleNamespace()
