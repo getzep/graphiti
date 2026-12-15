@@ -169,9 +169,15 @@ def test_lucene_sanitize():
     queries = [
         (
             'This has every escape character + - && || ! ( ) { } [ ] ^ " ~ * ? : \\ /',
-            '\\This has every escape character \\+ \\- \\&\\& \\|\\| \\! \\( \\) \\{ \\} \\[ \\] \\^ \\" \\~ \\* \\? \\: \\\\ \\/',
+            'This has every escape character \\+ \\- \\&\\& \\|\\| \\! \\( \\) \\{ \\} \\[ \\] \\^ \\" \\~ \\* \\? \\: \\\\ \\/',
         ),
         ('this has no escape characters', 'this has no escape characters'),
+        # Boolean operators as whole words should be escaped (case-insensitive)
+        ('AND OR NOT', '\\A\\N\\D \\O\\R \\N\\O\\T'),
+        ('and or not', '\\a\\n\\d \\o\\r \\n\\o\\t'),
+        # Boolean operators inside other words should NOT be escaped
+        ('Order Random NOTICE', 'Order Random NOTICE'),
+        ('default', 'default'),
     ]
 
     for query, expected in queries:

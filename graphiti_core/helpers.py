@@ -119,6 +119,10 @@ def default_edge_type_map(
 def lucene_sanitize(query: str) -> str:
     # Escape special characters from a query before passing into Lucene
     # + - && || ! ( ) { } [ ] ^ " ~ * ? : \ /
+    # Also escape boolean operators AND, OR, NOT as whole words only (case-insensitive)
+    import re
+
+    # First, escape special characters
     escape_map = str.maketrans(
         {
             '+': r'\+',
@@ -140,16 +144,24 @@ def lucene_sanitize(query: str) -> str:
             ':': r'\:',
             '\\': r'\\',
             '/': r'\/',
-            'O': r'\O',
-            'R': r'\R',
-            'N': r'\N',
-            'T': r'\T',
-            'A': r'\A',
-            'D': r'\D',
         }
     )
 
     sanitized = query.translate(escape_map)
+
+    # Then escape boolean operators as whole words only (case-insensitive)
+    # Use word boundaries to avoid matching inside other words
+    boolean_ops = ['AND', 'OR', 'NOT']
+    for op in boolean_ops:
+        pattern = re.compile(r'\b' + op + r'\b', re.IGNORECASE)
+        # Build escape map for both upper and lower case letters in the operator
+        escape_chars = {}
+        for c in op:
+            escape_chars[c] = '\\' + c
+            escape_chars[c.lower()] = '\\' + c.lower()
+        op_escape_map = str.maketrans(escape_chars)
+        sanitized = pattern.sub(lambda m: m.group(0).translate(op_escape_map), sanitized)
+
     return sanitized
 
 
