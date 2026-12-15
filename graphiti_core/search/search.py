@@ -120,10 +120,13 @@ async def search(
     search_tracer = _resolve_tracer(getattr(clients, 'tracer', None))
     max_coroutines = getattr(clients, 'max_coroutines', None)
 
-    if query.strip() == '':
+    # Breadth-first search needs origin node UUIDs, not a text query: an empty query
+    # still traverses from bfs_origin_node_uuids, and returns nothing without them.
+    query_is_empty = query.strip() == ''
+    if query_is_empty and not bfs_origin_node_uuids:
         return SearchResults()
 
-    if (
+    if not query_is_empty and (
         (config.edge_config and SearchMethod.cosine_similarity in config.edge_config.search_methods)
         or (config.edge_config and Reranker.mmr == config.edge_config.reranker)
         or (
