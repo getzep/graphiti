@@ -19,8 +19,7 @@ from datetime import datetime
 from typing import Any
 
 from graphiti_core.driver.query_executor import QueryExecutor, Transaction
-from graphiti_core.helpers import parse_db_date
-from graphiti_core.nodes import SagaNode
+from graphiti_core.nodes import SagaNode, get_saga_node_from_record
 
 
 class SagaNodeOperations(ABC):
@@ -102,25 +101,17 @@ class SagaNodeOperations(ABC):
             """
             MATCH (s:Saga {name: $name, group_id: $group_id})
             RETURN s.uuid AS uuid, s.name AS name, s.group_id AS group_id, s.created_at AS created_at,
-                   s.first_episode_uuid AS first_episode_uuid, s.last_episode_uuid AS last_episode_uuid
+                   s.summary AS summary, s.first_episode_uuid AS first_episode_uuid,
+                   s.last_episode_uuid AS last_episode_uuid,
+                   s.last_summarized_at AS last_summarized_at,
+                   s.last_summarized_episode_valid_at AS last_summarized_episode_valid_at
             """,
             name=name,
             group_id=group_id,
             routing_='r',
         )
 
-        if records:
-            record = records[0]
-            return SagaNode(
-                uuid=record['uuid'],
-                name=record['name'],
-                group_id=record['group_id'],
-                created_at=parse_db_date(record['created_at']),  # type: ignore
-                first_episode_uuid=record['first_episode_uuid'],
-                last_episode_uuid=record['last_episode_uuid'],
-            )
-
-        return None
+        return get_saga_node_from_record(records[0]) if records else None
 
     async def get_previous_episode_uuid(
         self,
