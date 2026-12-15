@@ -890,10 +890,12 @@ async def resolve_extracted_edge(
     existing_edges: list[EntityEdge],
     episode: EpisodicNode,
     edge_type_candidates: dict[str, type[BaseModel]] | None = None,
+    *,
+    record_episode: bool = True,
 ) -> tuple[EntityEdge, list[EntityEdge], list[EntityEdge]]:
     """Fully resolve one edge on its own: dedupe it, date it, then apply contradictions.
 
-    This wrapper resolves one edge and applies its temporal contradictions.
+    Set record_episode=False when the episode only supplies temporary resolution context.
     """
     resolved_edge, duplicate_edges, candidates = await _dedupe_extracted_edge(
         extracted_edge,
@@ -902,6 +904,7 @@ async def resolve_extracted_edge(
         episode,
         edge_type_candidates,
         clients=clients,
+        record_episode=record_episode,
     )
     if candidates is None:
         return resolved_edge, [], duplicate_edges
@@ -1069,6 +1072,7 @@ async def _dedupe_extracted_edge(
     edge_type_candidates: dict[str, type[BaseModel]] | None = None,
     *,
     clients: GraphitiClients,
+    record_episode: bool = True,
 ) -> tuple[EntityEdge, list[EntityEdge], list[EntityEdge] | None]:
     """Deduplicate an extracted edge and gather the edges it might contradict.
 
@@ -1092,6 +1096,8 @@ async def _dedupe_extracted_edge(
         Custom edge types permitted for the current source/target signature.
     clients : GraphitiClients
         The clients used for prompt generation and graph access.
+    record_episode : bool
+        Include the context episode's UUID alongside the extracted edge's own sources.
     Returns
     -------
     tuple[EntityEdge, list[EntityEdge], list[EntityEdge] | None]
@@ -1099,7 +1105,10 @@ async def _dedupe_extracted_edge(
     """
 
     def append_episode_provenance(resolved_edge: EntityEdge) -> None:
-        for episode_uuid in [*extracted_edge.episodes, episode.uuid]:
+        episode_ids = list(extracted_edge.episodes)
+        if record_episode:
+            episode_ids.append(episode.uuid)
+        for episode_uuid in episode_ids:
             if episode_uuid not in resolved_edge.episodes:
                 resolved_edge.episodes.append(episode_uuid)
 

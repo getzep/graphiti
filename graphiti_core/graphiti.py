@@ -2330,6 +2330,7 @@ class Graphiti:
             existing_edges,
             dedupe_episode,
             None,
+            record_episode=episode is not None,
         )
 
         edges: list[EntityEdge] = [resolved_edge] + invalidated_edges
