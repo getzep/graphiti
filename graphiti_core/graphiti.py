@@ -2246,14 +2246,22 @@ class Graphiti:
         if resolved_target.group_id != edge.group_id:
             raise NodeNotFoundError(target_node.uuid)
 
+        same_entity = resolved_source.uuid == resolved_target.uuid
         nodes = [resolved_source, resolved_target]
 
         # Merge user-provided properties from original nodes into resolved nodes (excluding uuid)
-        # Update attributes dictionary (merge rather than replace)
-        if source_node.attributes:
+        if same_entity:
+            # Both lookups return snapshots of the same stored node. Merge the
+            # snapshots first, then apply caller updates in source-then-target
+            # order so a stale snapshot cannot overwrite either update.
+            resolved_source.attributes.update(resolved_target.attributes)
             resolved_source.attributes.update(source_node.attributes)
-        if target_node.attributes:
-            resolved_target.attributes.update(target_node.attributes)
+            resolved_source.attributes.update(target_node.attributes)
+        else:
+            if source_node.attributes:
+                resolved_source.attributes.update(source_node.attributes)
+            if target_node.attributes:
+                resolved_target.attributes.update(target_node.attributes)
 
         # Update summary if provided by user (non-empty string)
         if source_node.summary:
@@ -2267,11 +2275,10 @@ class Graphiti:
         if target_node.labels:
             resolved_target.labels = list(set(resolved_target.labels) | set(target_node.labels))
 
-        if resolved_source.uuid == resolved_target.uuid:
+        if same_entity:
             # Both endpoints resolve to the same entity. Persisting both node
             # objects would make the second full-property-map write overwrite
             # fields merged into the first one.
-            resolved_source.attributes.update(resolved_target.attributes)
             if target_node.summary:
                 resolved_source.summary = resolved_target.summary
             resolved_source.labels = list(set(resolved_source.labels) | set(resolved_target.labels))

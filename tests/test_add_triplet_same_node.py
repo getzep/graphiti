@@ -80,7 +80,7 @@ async def test_add_triplet_merges_attributes_when_endpoints_resolve_to_same_node
         labels=['Person', 'SourceLabel'],
         created_at=now,
         summary='Source summary',
-        attributes={'source_only': 's'},
+        attributes={'source_only': 's', 'status': 'new'},
         name_embedding=[0.1],
     )
     target = EntityNode(
@@ -100,7 +100,7 @@ async def test_add_triplet_merges_attributes_when_endpoints_resolve_to_same_node
         labels=['Person'],
         created_at=now,
         summary='Existing summary',
-        attributes={'existing': 'kept'},
+        attributes={'existing': 'kept', 'status': 'old'},
         name_embedding=[0.1],
     )
     existing_target = existing_source.model_copy(deep=True)
@@ -158,5 +158,6 @@ async def test_add_triplet_merges_attributes_when_endpoints_resolve_to_same_node
     assert saved_nodes[0].attributes == {
         'existing': 'kept',
         'source_only': 's',
+        'status': 'new',
         'target_only': 't',
     }
