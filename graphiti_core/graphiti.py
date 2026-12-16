@@ -2267,6 +2267,16 @@ class Graphiti:
         if target_node.labels:
             resolved_target.labels = list(set(resolved_target.labels) | set(target_node.labels))
 
+        if resolved_source.uuid == resolved_target.uuid:
+            # Both endpoints resolve to the same entity. Persisting both node
+            # objects would make the second full-property-map write overwrite
+            # fields merged into the first one.
+            resolved_source.attributes.update(resolved_target.attributes)
+            if target_node.summary:
+                resolved_source.summary = resolved_target.summary
+            resolved_source.labels = list(set(resolved_source.labels) | set(resolved_target.labels))
+            nodes = [resolved_source]
+
         edge.source_node_uuid = resolved_source.uuid
         edge.target_node_uuid = resolved_target.uuid
 
