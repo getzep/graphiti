@@ -14,7 +14,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 """
 
-from datetime import datetime
+from datetime import UTC, datetime
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
@@ -78,3 +78,79 @@ async def test_get_or_create_saga_creates_when_absent():
     assert saga.last_episode_uuid is None
     saga_node_ops.get_by_name.assert_awaited_once_with(driver, 'new-saga', 'g1')
     saga_node_ops.save.assert_awaited_once_with(driver, saga)
+
+
+@pytest.mark.asyncio
+async def test_add_episode_bulk_saga_orders_mixed_timezone_episodes_by_utc(monkeypatch):
+    """Naive and tz-aware reference times in one bulk call are compared in UTC."""
+    import graphiti_core.graphiti as graphiti_module
+    from graphiti_core.nodes import EpisodeType
+    from graphiti_core.tracer import NoOpTracer
+    from graphiti_core.utils.bulk_utils import RawEpisode
+
+    saved_edges: list[tuple[str, str | None, str]] = []
+
+    async def save_edge(_driver, edge):
+        saved_edges.append((type(edge).__name__, edge.source_node_uuid, edge.target_node_uuid))
+
+    driver = SimpleNamespace(
+        next_episode_edge_ops=SimpleNamespace(save=save_edge),
+        has_episode_edge_ops=SimpleNamespace(save=save_edge),
+        saga_node_ops=SimpleNamespace(save=AsyncMock()),
+    )
+    saga_node = SagaNode(uuid='saga-1', name='thread', group_id='g1')
+
+    graphiti = make_bare_graphiti()
+    graphiti.tracer = NoOpTracer()
+    graphiti.max_coroutines = None
+    graphiti._resolve_request_scope = lambda group_id: (
+        group_id,
+        driver,
+        SimpleNamespace(embedder=None),
+    )
+    graphiti._extract_and_dedupe_nodes_bulk = AsyncMock(return_value=({}, {}, []))
+    graphiti._resolve_nodes_and_edges_bulk = AsyncMock(return_value=([], [], [], {}))
+    graphiti._get_or_create_saga = AsyncMock(return_value=saga_node)
+    graphiti._saga_get_previous_episode_uuid = AsyncMock(return_value=None)
+    monkeypatch.setattr(graphiti_module, 'add_nodes_and_edges_bulk', AsyncMock())
+    monkeypatch.setattr(
+        graphiti_module,
+        'retrieve_previous_episodes_bulk',
+        AsyncMock(side_effect=lambda _driver, episodes, **_: [(ep, []) for ep in episodes]),
+    )
+    monkeypatch.setattr(graphiti_module, 'dedupe_edges_bulk', AsyncMock(return_value={}))
+
+    later_aware = datetime(2026, 8, 13, 12, tzinfo=UTC)
+    earlier_naive = datetime(2026, 8, 13, 9)
+    result = await graphiti.add_episode_bulk(
+        [
+            RawEpisode(
+                name='later',
+                content='later',
+                source_description='test',
+                source=EpisodeType.text,
+                reference_time=later_aware,
+            ),
+            RawEpisode(
+                name='earlier',
+                content='earlier',
+                source_description='test',
+                source=EpisodeType.text,
+                reference_time=earlier_naive,
+            ),
+        ],
+        saga='thread',
+        group_id='g1',
+    )
+
+    later, earlier = result.episodes
+    assert graphiti._get_or_create_saga.await_args.args[2] == earlier_naive
+    assert saved_edges == [
+        ('HasEpisodeEdge', 'saga-1', earlier.uuid),
+        ('NextEpisodeEdge', earlier.uuid, later.uuid),
+        ('HasEpisodeEdge', 'saga-1', later.uuid),
+    ]
+    assert (saga_node.first_episode_uuid, saga_node.last_episode_uuid) == (
+        earlier.uuid,
+        later.uuid,
+    )
