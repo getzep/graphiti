@@ -14,14 +14,14 @@ See the License for the specific language governing permissions and
 limitations under the License.
 """
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from types import SimpleNamespace
 
 import pytest
 
 from graphiti_core.edges import EntityEdge
 from graphiti_core.search.search import edge_search
-from graphiti_core.search.search_config import EdgeReranker, EdgeSearchConfig, EdgeSearchMethod
+from graphiti_core.search.search_config import EdgeSearchConfig, Reranker, SearchMethod
 from graphiti_core.search.search_filters import SearchFilters
 
 
@@ -33,7 +33,7 @@ def _edge(uuid: str, fact: str, source: str = 'source') -> EntityEdge:
         name='relates_to',
         group_id='group_1',
         fact=fact,
-        created_at=datetime.now(timezone.utc),
+        created_at=datetime.now(UTC),
     )
 
 
@@ -63,8 +63,8 @@ async def _run(monkeypatch, bm25_hits, cosine_hits, limit, score_map, min_score=
         query_vector=[0.1, 0.2, 0.3],
         group_ids=None,
         config=EdgeSearchConfig(
-            search_methods=[EdgeSearchMethod.bm25, EdgeSearchMethod.cosine_similarity],
-            reranker=EdgeReranker.cross_encoder,
+            search_methods=[SearchMethod.bm25, SearchMethod.cosine_similarity],
+            reranker=Reranker.cross_encoder,
         ),
         search_filter=SearchFilters(),
         limit=limit,

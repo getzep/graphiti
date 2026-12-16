@@ -12,6 +12,8 @@ distributed under the License is distributed on an "AS IS" BASIS,
 WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 See the License for the specific language governing permissions and
 limitations under the License.
+
+Install the `falkordblite` extra with `uv sync --extra falkordblite`.
 """
 
 import asyncio
@@ -28,10 +30,7 @@ from transcript_parser import parse_podcast_messages
 
 from graphiti_core import Graphiti
 from graphiti_core.driver.falkordb_driver import FalkorDriver
-from graphiti_core.llm_client import LLMConfig, OpenAIClient
-from graphiti_core.nodes import EpisodeType
-from graphiti_core.search.search_config_recipes import NODE_HYBRID_SEARCH_RRF
-from graphiti_core.utils.bulk_utils import RawEpisode
+from graphiti_core.llm_client import LLMConfig, LLMRuntime, LLMTransport, OpenAIClient
 from graphiti_core.utils.maintenance.graph_data_operations import clear_data
 
 load_dotenv()
@@ -84,35 +83,25 @@ class LocatedIn(BaseModel):
     """A relationship indicating something is located in or associated with a place"""
 
 
-async def main(use_bulk: bool = False):
+async def main():
     setup_logging()
 
     # Configure LLM client
-    llm_config = LLMConfig(model='gpt-6-luna', small_model='gpt-6-luna')
+    llm_config = LLMConfig(model='gpt-6-luna')
     llm_client = OpenAIClient(config=llm_config)
+    llm_runtime = LLMRuntime(model=LLMTransport(llm_client).model('gpt-6-luna'))
 
     # Use embedded FalkorDB (falkordblite) so the runner needs no external DB
     falkor_db_path = os.path.join(tempfile.gettempdir(), 'podcast_runner_falkordb.db')
     falkor_db = AsyncFalkorDB(dbfilename=falkor_db_path)
     falkor_driver = FalkorDriver(falkor_db=falkor_db)
 
-    client = Graphiti(graph_driver=falkor_driver, llm_client=llm_client)
+    client = Graphiti(graph_driver=falkor_driver, llm_runtime=llm_runtime)
     await clear_data(client.driver)
     await client.build_indices_and_constraints()
     messages = parse_podcast_messages()
     group_id = uuid4().hex
 
-    raw_episodes: list[RawEpisode] = []
-    for i, message in enumerate(messages[3:14]):
-        raw_episodes.append(
-            RawEpisode(
-                name=f'Message {i}',
-                content=f'{message.speaker_name} ({message.role}): {message.content}',
-                reference_time=message.actual_timestamp,
-                source=EpisodeType.message,
-                source_description='Podcast Transcript',
-            )
-        )
     # Define edge types - note that some edge types are reused across multiple node type pairs
     # This tests the fix for preserving all signatures when edge types are shared
     edge_types = {
@@ -131,34 +120,22 @@ async def main(use_bulk: bool = False):
         ('Entity', 'City'): ['LOCATED_IN'],  # Same type, different signature
     }
 
-    if use_bulk:
-        await client.add_episode_bulk(
-            raw_episodes,
+    for i, message in enumerate(messages[3:14]):
+        episodes = await client.retrieve_episodes(message.actual_timestamp, 3, group_ids=[group_id])
+        episode_uuids = [episode.uuid for episode in episodes]
+
+        await client.add_episode(
+            name=f'Message {i}',
+            episode_body=f'{message.speaker_name} ({message.role}): {message.content}',
+            reference_time=message.actual_timestamp,
+            source_description='Podcast Transcript',
             group_id=group_id,
             entity_types={'Person': Person, 'City': City},
             edge_types=edge_types,
             edge_type_map=edge_type_map,
+            previous_episode_uuids=episode_uuids,
             saga='Freakonomics Podcast',
         )
-    else:
-        for i, message in enumerate(messages[3:14]):
-            episodes = await client.retrieve_episodes(
-                message.actual_timestamp, 3, group_ids=[group_id]
-            )
-            episode_uuids = [episode.uuid for episode in episodes]
-
-            await client.add_episode(
-                name=f'Message {i}',
-                episode_body=f'{message.speaker_name} ({message.role}): {message.content}',
-                reference_time=message.actual_timestamp,
-                source_description='Podcast Transcript',
-                group_id=group_id,
-                entity_types={'Person': Person, 'City': City},
-                edge_types=edge_types,
-                edge_type_map=edge_type_map,
-                previous_episode_uuids=episode_uuids,
-                saga='Freakonomics Podcast',
-            )
 
     # Print token usage summary sorted by prompt type
     print('\n\nIngestion complete. Token usage by prompt type:')
@@ -173,16 +150,17 @@ async def main(use_bulk: bool = False):
     ]
     for query in queries:
         print(f'\nQuery: {query}')
-        edge_results = await client.search(query, group_ids=[group_id], num_results=5)
-        if not edge_results:
+        edge_results = await client.search(query, group_ids=[group_id], limit=5)
+        if not edge_results.edges:
             print('  (no edge results)')
-        for edge in edge_results:
+        for edge in edge_results.edges:
             print(f'  - [{edge.name}] {edge.fact}')
 
-        node_results = await client.search_(
+        node_results = await client.search(
             query,
             group_ids=[group_id],
-            config=NODE_HYBRID_SEARCH_RRF.model_copy(update={'limit': 5}),
+            scope='nodes',
+            limit=5,
         )
         if not node_results.nodes:
             print('  (no node results)')
@@ -190,4 +168,4 @@ async def main(use_bulk: bool = False):
             print(f'  * {node.name} ({", ".join(node.labels)})')
 
 
-asyncio.run(main(False))
+asyncio.run(main())

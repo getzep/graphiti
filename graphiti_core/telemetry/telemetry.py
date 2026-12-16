@@ -81,9 +81,6 @@ def initialize_posthog():
         posthog.api_key = POSTHOG_API_KEY
         posthog.host = POSTHOG_HOST
         return posthog
-    except ImportError:
-        # PostHog not installed, silently disable telemetry
-        return None
     except Exception:
         # Any other error, silently disable telemetry
         return None

@@ -1,0 +1,185 @@
+"""
+Copyright 2024, Zep Software, Inc.
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+"""
+
+import logging
+from typing import Any
+
+from graphiti_core.driver.driver import GraphProvider
+from graphiti_core.driver.operations.community_edge_ops import CommunityEdgeOperations
+from graphiti_core.driver.operations.query_runner import _run
+from graphiti_core.driver.query_executor import QueryExecutor, Transaction
+from graphiti_core.edges import CommunityEdge
+from graphiti_core.errors import EdgeNotFoundError
+from graphiti_core.helpers import parse_db_date
+from graphiti_core.models.edges.edge_db_queries import (
+    SIMPLE_EDGE_RETURN,
+    get_community_edge_save_query,
+)
+
+logger = logging.getLogger(__name__)
+
+
+def _community_edge_from_record(record: Any) -> CommunityEdge:
+    return CommunityEdge(
+        uuid=record['uuid'],
+        group_id=record['group_id'],
+        source_node_uuid=record['source_node_uuid'],
+        target_node_uuid=record['target_node_uuid'],
+        created_at=parse_db_date(record['created_at']),  # type: ignore[arg-type]
+    )
+
+
+class RelateCommunityEdgeOperations(CommunityEdgeOperations):
+    async def save(
+        self,
+        executor: QueryExecutor,
+        edge: CommunityEdge,
+        tx: Transaction | None = None,
+    ) -> None:
+        query = get_community_edge_save_query(GraphProvider.RELATE)
+        params: dict[str, Any] = {
+            'community_uuid': edge.source_node_uuid,
+            'entity_uuid': edge.target_node_uuid,
+            'uuid': edge.uuid,
+            'group_id': edge.group_id,
+            'created_at': edge.created_at,
+        }
+        await _run(executor, tx, query, **params)
+
+        logger.debug(f'Saved Edge to Graph: {edge.uuid}')
+
+    async def save_bulk(
+        self,
+        executor: QueryExecutor,
+        edges: list[CommunityEdge],
+        tx: Transaction | None = None,
+    ) -> None:
+        for edge in edges:
+            await self.save(executor, edge, tx=tx)
+
+    async def delete(
+        self,
+        executor: QueryExecutor,
+        edge: CommunityEdge,
+        tx: Transaction | None = None,
+    ) -> None:
+        query = """
+            MATCH (n)-[e:MENTIONS|RELATES_TO|HAS_MEMBER {uuid: $uuid, group_id: $group_id}]->(m)
+            DELETE e
+        """
+        await _run(executor, tx, query, uuid=edge.uuid, group_id=edge.group_id)
+
+        logger.debug(f'Deleted Edge: {edge.uuid}')
+
+    async def delete_by_uuids(
+        self,
+        executor: QueryExecutor,
+        uuids: list[str],
+        group_id: str,
+        tx: Transaction | None = None,
+    ) -> None:
+        if not uuids:
+            return
+        query = """
+            MATCH (n)-[e:MENTIONS|RELATES_TO|HAS_MEMBER]->(m)
+            WHERE e.uuid IN $uuids AND e.group_id = $group_id
+            DELETE e
+        """
+        await _run(executor, tx, query, uuids=uuids, group_id=group_id)
+
+    async def delete_by_group_id(
+        self,
+        executor: QueryExecutor,
+        group_id: str,
+        tx: Transaction | None = None,
+        batch_size: int = 100,  # noqa: ARG002
+    ) -> None:
+        query = """
+            MATCH ()-[r:HAS_MEMBER]->()
+            WHERE r.group_id = $group_id
+            DELETE r
+        """
+        await _run(executor, tx, query, group_id=group_id)
+
+    async def get_by_uuid(
+        self,
+        executor: QueryExecutor,
+        uuid: str,
+        group_id: str,
+    ) -> CommunityEdge:
+        query = (
+            """
+            MATCH (n:Community)-[e:HAS_MEMBER {uuid: $uuid, group_id: $group_id}]->(m)
+            RETURN
+            """
+            + SIMPLE_EDGE_RETURN
+        )
+        records, _, _ = await executor.execute_query(query, uuid=uuid, group_id=group_id)
+        edges = [_community_edge_from_record(r) for r in records]
+        if len(edges) == 0:
+            raise EdgeNotFoundError(uuid)
+        return edges[0]
+
+    async def get_by_uuids(
+        self,
+        executor: QueryExecutor,
+        uuids: list[str],
+        group_id: str,
+    ) -> list[CommunityEdge]:
+        if not uuids:
+            return []
+        query = (
+            """
+            MATCH (n:Community)-[e:HAS_MEMBER]->(m)
+            WHERE e.uuid IN $uuids AND e.group_id = $group_id
+            RETURN
+            """
+            + SIMPLE_EDGE_RETURN
+        )
+        records, _, _ = await executor.execute_query(query, uuids=uuids, group_id=group_id)
+        return [_community_edge_from_record(r) for r in records]
+
+    async def get_by_group_ids(
+        self,
+        executor: QueryExecutor,
+        group_ids: list[str],
+        limit: int | None = None,
+        uuid_cursor: str | None = None,
+    ) -> list[CommunityEdge]:
+        cursor_clause = 'AND e.uuid < $uuid' if uuid_cursor else ''
+        limit_clause = 'LIMIT $limit' if limit is not None else ''
+        query = (
+            """
+            MATCH (n:Community)-[e:HAS_MEMBER]->(m)
+            WHERE e.group_id IN $group_ids
+            """
+            + cursor_clause
+            + """
+            RETURN
+            """
+            + SIMPLE_EDGE_RETURN
+            + """
+            ORDER BY e.uuid DESC
+            """
+            + limit_clause
+        )
+        records, _, _ = await executor.execute_query(
+            query,
+            group_ids=group_ids,
+            uuid=uuid_cursor,
+            limit=limit,
+        )
+        return [_community_edge_from_record(r) for r in records]

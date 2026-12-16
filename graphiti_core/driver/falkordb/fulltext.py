@@ -2,10 +2,44 @@
 
 import re
 
-from graphiti_core.driver.falkordb import STOPWORDS
 from graphiti_core.helpers import validate_group_ids
 
 MAX_QUERY_LENGTH = 128
+STOPWORDS = [
+    'a',
+    'is',
+    'the',
+    'an',
+    'and',
+    'are',
+    'as',
+    'at',
+    'be',
+    'but',
+    'by',
+    'for',
+    'if',
+    'in',
+    'into',
+    'it',
+    'no',
+    'not',
+    'of',
+    'on',
+    'or',
+    'such',
+    'that',
+    'their',
+    'then',
+    'there',
+    'these',
+    'they',
+    'this',
+    'to',
+    'was',
+    'will',
+    'with',
+]
 
 # FalkorDB separator characters that break text into tokens.
 _SEPARATOR_MAP = str.maketrans(
@@ -71,7 +105,7 @@ def build_falkor_fulltext_query(
     filtered_words = [
         word
         for word in sanitize_falkor_fulltext_query(query).split()
-        if word.lower() not in STOPWORDS
+        if word.lower() not in STOPWORDS and word.strip('_')
     ]
     if not filtered_words:
         return ''

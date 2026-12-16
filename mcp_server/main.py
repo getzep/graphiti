@@ -1,14 +1,10 @@
 #!/usr/bin/env python3
-"""
-Main entry point for Graphiti MCP Server
-
-This is a backwards-compatible wrapper around the original graphiti_mcp_server.py
-to maintain compatibility with existing deployment scripts and documentation.
+"""This file is the entry point for the Graphiti MCP server.
 
 Usage:
     python main.py [args...]
 
-All arguments are passed through to the original server implementation.
+The server reads its configuration and command-line arguments when it starts.
 """
 
 import sys
