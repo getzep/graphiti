@@ -24,9 +24,11 @@ lint:
 	$(RUFF) check
 	$(PYRIGHT)
 
-# Run tests
+# Run the core unit suite. The MCP and REST servers have their own packages
+# and pytest configs; collecting them from the repo root fails because their
+# imports are not on this environment's path.
 test:
-	DISABLE_FALKORDB=1 DISABLE_NEPTUNE=1 $(PYTEST) -m "not integration"
+	DISABLE_FALKORDB=1 DISABLE_NEPTUNE=1 $(PYTEST) tests/ -m "not integration"
 
 # Run format, lint, and test
 check: format lint test
