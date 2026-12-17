@@ -1093,3 +1093,59 @@ async def test_add_triplet_builds_dedupe_episode_when_caller_omits_it(
     assert passed.group_id == group_id
     assert passed.valid_at == edge.valid_at
     assert passed.uuid != ''
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('provide_episode', [False, True])
+async def test_add_triplet_duplicate_preserves_only_real_episode_ids(
+    mock_llm_client, mock_embedder, mock_cross_encoder_client, provide_episode
+):
+    driver = Mock(spec=GraphDriver)
+    driver._database = group_id
+    graphiti = Graphiti(
+        graph_driver=driver,
+        llm_runtime=make_llm_runtime(mock_llm_client),
+        embedder=mock_embedder,
+        cross_encoder=mock_cross_encoder_client,
+    )
+    source = EntityNode(name='Ada', group_id=group_id, name_embedding=[0.1])
+    target = EntityNode(name='London', group_id=group_id, name_embedding=[0.2])
+    now = datetime.now()
+    existing = EntityEdge(
+        group_id=group_id,
+        source_node_uuid=source.uuid,
+        target_node_uuid=target.uuid,
+        name='BORN_IN',
+        fact='Ada was born in London',
+        created_at=now,
+        fact_embedding=[0.3],
+        episodes=['prior'],
+    )
+    incoming = existing.model_copy(update={'uuid': 'incoming-edge', 'episodes': ['incoming']})
+    episode = None
+    expected = ['prior', 'incoming']
+    if provide_episode:
+        episode = EpisodicNode(
+            name='Biography',
+            group_id=group_id,
+            source=EpisodeType.text,
+            source_description='Biography',
+            content=incoming.fact,
+            valid_at=now,
+        )
+        expected.append(episode.uuid)
+
+    driver.entity_node_ops.get_by_uuid = AsyncMock(side_effect=[source, target] * 2)
+    driver.entity_edge_ops.get_by_uuid = AsyncMock(side_effect=EdgeNotFoundError(incoming.uuid))
+    with (
+        patch('graphiti_core.graphiti.get_episodes_by_uuids', new=AsyncMock()),
+        patch('graphiti_core.graphiti.gather_edge_candidates', return_value=[([existing], [])]),
+        patch('graphiti_core.graphiti.create_entity_edge_embeddings', new=AsyncMock()),
+        patch('graphiti_core.graphiti.create_entity_node_embeddings', new=AsyncMock()),
+        patch('graphiti_core.graphiti.add_nodes_and_edges_bulk', new_callable=AsyncMock) as save,
+    ):
+        for _ in range(2):
+            result = await graphiti.add_triplet(source, incoming, target, episode=episode)
+            assert result.edges[0].uuid == existing.uuid
+            assert result.edges[0].episodes == expected
+            assert save.await_args.args[4][0].episodes == expected
