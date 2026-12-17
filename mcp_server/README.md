@@ -202,7 +202,8 @@ embedder:
       api_key: "ollama"  # dummy key required
 ```
 
-Make sure Ollama is running locally with: `ollama serve`
+Run Ollama locally with `ollama serve`. Pull the models named in your configuration with
+`ollama pull <model>` before starting the MCP server.
 
 > [!IMPORTANT]
 > Graphiti relies on structured (JSON) output for entity/edge extraction and deduplication, and reliability varies on
