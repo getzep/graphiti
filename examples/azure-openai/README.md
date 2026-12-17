@@ -4,7 +4,7 @@ This example demonstrates how to use Graphiti with Azure OpenAI and Neo4j to bui
 
 ## Prerequisites
 
-- Python 3.10+
+- Python 3.11+
 - Neo4j database (running locally or remotely)
 - Azure OpenAI subscription with deployed models
 
