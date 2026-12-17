@@ -951,6 +951,9 @@ async def decide_edge_against_candidates(
 
     start = time()
 
+    related_edges = sorted(related_edges, key=lambda e: (e.fact, e.uuid))
+    existing_edges = sorted(existing_edges, key=lambda e: (e.fact, e.uuid))
+
     # Prepare context for LLM with continuous indexing
     related_edges_context = [{'idx': i, 'fact': edge.fact} for i, edge in enumerate(related_edges)]
 
