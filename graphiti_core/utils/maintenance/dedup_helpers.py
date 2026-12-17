@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import math
 import re
+import unicodedata
 from collections import defaultdict
 from collections.abc import Iterable
 from dataclasses import dataclass, field
@@ -47,11 +48,18 @@ def normalize_string_exact(name: str) -> str:
     return normalized.strip()
 
 
+def _is_fuzzy_token_char(ch: str) -> bool:
+    if ch == "'":
+        return True
+    category = unicodedata.category(ch)
+    return category[0] in ('L', 'N') or category in ('Mn', 'Mc')
+
+
 def normalize_name_for_fuzzy(name: str) -> str:
-    """Produce a fuzzier form that keeps alphanumerics and apostrophes for n-gram shingles."""
-    normalized = re.sub(r"[^a-z0-9' ]", ' ', normalize_string_exact(name))
-    normalized = normalized.strip()
-    return re.sub(r'[\s]+', ' ', normalized)
+    """Produce a fuzzier form that keeps Unicode alphanumerics, combining marks, and apostrophes for n-gram shingles."""
+    normalized = unicodedata.normalize('NFC', normalize_string_exact(name))
+    normalized = ''.join(ch if _is_fuzzy_token_char(ch) else ' ' for ch in normalized)
+    return ' '.join(normalized.split())
 
 
 def _name_entropy(normalized_name: str) -> float:
