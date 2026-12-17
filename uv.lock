@@ -1161,8 +1161,8 @@ requires-dist = [
     { name = "pytest-xdist", marker = "extra == 'dev'", specifier = ">=3.6.1" },
     { name = "python-dotenv", specifier = ">=1.0.1" },
     { name = "redis", marker = "python_full_version >= '3.12' and extra == 'falkordblite'", specifier = "<9" },
-    { name = "relate-db", marker = "extra == 'dev'", specifier = "==1.0.1" },
-    { name = "relate-db", marker = "extra == 'relate'", specifier = "==1.0.1" },
+    { name = "relate-db", marker = "extra == 'dev'", specifier = ">=1.0.1,<2.0.0" },
+    { name = "relate-db", marker = "extra == 'relate'", specifier = ">=1.0.1,<2.0.0" },
     { name = "ruff", marker = "extra == 'dev'", specifier = ">=0.7.1" },
     { name = "sentence-transformers", marker = "extra == 'sentence-transformers'", specifier = ">=3.2.1" },
     { name = "tenacity", specifier = ">=9.0.0" },
@@ -3758,15 +3758,15 @@ wheels = [
 
 [[package]]
 name = "relate-db"
-version = "1.0.1"
+version = "1.6.0"
 source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/e3/e2/efa661a67fd7c6189fd07157677265dc167419cb9c734ec1bc532ec41654/relate_db-1.0.1.tar.gz", hash = "sha256:1f08eb4e526bbf32fd614829b4eb5a7cee32c30c064e08bfface73b257bdd8c1", size = 4559462, upload-time = "2026-11-12T13:39:37.102Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/55/ae/3a56a7d00d8c39e744d52d2786460125582e79f7d549d86e27a88543307f/relate_db-1.6.0.tar.gz", hash = "sha256:153f0229b196c9dbb7835aab901d0899e2cbdaa5f675cbd127ce71bd9a270782", size = 7347365, upload-time = "2026-12-08T13:46:02.338Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/c3/3d/6af9de99e14ebfa1ab47e7363d9ffb3667a3fe86ad213148fa3aa8ad23b1/relate_db-1.0.1-cp39-abi3-macosx_10_12_x86_64.whl", hash = "sha256:7e5688561a1dd9e40c63257ed5cdbad464a2afd0e22b4d348057a06aa33a52ad", size = 9987684, upload-time = "2026-11-12T13:39:24.964Z" },
-    { url = "https://files.pythonhosted.org/packages/88/f5/199a9a567509d58b0b42d0e64f448cdb67bde2fad6a0dac509cf2a4b5978/relate_db-1.0.1-cp39-abi3-macosx_11_0_arm64.whl", hash = "sha256:0a5359d6fd3803c330240208963d1a15fcfecf3f2790e1df134d046f6e538c9b", size = 9204247, upload-time = "2026-11-12T13:39:27.304Z" },
-    { url = "https://files.pythonhosted.org/packages/19/98/f008bbf04c5ee9619c1e96abcc4efdefa376583f6665632e65344f908964/relate_db-1.0.1-cp39-abi3-manylinux2014_aarch64.manylinux_2_17_aarch64.whl", hash = "sha256:66c6babd4f7402e0e86c150f1b791788e8b56c4c449ac4c04cb5a5788ba5fea6", size = 9662018, upload-time = "2026-11-12T13:39:29.666Z" },
-    { url = "https://files.pythonhosted.org/packages/ea/d9/8defa020a133e2d5a78cf823170a64200d3d5eac403b74455db80f8857f4/relate_db-1.0.1-cp39-abi3-manylinux2014_x86_64.manylinux_2_17_x86_64.whl", hash = "sha256:b4cd31772085cd2cd8485e7334ab877d6218a6cf74bbcb35665efaa4a6c37c9a", size = 10281034, upload-time = "2026-11-12T13:39:31.978Z" },
-    { url = "https://files.pythonhosted.org/packages/ec/e0/1988c6a33f308f3bfa57c0cad97bcc24bbc42b566be0ee853e89e1893fa0/relate_db-1.0.1-cp39-abi3-win_amd64.whl", hash = "sha256:cae1e98c41420fac2d910b80ff0a38bfd2ac9cbaa206333eac3fd575e1dceec4", size = 9921219, upload-time = "2026-11-12T13:39:34.434Z" },
+    { url = "https://files.pythonhosted.org/packages/a5/08/f7343e37959e4ec3d4e90caa7f79b3c2ae60e085d105c70587c5350cd432/relate_db-1.6.0-cp39-abi3-macosx_10_12_x86_64.whl", hash = "sha256:d2c6f8e14dac275214d35dec4e72100a2d3368dddacdfb0c7e99486131bff317", size = 13185469, upload-time = "2026-12-08T13:45:51.888Z" },
+    { url = "https://files.pythonhosted.org/packages/85/5b/1445534ffd107b0bd25a68b44f64b15e68ce1d326c78c81676458e5b1ea9/relate_db-1.6.0-cp39-abi3-macosx_11_0_arm64.whl", hash = "sha256:91b99d0d72f37fb76faff5d93dd7cb9767987da945c3a2817dc810b12dd80c8f", size = 12252938, upload-time = "2026-12-08T13:45:54.204Z" },
+    { url = "https://files.pythonhosted.org/packages/6c/33/e4c55e9470faab532e36ea4d981a16a241422143b9bc65a25c31f3770402/relate_db-1.6.0-cp39-abi3-manylinux2014_aarch64.manylinux_2_17_aarch64.whl", hash = "sha256:c1c6cb3302603332b143637b3f1fb7131b420ea6cff926abe6252064d6e58bb2", size = 12934972, upload-time = "2026-12-08T13:45:56.154Z" },
+    { url = "https://files.pythonhosted.org/packages/e5/64/31ed61ff3c3af6237f20508abe41046d3c2dd3853182e09116a311797b1b/relate_db-1.6.0-cp39-abi3-manylinux2014_x86_64.manylinux_2_17_x86_64.whl", hash = "sha256:303f616148e134159bbfd300ef27103ffc6660539b9fa86add4cec05c02c6d73", size = 13604850, upload-time = "2026-12-08T13:45:58.068Z" },
+    { url = "https://files.pythonhosted.org/packages/57/84/5d92a79510ef4576760a7395ecc644a914c25b5cbe71dd581b3f990dde4c/relate_db-1.6.0-cp39-abi3-win_amd64.whl", hash = "sha256:8190439c987cd8bfb4ef117ad7155d28371714d80f5093ad0f895eac36fce92a", size = 13386612, upload-time = "2026-12-08T13:46:00.23Z" },
 ]
 
 [[package]]
