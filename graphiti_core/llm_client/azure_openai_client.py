@@ -63,28 +63,25 @@ class AzureOpenAILLMClient(BaseOpenAIClient):
     ):
         """Create a structured completion using Azure OpenAI.
 
-        For reasoning models (GPT-5 and o3): uses responses.parse API
+        For reasoning models (GPT-5 and o3): uses responses.create with a strict schema
         For regular models (GPT-4o, etc): uses chat.completions with response_format
         """
         supports_reasoning = self._is_reasoning_model(model)
 
         if supports_reasoning:
-            # Use responses.parse for reasoning models (o3, gpt-5)
+            # Use the Responses API with a strict schema for reasoning models (o3, gpt-5)
             request_kwargs = {
                 'model': model,
                 'input': messages,
                 'max_output_tokens': max_tokens,
-                'text_format': response_model,  # type: ignore
+                'text': self._structured_text_param(response_model, verbosity or None),
             }
 
             effort = self._resolve_reasoning_effort(model, reasoning)
             if effort:
                 request_kwargs['reasoning'] = {'effort': effort}  # type: ignore
 
-            if verbosity:
-                request_kwargs['text'] = {'verbosity': verbosity}  # type: ignore
-
-            return await self.client.responses.parse(**request_kwargs)
+            return await self.client.responses.create(**request_kwargs)
         else:
             # Use beta.chat.completions.parse for non-reasoning models (gpt-4o, etc.)
             # Azure's v1 compatibility endpoint doesn't fully support responses.parse
@@ -127,9 +124,11 @@ class AzureOpenAILLMClient(BaseOpenAIClient):
     def _handle_structured_response(self, response: Any) -> dict[str, Any]:
         """Handle structured response parsing for both reasoning and non-reasoning models.
 
-        For reasoning models (responses.parse): uses response.output_text
+        For reasoning models (responses.create): uses response.output_text
         For regular models (beta.chat.completions.parse): uses response.choices[0].message.parsed
         """
+        self._check_truncation(response)
+
         # Check if this is a ParsedChatCompletion (from beta.chat.completions.parse)
         if hasattr(response, 'choices') and response.choices:
             # Standard ParsedChatCompletion format
@@ -142,7 +141,7 @@ class AzureOpenAILLMClient(BaseOpenAIClient):
             else:
                 raise Exception(f'Invalid response from LLM: {response.model_dump()}')
         elif hasattr(response, 'output_text'):
-            # Reasoning model response format (responses.parse)
+            # Reasoning model response format (responses.create)
             response_object = response.output_text
             if response_object:
                 return json.loads(response_object)
