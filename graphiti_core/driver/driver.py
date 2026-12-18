@@ -47,6 +47,7 @@ class GraphProvider(Enum):
     FALKORDB = 'falkordb'
     NEPTUNE = 'neptune'
     RELATE = 'relate'
+    HELIXDB = 'helixdb'
 
 
 class GraphDriverSession(ABC):
