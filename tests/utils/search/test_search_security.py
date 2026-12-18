@@ -26,7 +26,7 @@ def test_node_search_filter_constructor_keeps_valid_label_expression():
 
     filter_queries, filter_params = node_search_filter_query_constructor(filters)
 
-    assert filter_queries == ['n:Person|Organization']
+    assert filter_queries == ['(n:Person OR n:Organization)']
     assert filter_params == {}
 
 
