@@ -1,9 +1,15 @@
 """Edge return queries return the stored endpoint UUIDs and edge properties."""
 
+from datetime import datetime, timezone
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
+
 import pytest
 
 from graphiti_core.driver.driver import GraphProvider
+from graphiti_core.driver.operations.search_ops import SearchOperations
 from graphiti_core.models.edges.edge_db_queries import get_entity_edge_return_query
+from graphiti_core.search.search_filters import SearchFilters
 
 
 def test_neo4j_uses_start_end_node():
@@ -51,3 +57,43 @@ def test_entity_edge_return_query_selects_reference_time(provider):
         'invalid_at AS invalid_at',
     ):
         assert field in query
+
+
+@pytest.mark.asyncio
+async def test_neptune_edge_similarity_search_returns_reference_time():
+    """The Neptune similarity path hand-wrote its RETURN projection and omitted
+    reference_time, so edges found by similarity search always read back with
+    reference_time=None even though it is stored (see #1661)."""
+    reference_time = datetime(2024, 12, 9, tzinfo=timezone.utc)
+    record = {
+        'uuid': 'edge-1',
+        'source_node_uuid': 'source-1',
+        'target_node_uuid': 'target-1',
+        'group_id': 'g1',
+        'created_at': reference_time,
+        'name': 'RELATES_TO',
+        'fact': 'source relates to target',
+        'episodes': ['episode-1'],
+        'expired_at': None,
+        'valid_at': None,
+        'invalid_at': None,
+        'reference_time': reference_time,
+        'attributes': {},
+    }
+    driver = SimpleNamespace(
+        provider=GraphProvider.NEPTUNE,
+        execute_query=AsyncMock(
+            side_effect=[
+                ([{'id': 1, 'embedding': '1.0,0.0'}], None, None),
+                ([record], None, None),
+            ]
+        ),
+    )
+
+    edges = await SearchOperations().edge_similarity_search(
+        driver, [1.0, 0.0], SearchFilters(), min_score=0.0
+    )
+
+    second_query = driver.execute_query.await_args_list[1].args[0]
+    assert 'reference_time AS reference_time' in second_query
+    assert edges[0].reference_time == reference_time
