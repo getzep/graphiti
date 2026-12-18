@@ -25,9 +25,10 @@ from dotenv import load_dotenv
 from openai import AsyncOpenAI
 
 from graphiti_core import Graphiti
+from graphiti_core.cross_encoder.openai_reranker_client import OpenAIRerankerClient
 from graphiti_core.driver.neo4j_driver import Neo4jDriver
 from graphiti_core.embedder.azure_openai import AzureOpenAIEmbedderClient
-from graphiti_core.llm_client import LLMRuntime, LLMTransport
+from graphiti_core.llm_client import LLMConfig, LLMRuntime, LLMTransport
 from graphiti_core.llm_client.azure_openai_client import AzureOpenAILLMClient
 from graphiti_core.nodes import EpisodeType
 from graphiti_core.search.search_config import Reranker
@@ -91,11 +92,16 @@ async def main():
         azure_client=azure_client, model=azure_embedding_deployment
     )
 
+    cross_encoder = OpenAIRerankerClient(
+        config=LLMConfig(model=azure_deployment), client=azure_client
+    )
+
     # Initialize Graphiti with Neo4j connection and Azure OpenAI clients
     graphiti = Graphiti(
         graph_driver=Neo4jDriver(neo4j_uri, neo4j_user, neo4j_password),
         llm_runtime=llm_runtime,
         embedder=embedder_client,
+        cross_encoder=cross_encoder,
     )
     group_id = 'azure-openai-example'
 
