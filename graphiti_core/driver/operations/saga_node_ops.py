@@ -158,7 +158,7 @@ class SagaNodeOperations(ABC):
         limit: int,
         after_uuid: str | None = None,
     ) -> list[dict[str, Any]]:
-        if since is not None:
+        if since is not None and after_uuid is not None:
             records, _, _ = await executor.execute_query(
                 """
                 MATCH (s:Saga {uuid: $saga_uuid, group_id: $group_id})
@@ -174,6 +174,29 @@ class SagaNodeOperations(ABC):
                 group_id=group_id,
                 since=since,
                 after_uuid=after_uuid,
+                limit=limit,
+                routing_='r',
+            )
+        elif since is not None:
+            # Legacy sagas saved before last_summarized_episode_uuid existed have
+            # after_uuid=None. Include episodes tied with `since` so any previously
+            # deferred episodes at that timestamp are recovered; once summarized,
+            # last_summarized_episode_uuid is persisted and subsequent runs use the
+            # strict composite (created_at, uuid) cursor above.
+            records, _, _ = await executor.execute_query(
+                """
+                MATCH (s:Saga {uuid: $saga_uuid, group_id: $group_id})
+                      -[:HAS_EPISODE]->(e:Episodic {group_id: $group_id})
+                WHERE e.group_id = s.group_id AND e.created_at IS NOT NULL
+                      AND e.created_at >= $since
+                RETURN e.content AS content, e.valid_at AS valid_at, e.created_at AS created_at,
+                       e.uuid AS uuid
+                ORDER BY e.created_at ASC, e.uuid ASC
+                LIMIT $limit
+                """,
+                saga_uuid=saga_uuid,
+                group_id=group_id,
+                since=since,
                 limit=limit,
                 routing_='r',
             )

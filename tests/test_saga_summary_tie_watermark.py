@@ -34,16 +34,15 @@ def _make_graphiti(episodes, saga, llm):
         seek_calls.append({'since': since, 'after_uuid': after_uuid, 'limit': limit})
         ordered = sorted(episodes, key=lambda episode: (episode['created_at'], episode['uuid']))
         if since is not None:
-            ordered = [
-                episode
-                for episode in ordered
-                if episode['created_at'] > since
-                or (
-                    episode['created_at'] == since
-                    and after_uuid is not None
-                    and episode['uuid'] > after_uuid
-                )
-            ]
+            if after_uuid is not None:
+                ordered = [
+                    episode
+                    for episode in ordered
+                    if episode['created_at'] > since
+                    or (episode['created_at'] == since and episode['uuid'] > after_uuid)
+                ]
+            else:
+                ordered = [episode for episode in ordered if episode['created_at'] >= since]
         return [dict(episode, content=episode['content'][:]) for episode in ordered[:limit]]
 
     driver = SimpleNamespace(_database='graph-1')
@@ -117,18 +116,21 @@ async def test_saga_summary_picks_up_episode_tied_with_watermark():
     assert len(llm.calls) == 2
 
 
-async def test_legacy_saga_without_uuid_watermark_keeps_strict_created_at_filter():
+async def test_legacy_saga_without_uuid_watermark_recovers_tied_episodes():
+    """A pre-upgrade saga with last_summarized_at set and no uuid cursor must
+    recover deferred episodes tied with the watermark, then stop repeating once
+    the uuid cursor is populated."""
     created_at = _dt(5)
     episodes = [
         {
             'uuid': 'episode-a',
-            'content': 'alpha',
+            'content': 'alpha ' + ('a' * 60_000),
             'valid_at': _dt(1),
             'created_at': created_at,
         },
         {
             'uuid': 'episode-b',
-            'content': 'beta',
+            'content': 'beta ' + ('b' * 60_000),
             'valid_at': _dt(2),
             'created_at': created_at,
         },
@@ -138,18 +140,51 @@ async def test_legacy_saga_without_uuid_watermark_keeps_strict_created_at_filter
         name='test saga',
         group_id='graph-1',
         created_at=_dt(0),
+        summary='prior summary covering alpha',
         last_summarized_at=created_at,
         last_summarized_episode_uuid=None,
     )
     llm = _RecordingLLM()
     graphiti, seek_calls, _saved = _make_graphiti(episodes, saga, llm)
 
+    # First run after upgrade uses >= since to backfill the uuid cursor.
     await graphiti.summarize_saga('saga-1', group_id='graph-1')
+    assert len(llm.calls) == 1
+    assert 'alpha' in llm.calls[0] and 'beta' not in llm.calls[0]
+    assert seek_calls[0] == {'since': created_at, 'after_uuid': None, 'limit': 20}
+    assert saga.last_summarized_at == created_at
+    assert saga.last_summarized_episode_uuid == 'episode-a'
 
-    assert llm.calls == []
-    assert seek_calls[0]['since'] == created_at
-    assert seek_calls[0]['after_uuid'] is None
-    assert saga.summary == ''
+    # Second run uses the composite (created_at, uuid) cursor and recovers beta.
+    await graphiti.summarize_saga('saga-1', group_id='graph-1')
+    assert len(llm.calls) == 2
+    assert 'beta' in llm.calls[1] and 'alpha' not in llm.calls[1]
+    assert seek_calls[1] == {
+        'since': created_at,
+        'after_uuid': 'episode-a',
+        'limit': 20,
+    }
+    assert saga.last_summarized_at == created_at
+    assert saga.last_summarized_episode_uuid == 'episode-b'
+
+    # Third run sees no remaining episodes.
+    await graphiti.summarize_saga('saga-1', group_id='graph-1')
+    assert len(llm.calls) == 2
+
+
+async def test_get_episodes_for_summary_uses_gte_when_after_uuid_is_none():
+    executor = SimpleNamespace(execute_query=AsyncMock(return_value=([], None, None)))
+    operations = Neo4jSagaNodeOperations()
+
+    await operations.get_episodes_for_summary(
+        executor, 'saga-1', 'graph-1', _dt(5), 20, after_uuid=None
+    )
+
+    query = executor.execute_query.await_args.args[0]
+    assert 'e.created_at >= $since' in query
+    assert 'ORDER BY e.created_at ASC, e.uuid ASC' in query
+    assert 'e.uuid AS uuid' in query
+    assert 'after_uuid' not in executor.execute_query.await_args.kwargs
 
 
 async def test_get_episodes_for_summary_uses_uuid_tiebreaker():
