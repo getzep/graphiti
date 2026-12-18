@@ -37,6 +37,17 @@ def create_gemini_embedding(multiplier: float = 0.1, dimension: int = 1536) -> M
     return mock_embedding
 
 
+def create_gemini_batch_result(*values_lists: list[float] | None) -> MagicMock:
+    """Create a mock Gemini embeddings response from the given values lists."""
+    mock_result = MagicMock()
+    mock_result.embeddings = []
+    for values in values_lists:
+        mock_embedding = MagicMock()
+        mock_embedding.values = values
+        mock_result.embeddings.append(mock_embedding)
+    return mock_result
+
+
 @pytest.fixture
 def mock_gemini_response() -> MagicMock:
     """Create a mock Gemini embeddings response."""
@@ -361,6 +372,39 @@ class TestGeminiEmbedderCreateBatch:
             await gemini_embedder.create_batch(input_batch)
 
         assert 'Empty embedding values returned' in str(exc_info.value)
+
+    @pytest.mark.asyncio
+    async def test_create_batch_fallback_discards_partial_batch_results(
+        self, gemini_embedder: GeminiEmbedder, mock_gemini_client: Any
+    ) -> None:
+        """Test that a failed batch does not keep the vectors validated before the failure."""
+        gemini_embedder.batch_size = 2
+        mock_gemini_client.aio.models.embed_content.side_effect = [
+            create_gemini_batch_result([10.0], None),  # Batch fails on the second embedding
+            create_gemini_batch_result([1.0]),  # Individual retry for 'Input 1'
+            create_gemini_batch_result([2.0]),  # Individual retry for 'Input 2'
+        ]
+
+        result = await gemini_embedder.create_batch(['Input 1', 'Input 2'])
+
+        assert result == [[1.0], [2.0]]
+
+    @pytest.mark.asyncio
+    async def test_create_batch_fallback_keeps_completed_batches(
+        self, gemini_embedder: GeminiEmbedder, mock_gemini_client: Any
+    ) -> None:
+        """Test that a failed batch keeps the results of batches completed before it."""
+        gemini_embedder.batch_size = 2
+        mock_gemini_client.aio.models.embed_content.side_effect = [
+            create_gemini_batch_result([1.0], [2.0]),  # First batch succeeds
+            create_gemini_batch_result([30.0], None),  # Second batch fails
+            create_gemini_batch_result([3.0]),  # Individual retry for 'Input 3'
+            create_gemini_batch_result([4.0]),  # Individual retry for 'Input 4'
+        ]
+
+        result = await gemini_embedder.create_batch(['Input 1', 'Input 2', 'Input 3', 'Input 4'])
+
+        assert result == [[1.0], [2.0], [3.0], [4.0]]
 
     @pytest.mark.asyncio
     @patch('google.genai.Client')
