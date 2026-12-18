@@ -98,6 +98,31 @@ async def test_shared_search_rejects_invalid_group_ids():
         )
 
 
+def test_node_search_filter_constructor_skips_empty_node_labels():
+    """An empty node_labels list must not emit a filter clause.
+
+    Before the fix, ``SearchFilters(node_labels=[])`` passed the
+    ``is not None`` guard and produced ``n:`` (no labels after the colon),
+    which is a Cypher syntax error.
+    """
+    filters = SearchFilters(node_labels=[])
+
+    filter_queries, filter_params = node_search_filter_query_constructor(filters)
+
+    assert filter_queries == []
+    assert filter_params == {}
+
+
+def test_edge_search_filter_constructor_skips_empty_node_labels():
+    """An empty node_labels list must not emit a label filter on edge endpoints."""
+    filters = SearchFilters(node_labels=[])
+
+    filter_queries, filter_params = edge_search_filter_query_constructor(filters)
+
+    assert filter_queries == []
+    assert filter_params == {}
+
+
 def test_falkordb_fulltext_query_escapes_underscore_group_id():
     built = build_falkor_fulltext_query('hello', ['_'])
     assert '@group_id:"\\_"' in built
