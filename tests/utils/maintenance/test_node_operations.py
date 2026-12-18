@@ -538,6 +538,40 @@ def test_build_candidate_indexes_populates_structures():
 def test_normalize_helpers():
     assert normalize_string_exact('  Alice   Smith ') == 'alice smith'
     assert normalize_name_for_fuzzy('Alice-Smith!') == 'alice smith'
+    assert normalize_name_for_fuzzy('foo_bar') == 'foo bar'
+    assert normalize_name_for_fuzzy("O'Connor's Café") == "o'connor's café"
+    assert normalize_name_for_fuzzy('北京大学') == '北京大学'
+    assert normalize_name_for_fuzzy('北京大学（海淀）') == '北京大学 海淀'
+    assert normalize_name_for_fuzzy('Université de Montréal') == 'université de montréal'
+    assert (
+        normalize_name_for_fuzzy('Universite\u0301 de Montre\u0301al') == 'université de montréal'
+    )
+
+
+def test_resolve_with_similarity_fuzzy_matches_non_ascii_names():
+    chinese_candidate = EntityNode(
+        name='北京大学人工智能研究院', group_id='group', labels=['Entity']
+    )
+    chinese_extracted = EntityNode(
+        name='北京大学-人工智能研究院', group_id='group', labels=['Entity']
+    )
+    french_candidate = EntityNode(
+        name='Université de Montréal', group_id='group', labels=['Entity']
+    )
+    french_extracted = EntityNode(
+        name='Universite\u0301 de Montre\u0301al!', group_id='group', labels=['Entity']
+    )
+
+    indexes = build_candidate_indexes([chinese_candidate, french_candidate])
+    state = DedupResolutionState(resolved_nodes=[None, None], uuid_map={}, unresolved_indices=[])
+
+    _resolve_with_similarity([chinese_extracted, french_extracted], indexes, state)
+
+    assert state.resolved_nodes[0] is not None
+    assert state.resolved_nodes[0].uuid == chinese_candidate.uuid
+    assert state.resolved_nodes[1] is not None
+    assert state.resolved_nodes[1].uuid == french_candidate.uuid
+    assert state.unresolved_indices == []
 
 
 def test_name_entropy_variants():
