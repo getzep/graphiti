@@ -1426,7 +1426,9 @@ class Graphiti:
         group_id : str
             An id for the graph partition the episode is a part of.
         uuid : str | None
-            Optional uuid of the episode.
+            Optional uuid of the episode. If provided and the episode exists in the graph,
+            it will be reprocessed. If provided but not found, a new episode will be created
+            with the supplied uuid. If omitted, a new uuid will be generated.
         entity_types : dict[str, BaseModel] | None
             Optional. Dictionary mapping entity type names to their Pydantic model definitions.
         excluded_entity_types : list[str] | None
@@ -1536,11 +1538,19 @@ class Graphiti:
                     )
                 )
 
-                # Get or create episode
-                episode = (
-                    await get_episode_by_uuid(driver, uuid, group_id=group_id)
-                    if uuid is not None
-                    else EpisodicNode(
+                # Get or create episode. A supplied uuid that already exists in the
+                # graph reprocesses that episode; a uuid not yet in the graph creates
+                # the episode under the supplied uuid, so callers can pre-assign episode uuids.
+                episode = None
+                if uuid is not None:
+                    try:
+                        episode = await get_episode_by_uuid(driver, uuid, group_id=group_id)
+                    except NodeNotFoundError:
+                        logger.info(
+                            f'Episode {uuid} not found in graph; creating it with the supplied uuid'
+                        )
+                if episode is None:
+                    episode = EpisodicNode(
                         name=name,
                         group_id=group_id,
                         labels=[],
@@ -1550,7 +1560,8 @@ class Graphiti:
                         created_at=now,
                         valid_at=reference_time,
                     )
-                )
+                    if uuid is not None:
+                        episode.uuid = uuid
 
                 edge_type_map_default = default_edge_type_map(edge_types)
 
