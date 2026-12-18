@@ -1051,7 +1051,7 @@ wheels = [
 
 [[package]]
 name = "graphiti-core"
-version = "1.0.0rc1"
+version = "1.0.1"
 source = { editable = "." }
 dependencies = [
     { name = "certifi" },
