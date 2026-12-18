@@ -1539,9 +1539,9 @@ async def _build_saga_links(
     driver = clients.driver
     now = unit.created_at
     if unit.bulk:
-        episodes = sorted(unit.episodes, key=lambda episode: episode.valid_at)
+        episodes = sorted(unit.episodes, key=lambda episode: ensure_utc(episode.valid_at))
         valid_ats = [episode.valid_at for episode in episodes if episode.valid_at is not None]
-        saga_created_at = min(valid_ats) if valid_ats else now
+        saga_created_at = min(valid_ats, key=ensure_utc) if valid_ats else now
         current_episode_uuid = ''
         previous_episode_uuid = None
     else:

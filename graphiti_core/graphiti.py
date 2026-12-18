@@ -1921,7 +1921,7 @@ class Graphiti:
                         # reference time in the bulk, so created_at reflects the
                         # episode window rather than the time this run started.
                         valid_ats = [ep.valid_at for ep in episodes if ep.valid_at is not None]
-                        saga_created_at = min(valid_ats) if valid_ats else now
+                        saga_created_at = min(valid_ats, key=ensure_utc) if valid_ats else now
                         saga_node = await self._get_or_create_saga(
                             saga, group_id, saga_created_at, driver=driver
                         )
@@ -1929,7 +1929,7 @@ class Graphiti:
                         saga_node = saga
 
                     # Sort episodes by valid_at to create NEXT_EPISODE chain in correct order
-                    sorted_episodes = sorted(episodes, key=lambda e: e.valid_at)
+                    sorted_episodes = sorted(episodes, key=lambda e: ensure_utc(e.valid_at))
 
                     # Find the most recent episode already in the saga
                     previous_episode_uuid = await self._saga_get_previous_episode_uuid(
