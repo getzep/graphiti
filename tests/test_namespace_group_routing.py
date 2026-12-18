@@ -1,3 +1,4 @@
+from datetime import UTC, datetime
 from types import SimpleNamespace
 
 import pytest
@@ -74,3 +75,52 @@ async def test_grouped_namespace_keeps_concatenation_when_limit_is_none():
     items = await namespace.get_by_group_ids(['group-a', 'group-b'])
 
     assert [item.uuid for item in items] == ['f', 'd', 'e', 'c']
+
+
+@route_grouped_namespace
+class EpisodeNamespace:
+    def __init__(
+        self, driver: FakeFalkorDriver, episodes_by_group: dict[str, list[SimpleNamespace]]
+    ):
+        self._driver = driver
+        self._episodes_by_group = episodes_by_group
+
+    async def retrieve_episodes(
+        self,
+        reference_time: datetime,
+        last_n: int = 3,
+        *,
+        group_ids: list[str],
+    ):
+        # Like the episode operations: the last_n most recent episodes, newest first.
+        episodes = [
+            episode
+            for episode in self._episodes_by_group[group_ids[0]]
+            if episode.valid_at <= reference_time
+        ]
+        return sorted(episodes, key=lambda episode: episode.valid_at, reverse=True)[:last_n]
+
+
+def _episode(uuid: str, day: int) -> SimpleNamespace:
+    timestamp = datetime(2025, 1, day, tzinfo=UTC)
+    return SimpleNamespace(uuid=uuid, valid_at=timestamp, created_at=timestamp)
+
+
+@pytest.mark.asyncio
+async def test_grouped_namespace_applies_last_n_across_groups():
+    namespace = EpisodeNamespace(
+        FakeFalkorDriver(),
+        {
+            'group-a': [_episode('a1', 1), _episode('a2', 2), _episode('a5', 5)],
+            'group-b': [_episode('b3', 3), _episode('b4', 4), _episode('b6', 6)],
+        },
+    )
+    reference_time = datetime(2025, 2, 1, tzinfo=UTC)
+
+    two = await namespace.retrieve_episodes(
+        reference_time, last_n=2, group_ids=['group-a', 'group-b']
+    )
+    default = await namespace.retrieve_episodes(reference_time, group_ids=['group-a', 'group-b'])
+
+    assert [episode.uuid for episode in two] == ['b6', 'a5']
+    assert [episode.uuid for episode in default] == ['b6', 'a5', 'b4']
