@@ -9,7 +9,7 @@ from graphiti_core.driver.driver import GraphDriver, GraphProvider
 from graphiti_core.embedder.client import EmbedderClient
 from graphiti_core.graphiti import Graphiti
 from graphiti_core.helpers import semaphore_gather
-from graphiti_core.llm_client.client import LLMClient
+from graphiti_core.llm_client import LLMRuntime
 
 
 @pytest.mark.parametrize('error_type', [RuntimeError, asyncio.CancelledError])
@@ -39,14 +39,14 @@ async def test_search_drains_sibling_queries_on_failure(monkeypatch, error_type)
     embedder.create.return_value = [0.1, 0.2]
     graphiti = Graphiti(
         graph_driver=driver,
-        llm_client=Mock(spec=LLMClient),
+        llm_runtime=Mock(spec=LLMRuntime),
         embedder=embedder,
         cross_encoder=Mock(spec=CrossEncoderClient),
     )
 
     try:
         with pytest.raises(error_type) as exc_info:
-            await graphiti.search('where does Alice work?')
+            await graphiti.search('where does Alice work?', group_ids=['example'])
 
         assert exc_info.value is error
         assert sibling_closed.is_set()

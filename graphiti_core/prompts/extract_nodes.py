@@ -14,15 +14,32 @@ See the License for the specific language governing permissions and
 limitations under the License.
 """
 
-from typing import Any, Protocol, TypedDict
+from abc import ABC, abstractmethod
+from typing import Any
 
 from pydantic import BaseModel, Field
 
 from graphiti_core.utils.text_utils import MAX_SUMMARY_CHARS
 
-from .models import Message, PromptFunction, PromptVersion
+from .models import ChatPrompt, Message
 from .prompt_helpers import to_prompt_json
-from .snippets import summary_instructions
+
+_SUMMARY_GUIDELINES = f"""Guidelines:
+        1. Output only factual content. Never explain what you're doing, why, or mention limitations or constraints.
+        2. Only use the provided messages, entity, and entity context to set attribute values.
+        3. Keep the summary information-dense and entity-specific. STATE FACTS DIRECTLY IN UNDER {MAX_SUMMARY_CHARS} CHARACTERS.
+        4. Preserve all materially relevant names, roles, places, dates, counts, and temporal qualifiers that are explicitly supported.
+        5. Prefer compact factual sentences over vague thematic phrasing or meta-language.
+        6. When the durable fact is the content of what was said, state the content directly instead of narrating that it was said.
+        7. Use communication verbs only when the act of speaking, asking, sharing, presenting, announcing, or telling is itself the important fact.
+        8. Never use filler verbs like "mentioned", "described", "stated", "reported", "noted", "discussed", "referenced", or "indicated" unless the communication act itself is the fact.
+        9. Include temporal anchors when the messages provide them and they help ground the fact.
+        10. Begin with the entity name or a direct fact, not with "A", "An", "The", or "This is" unless that wording is part of the entity name.
+
+        Example summary:
+        BAD: "The context shows John ordered pizza. Due to length constraints, other details are omitted from this summary."
+        GOOD: "John ordered pepperoni pizza from Mario's at 7:30 PM and had it delivered to the office."
+        """
 
 
 class ExtractedEntity(BaseModel):
@@ -42,10 +59,6 @@ class ExtractedEntities(BaseModel):
     extracted_entities: list[ExtractedEntity] = Field(..., description='List of extracted entities')
 
 
-class EntitySummary(BaseModel):
-    summary: str = Field(..., description='Summary of the entity')
-
-
 class SummarizedEntity(BaseModel):
     name: str = Field(..., description='Name of the entity being summarized')
     summary: str = Field(..., description='Updated summary for the entity')
@@ -56,28 +69,6 @@ class SummarizedEntities(BaseModel):
         ...,
         description='List of entity summaries. Only include entities that need summary updates.',
     )
-
-
-class Prompt(Protocol):
-    extract_message: PromptVersion
-    extract_json: PromptVersion
-    extract_text: PromptVersion
-    classify_nodes: PromptVersion
-    extract_attributes: PromptVersion
-    extract_summary: PromptVersion
-    extract_summaries_batch: PromptVersion
-    extract_entity_summaries_from_episodes: PromptVersion
-
-
-class Versions(TypedDict):
-    extract_message: PromptFunction
-    extract_json: PromptFunction
-    extract_text: PromptFunction
-    classify_nodes: PromptFunction
-    extract_attributes: PromptFunction
-    extract_summary: PromptFunction
-    extract_summaries_batch: PromptFunction
-    extract_entity_summaries_from_episodes: PromptFunction
 
 
 def extract_message(context: dict[str, Any]) -> list[Message]:
@@ -344,42 +335,6 @@ Do NOT extract: "pic" (generic media noun), "event" (generic event noun), "baske
     ]
 
 
-def classify_nodes(context: dict[str, Any]) -> list[Message]:
-    sys_prompt = (
-        'You are an entity classification specialist. '
-        'NEVER assign types not listed in ENTITY TYPES.'
-    )
-
-    user_prompt = f"""
-<PREVIOUS MESSAGES>
-{to_prompt_json([ep for ep in context['previous_episodes']])}
-</PREVIOUS MESSAGES>
-
-<CURRENT MESSAGE>
-{context['episode_content']}
-</CURRENT MESSAGE>
-
-<EXTRACTED ENTITIES>
-{context['extracted_entities']}
-</EXTRACTED ENTITIES>
-
-<ENTITY TYPES>
-{context['entity_types']}
-</ENTITY TYPES>
-
-Given the above conversation, extracted entities, and provided entity types and their descriptions, classify the extracted entities.
-
-Guidelines:
-1. Each entity must have exactly one type.
-2. NEVER use types not listed in ENTITY TYPES.
-3. If none of the provided entity types accurately classify an extracted entity, the type should be set to None.
-"""
-    return [
-        Message(role='system', content=sys_prompt),
-        Message(role='user', content=user_prompt),
-    ]
-
-
 def extract_attributes(context: dict[str, Any]) -> list[Message]:
     return [
         Message(
@@ -428,6 +383,9 @@ HARD RULES — violating any of these is a failure:
 6. NEVER infer attribute values from the entity's name, from related entities, from
    generic world knowledge, or from prior summaries. Only verbatim or directly normalized
    text from MESSAGES qualifies as a new value.
+   Exception: for name-part fields such as first_name, last_name, given_name, or family_name,
+   a full person name explicitly present in MESSAGES is sufficient evidence to extract the
+   corresponding part. Do not use ENTITY.name alone unless the same name also appears in MESSAGES.
 
 7. If MESSAGES contain no information about an attribute, leave the existing entity
    value unchanged. If the entity has no existing value, the field is null.
@@ -464,33 +422,6 @@ BAD  → "phones": "Worked with Lin and Marco on the Q3 launch..."   (off-topic 
     ]
 
 
-def extract_summary(context: dict[str, Any]) -> list[Message]:
-    return [
-        Message(
-            role='system',
-            content='You are a helpful assistant that extracts entity summaries from the provided text.',
-        ),
-        Message(
-            role='user',
-            content=f"""
-        Given the MESSAGES and the ENTITY, update the summary that combines relevant information about the entity
-        from the messages and relevant information from the existing summary. Summary must be under {MAX_SUMMARY_CHARS} characters.
-
-        {summary_instructions}
-
-        <MESSAGES>
-        {to_prompt_json(context['previous_episodes'])}
-        {to_prompt_json(context['episode_content'])}
-        </MESSAGES>
-
-        <ENTITY>
-        {context['node']}
-        </ENTITY>
-        """,
-        ),
-    ]
-
-
 def _entity_type_descriptions_section(context: dict[str, Any]) -> str:
     """Build an optional prompt section with entity type descriptions."""
     descriptions = context.get('entity_type_descriptions')
@@ -518,7 +449,7 @@ def extract_summaries_batch(context: dict[str, Any]) -> list[Message]:
 Given the MESSAGES and a list of ENTITIES, generate an updated summary for each entity that needs one.
 Each summary must be under {MAX_SUMMARY_CHARS} characters.
 
-{summary_instructions}
+{_SUMMARY_GUIDELINES}
 
 <MESSAGES>
 {to_prompt_json(context['previous_episodes'])}
@@ -537,8 +468,6 @@ If an entity has no relevant information in the messages and no existing summary
     ]
 
 
-# NOTE: This prompt is semantically mirrored in the Go async summary worker at
-# src/lib/graphsummary/processor.go (entitySummarySystemPrompt). Keep both in sync.
 _entity_episode_summary_system_prompt = """You maintain detailed, information-dense entity memories from episode text.
 
 Use ONLY facts explicitly stated in EPISODES and durable facts already present in EXISTING_SUMMARY.
@@ -642,13 +571,41 @@ If an entity has no relevant information in the episodes and no existing summary
     ]
 
 
-versions: Versions = {
-    'extract_message': extract_message,
-    'extract_json': extract_json,
-    'extract_text': extract_text,
-    'extract_summary': extract_summary,
-    'extract_summaries_batch': extract_summaries_batch,
-    'extract_entity_summaries_from_episodes': extract_entity_summaries_from_episodes,
-    'classify_nodes': classify_nodes,
-    'extract_attributes': extract_attributes,
-}
+class ExtractNodesPrompts(ABC):
+    @abstractmethod
+    def extract_message(self, context: dict[str, Any]) -> ChatPrompt: ...
+
+    @abstractmethod
+    def extract_json(self, context: dict[str, Any]) -> ChatPrompt: ...
+
+    @abstractmethod
+    def extract_text(self, context: dict[str, Any]) -> ChatPrompt: ...
+
+    @abstractmethod
+    def extract_attributes(self, context: dict[str, Any]) -> ChatPrompt: ...
+
+    @abstractmethod
+    def extract_summaries_batch(self, context: dict[str, Any]) -> ChatPrompt: ...
+
+    @abstractmethod
+    def extract_entity_summaries_from_episodes(self, context: dict[str, Any]) -> ChatPrompt: ...
+
+
+class DefaultExtractNodesPrompts(ExtractNodesPrompts):
+    def extract_message(self, context: dict[str, Any]) -> ChatPrompt:
+        return ChatPrompt.from_messages(extract_message(context))
+
+    def extract_json(self, context: dict[str, Any]) -> ChatPrompt:
+        return ChatPrompt.from_messages(extract_json(context))
+
+    def extract_text(self, context: dict[str, Any]) -> ChatPrompt:
+        return ChatPrompt.from_messages(extract_text(context))
+
+    def extract_attributes(self, context: dict[str, Any]) -> ChatPrompt:
+        return ChatPrompt.from_messages(extract_attributes(context))
+
+    def extract_summaries_batch(self, context: dict[str, Any]) -> ChatPrompt:
+        return ChatPrompt.from_messages(extract_summaries_batch(context))
+
+    def extract_entity_summaries_from_episodes(self, context: dict[str, Any]) -> ChatPrompt:
+        return ChatPrompt.from_messages(extract_entity_summaries_from_episodes(context))

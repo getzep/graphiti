@@ -19,13 +19,13 @@ import logging
 import os
 import typing
 from json import JSONDecodeError
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING
 
 from pydantic import BaseModel, ValidationError
 
 from ..prompts.models import Message
 from .client import LLMClient
-from .config import DEFAULT_MAX_TOKENS, LLMConfig, ModelSize
+from .config import DEFAULT_MAX_TOKENS, DEFAULT_TEMPERATURE, LLMConfig, ModelSize
 from .errors import RateLimitError, RefusalError
 
 if TYPE_CHECKING:
@@ -46,67 +46,18 @@ else:
 
 logger = logging.getLogger(__name__)
 
-AnthropicModel = Literal[
-    'claude-sonnet-4-5-latest',
-    'claude-sonnet-4-5-20250929',
-    'claude-haiku-4-5-latest',
-    'claude-3-7-sonnet-latest',
-    'claude-3-7-sonnet-20250219',
-    'claude-3-5-haiku-latest',
-    'claude-3-5-haiku-20241022',
-    'claude-3-5-sonnet-latest',
-    'claude-3-5-sonnet-20241022',
-    'claude-3-5-sonnet-20240620',
-    'claude-3-opus-latest',
-    'claude-3-opus-20240229',
-    'claude-3-sonnet-20240229',
-    'claude-3-haiku-20240307',
-    'claude-2.1',
-    'claude-2.0',
-]
-
-DEFAULT_MODEL: AnthropicModel = 'claude-haiku-4-5-latest'
-
-# Maximum output tokens for different Anthropic models
-# Based on official Anthropic documentation (as of 2025)
-# Note: These represent standard limits without beta headers.
-# Some models support higher limits with additional configuration (e.g., Claude 3.7 supports
-# 128K with 'anthropic-beta: output-128k-2025-02-19' header, but this is not currently implemented).
-ANTHROPIC_MODEL_MAX_TOKENS = {
-    # Claude 4.5 models - 64K tokens
-    'claude-sonnet-4-5-latest': 65536,
-    'claude-sonnet-4-5-20250929': 65536,
-    'claude-haiku-4-5-latest': 65536,
-    # Claude 3.7 models - standard 64K tokens
-    'claude-3-7-sonnet-latest': 65536,
-    'claude-3-7-sonnet-20250219': 65536,
-    # Claude 3.5 models
-    'claude-3-5-haiku-latest': 8192,
-    'claude-3-5-haiku-20241022': 8192,
-    'claude-3-5-sonnet-latest': 8192,
-    'claude-3-5-sonnet-20241022': 8192,
-    'claude-3-5-sonnet-20240620': 8192,
-    # Claude 3 models - 4K tokens
-    'claude-3-opus-latest': 4096,
-    'claude-3-opus-20240229': 4096,
-    'claude-3-sonnet-20240229': 4096,
-    'claude-3-haiku-20240307': 4096,
-    # Claude 2 models - 4K tokens
-    'claude-2.1': 4096,
-    'claude-2.0': 4096,
-}
-
-# Default max tokens for models not in the mapping
-DEFAULT_ANTHROPIC_MAX_TOKENS = 8192
+DEFAULT_MODEL: str = 'claude-haiku-5-5'
 
 
 class AnthropicClient(LLMClient):
     """
     A client for the Anthropic LLM.
 
+    Supported models are `claude-haiku-5-5`, `claude-sonnet-5`, `claude-opus-5`, and
+    `claude-fable-5`.
+
     Args:
         config: A configuration object for the LLM.
-        cache: Whether to cache the LLM responses.
         client: An optional client instance to use.
         max_tokens: The maximum number of tokens to generate.
 
@@ -119,12 +70,11 @@ class AnthropicClient(LLMClient):
 
     """
 
-    model: AnthropicModel
+    model: str
 
     def __init__(
         self,
         config: LLMConfig | None = None,
-        cache: bool = False,
         client: AsyncAnthropic | None = None,
         max_tokens: int = DEFAULT_MAX_TOKENS,
     ) -> None:
@@ -136,9 +86,15 @@ class AnthropicClient(LLMClient):
         if config.model is None:
             config.model = DEFAULT_MODEL
 
-        super().__init__(config, cache)
+        super().__init__(config)
+        if self.temperature not in (None, DEFAULT_TEMPERATURE):
+            logger.warning(
+                'AnthropicClient ignores temperature=%s because anthropic SDK 1.0 and later do not '
+                'accept the parameter, and Claude 5, Opus 4.7, and Opus 4.8 models reject it.',
+                self.temperature,
+            )
         # Explicitly set the instance model to the config model to prevent type checking errors
-        self.model = typing.cast(AnthropicModel, config.model)
+        self.model = typing.cast(str, config.model)
 
         if not client:
             self.client = AsyncAnthropic(
@@ -212,51 +168,14 @@ class AnthropicClient(LLMClient):
         tool_choice_cast = typing.cast(ToolChoiceParam, tool_choice)
         return tool_list_cast, tool_choice_cast
 
-    def _get_max_tokens_for_model(self, model: str) -> int:
-        """Get the maximum output tokens for a specific Anthropic model.
-
-        Args:
-            model: The model name to look up
-
-        Returns:
-            int: The maximum output tokens for the model
-        """
-        return ANTHROPIC_MODEL_MAX_TOKENS.get(model, DEFAULT_ANTHROPIC_MAX_TOKENS)
-
-    def _resolve_max_tokens(self, requested_max_tokens: int | None, model: str) -> int:
-        """
-        Resolve the maximum output tokens to use based on precedence rules.
-
-        Precedence order (highest to lowest):
-        1. Explicit max_tokens parameter passed to generate_response()
-        2. Instance max_tokens set during client initialization
-        3. Model-specific maximum tokens from ANTHROPIC_MODEL_MAX_TOKENS mapping
-        4. DEFAULT_ANTHROPIC_MAX_TOKENS as final fallback
-
-        Args:
-            requested_max_tokens: The max_tokens parameter passed to generate_response()
-            model: The model name to look up model-specific limits
-
-        Returns:
-            int: The resolved maximum tokens to use
-        """
-        # 1. Use explicit parameter if provided
-        if requested_max_tokens is not None:
-            return requested_max_tokens
-
-        # 2. Use instance max_tokens if set during initialization
-        if self.max_tokens is not None:
-            return self.max_tokens
-
-        # 3. Use model-specific maximum or return DEFAULT_ANTHROPIC_MAX_TOKENS
-        return self._get_max_tokens_for_model(model)
-
     async def _generate_response(
         self,
         messages: list[Message],
         response_model: type[BaseModel] | None = None,
         max_tokens: int | None = None,
         model_size: ModelSize = ModelSize.medium,
+        *,
+        model: str | None,
     ) -> tuple[dict[str, typing.Any], int, int]:
         """
         Generate a response from the Anthropic LLM using tool-based approach for all requests.
@@ -278,9 +197,9 @@ class AnthropicClient(LLMClient):
         user_messages = [{'role': m.role, 'content': m.content} for m in messages[1:]]
         user_messages_cast = typing.cast(list[MessageParam], user_messages)
 
-        # Resolve max_tokens dynamically based on the model's capabilities
-        # This allows different models to use their full output capacity
-        max_creation_tokens: int = self._resolve_max_tokens(max_tokens, self.model)
+        effective_model: str = model or self.model
+
+        max_creation_tokens = max_tokens or self.max_tokens
 
         try:
             # Create the appropriate tool based on whether response_model is provided
@@ -288,9 +207,8 @@ class AnthropicClient(LLMClient):
             result = await self.client.messages.create(
                 system=system_message.content,
                 max_tokens=max_creation_tokens,
-                temperature=self.temperature,
                 messages=user_messages_cast,
-                model=self.model,
+                model=effective_model,
                 tools=tools,
                 tool_choice=tool_choice,
             )
@@ -347,10 +265,10 @@ class AnthropicClient(LLMClient):
         response_model: type[BaseModel] | None = None,
         max_tokens: int | None = None,
         model_size: ModelSize = ModelSize.medium,
-        group_id: str | None = None,
         prompt_name: str | None = None,
         *,
         attribute_extraction: bool = False,
+        model: str | None = None,
     ) -> dict[str, typing.Any]:
         """
         Generate a response from the LLM.
@@ -395,7 +313,11 @@ class AnthropicClient(LLMClient):
             while retry_count <= max_retries:
                 try:
                     response, input_tokens, output_tokens = await self._generate_response(
-                        messages, response_model, max_tokens, model_size
+                        messages,
+                        response_model,
+                        max_tokens,
+                        model_size,
+                        model=model,
                     )
                     total_input_tokens += input_tokens
                     total_output_tokens += output_tokens

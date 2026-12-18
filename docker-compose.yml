@@ -4,7 +4,7 @@ services:
     build:
       context: .
     ports:
-      - "8000:8000"
+      - "127.0.0.1:8000:8000"
     healthcheck:
       test:
         [
@@ -25,7 +25,7 @@ services:
       - NEO4J_USER=${NEO4J_USER:-neo4j}
       - NEO4J_PASSWORD=${NEO4J_PASSWORD:-password}
       - PORT=8000
-      - db_backend=neo4j
+      - DB_BACKEND=neo4j
   neo4j:
     image: neo4j:5.26.2
     profiles: [""]
@@ -40,8 +40,8 @@ services:
       retries: 10
       start_period: 3s
     ports:
-      - "7474:7474" # HTTP
-      - "${NEO4J_PORT:-7687}:${NEO4J_PORT:-7687}" # Bolt
+      - "127.0.0.1:7474:7474" # HTTP
+      - "127.0.0.1:${NEO4J_PORT:-7687}:${NEO4J_PORT:-7687}" # Bolt
     volumes:
       - neo4j_data:/data
     environment:
@@ -51,7 +51,7 @@ services:
     image: falkordb/falkordb:latest
     profiles: ["falkordb"]
     ports:
-      - "6379:6379"
+      - "127.0.0.1:6379:6379"
     volumes:
       - falkordb_data:/data
     environment:
@@ -69,7 +69,7 @@ services:
       context: .
     profiles: ["falkordb"]
     ports:
-      - "8001:8000"
+      - "127.0.0.1:8001:8000"
     depends_on:
       falkordb:
         condition: service_healthy
@@ -83,9 +83,8 @@ services:
       - FALKORDB_HOST=falkordb
       - FALKORDB_PORT=6379
       - FALKORDB_DATABASE=default_db
-      - GRAPHITI_BACKEND=falkordb
       - PORT=8000
-      - db_backend=falkordb
+      - DB_BACKEND=falkordb
 
 volumes:
   neo4j_data:

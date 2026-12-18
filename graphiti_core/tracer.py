@@ -17,10 +17,7 @@ limitations under the License.
 from abc import ABC, abstractmethod
 from collections.abc import Generator
 from contextlib import AbstractContextManager, contextmanager, suppress
-from typing import TYPE_CHECKING, Any
-
-if TYPE_CHECKING:
-    from opentelemetry.trace import Span, StatusCode
+from typing import Any
 
 try:
     from opentelemetry.trace import Span, StatusCode

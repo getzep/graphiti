@@ -25,26 +25,31 @@ from functools import lru_cache
 from hashlib import blake2b
 from typing import TYPE_CHECKING
 
+from pydantic import BaseModel
+
 if TYPE_CHECKING:
     from graphiti_core.nodes import EntityNode
+
+from graphiti_core.utils.maintenance.entity_type_hierarchy import entity_type_depth
 
 _NAME_ENTROPY_THRESHOLD = 1.5
 _MIN_NAME_LENGTH = 6
 _MIN_TOKEN_COUNT = 2
-_FUZZY_JACCARD_THRESHOLD = 0.9
+FUZZY_JACCARD_THRESHOLD = 0.9
 _MINHASH_PERMUTATIONS = 32
 _MINHASH_BAND_SIZE = 4
+ENTITY_BASE_LABEL = 'Entity'
 
 
-def _normalize_string_exact(name: str) -> str:
+def normalize_string_exact(name: str) -> str:
     """Lowercase text and collapse whitespace so equal names map to the same key."""
     normalized = re.sub(r'[\s]+', ' ', name.lower())
     return normalized.strip()
 
 
-def _normalize_name_for_fuzzy(name: str) -> str:
+def normalize_name_for_fuzzy(name: str) -> str:
     """Produce a fuzzier form that keeps alphanumerics and apostrophes for n-gram shingles."""
-    normalized = re.sub(r"[^a-z0-9' ]", ' ', _normalize_string_exact(name))
+    normalized = re.sub(r"[^a-z0-9' ]", ' ', normalize_string_exact(name))
     normalized = normalized.strip()
     return re.sub(r'[\s]+', ' ', normalized)
 
@@ -76,7 +81,7 @@ def _name_entropy(normalized_name: str) -> float:
     return entropy
 
 
-def _has_high_entropy(normalized_name: str) -> bool:
+def has_high_entropy(normalized_name: str) -> bool:
     """Filter out very short or low-entropy names that are unreliable for fuzzy matching."""
     token_count = len(normalized_name.split())
     if len(normalized_name) < _MIN_NAME_LENGTH and token_count < _MIN_TOKEN_COUNT:
@@ -100,7 +105,7 @@ def _hash_shingle(shingle: str, seed: int) -> int:
     return int.from_bytes(digest.digest(), 'big')
 
 
-def _minhash_signature(shingles: Iterable[str]) -> tuple[int, ...]:
+def minhash_signature(shingles: Iterable[str]) -> tuple[int, ...]:
     """Compute the MinHash signature for the shingle set across predefined permutations."""
     if not shingles:
         return tuple()
@@ -114,7 +119,7 @@ def _minhash_signature(shingles: Iterable[str]) -> tuple[int, ...]:
     return tuple(signature)
 
 
-def _lsh_bands(signature: Iterable[int]) -> list[tuple[int, ...]]:
+def lsh_bands(signature: Iterable[int]) -> list[tuple[int, ...]]:
     """Split the MinHash signature into fixed-size bands for locality-sensitive hashing."""
     signature_list = list(signature)
     if not signature_list:
@@ -128,7 +133,7 @@ def _lsh_bands(signature: Iterable[int]) -> list[tuple[int, ...]]:
     return bands
 
 
-def _jaccard_similarity(a: set[str], b: set[str]) -> float:
+def jaccard_similarity(a: set[str], b: set[str]) -> float:
     """Return the Jaccard similarity between two shingle sets, handling empty edge cases."""
     if not a and not b:
         return 1.0
@@ -141,7 +146,7 @@ def _jaccard_similarity(a: set[str], b: set[str]) -> float:
 
 
 @lru_cache(maxsize=512)
-def _cached_shingles(name: str) -> set[str]:
+def cached_shingles(name: str) -> set[str]:
     """Cache shingle sets per normalized name to avoid recomputation within a worker."""
     return _shingles(name)
 
@@ -167,21 +172,37 @@ class DedupResolutionState:
     duplicate_pairs: list[tuple[EntityNode, EntityNode]] = field(default_factory=list)
 
 
-def _promote_resolved_node(
+def promote_resolved_node(
     extracted_node: EntityNode,
     resolved_node: EntityNode,
+    entity_types: dict[str, type[BaseModel]] | None = None,
+    *,
+    merge_attributes: bool = True,
 ) -> EntityNode:
-    """Upgrade a generic canonical node when a duplicate carries a specific type."""
-    resolved_specific_labels = [label for label in resolved_node.labels if label != 'Entity']
-    if resolved_specific_labels:
-        return resolved_node
+    """Merge useful extracted data into the canonical node and promote its type if needed."""
+    if merge_attributes:
+        _merge_non_empty_attributes(resolved_node, extracted_node)
 
+    resolved_specific_labels = [label for label in resolved_node.labels if label != 'Entity']
     extracted_specific_labels = [label for label in extracted_node.labels if label != 'Entity']
-    if not extracted_specific_labels:
+    if not set(resolved_specific_labels) < set(extracted_specific_labels):
+        return resolved_node
+    if entity_types is not None:
+        resolved_depth = max(
+            (entity_type_depth(label, entity_types) for label in resolved_specific_labels),
+            default=0,
+        )
+        extracted_depth = max(
+            (entity_type_depth(label, entity_types) for label in extracted_specific_labels),
+            default=0,
+        )
+        if extracted_depth < resolved_depth:
+            return resolved_node
+    elif len(extracted_specific_labels) <= len(resolved_specific_labels):
         return resolved_node
 
     promoted_labels: list[str] = []
-    for label in ['Entity', *resolved_node.labels, *extracted_specific_labels]:
+    for label in ['Entity', *resolved_specific_labels, *extracted_specific_labels]:
         if label not in promoted_labels:
             promoted_labels.append(label)
 
@@ -189,7 +210,119 @@ def _promote_resolved_node(
     return resolved_node
 
 
-def _build_candidate_indexes(existing_nodes: list[EntityNode]) -> DedupCandidateIndexes:
+def _merge_non_empty_attributes(resolved_node: EntityNode, extracted_node: EntityNode) -> None:
+    """Overlay extracted attributes without letting null/empty values erase existing data."""
+    if not extracted_node.attributes:
+        return
+
+    merged = dict(resolved_node.attributes or {})
+    for key, value in extracted_node.attributes.items():
+        if value is None:
+            continue
+        if isinstance(value, str) and not value.strip():
+            continue
+        merged[key] = value
+    resolved_node.attributes = merged
+
+
+def identity_type_for_node(
+    node: EntityNode,
+    identity_properties: dict[str, list[str]] | None,
+    entity_types: dict[str, type[BaseModel]] | None = None,
+) -> str | None:
+    if not identity_properties:
+        return None
+
+    candidates = [
+        label
+        for label in node.labels
+        if label != ENTITY_BASE_LABEL and label in identity_properties
+    ]
+    return max(
+        reversed(candidates),
+        key=lambda label: entity_type_depth(label, entity_types),
+        default=None,
+    )
+
+
+def _normalize_identity_value(value: object) -> object | None:
+    if value is None:
+        return None
+    if isinstance(value, str):
+        normalized = value.strip()
+        return normalized if normalized else None
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, int | float):
+        if isinstance(value, float) and math.isnan(value):
+            return None
+        return value
+    return None
+
+
+def identity_key_for_node(
+    node: EntityNode,
+    identity_properties: dict[str, list[str]] | None,
+    entity_types: dict[str, type[BaseModel]] | None = None,
+    identity_type: str | None = None,
+) -> tuple[str, tuple[tuple[str, object], ...]] | None:
+    identity_type = identity_type or identity_type_for_node(node, identity_properties, entity_types)
+    if identity_type is None or identity_properties is None:
+        return None
+    if identity_type not in node.labels:
+        return None
+
+    property_names = identity_properties.get(identity_type) or []
+    if not property_names:
+        return None
+
+    attributes = node.attributes or {}
+    values: list[tuple[str, object]] = []
+    for property_name in property_names:
+        value = _normalize_identity_value(attributes.get(property_name))
+        if value is None:
+            return None
+        values.append((property_name, value))
+
+    return identity_type, tuple(values)
+
+
+def _resolve_with_identity_properties(
+    extracted_nodes: list[EntityNode],
+    indexes: DedupCandidateIndexes,
+    state: DedupResolutionState,
+    identity_properties: dict[str, list[str]] | None,
+    entity_types: dict[str, type[BaseModel]] | None = None,
+) -> None:
+    """Resolve nodes whose configured identity properties exactly match a candidate."""
+    if not identity_properties:
+        return
+
+    for idx, node in enumerate(extracted_nodes):
+        if state.resolved_nodes[idx] is not None:
+            continue
+
+        identity_key = identity_key_for_node(node, identity_properties, entity_types)
+        if identity_key is None:
+            continue
+
+        matches = [
+            candidate
+            for candidate in indexes.existing_nodes
+            if candidate.uuid != node.uuid
+            and identity_key_for_node(candidate, identity_properties, entity_types) == identity_key
+        ]
+        if not matches:
+            continue
+
+        matches.sort(key=lambda candidate: (candidate.created_at, candidate.uuid))
+        match = promote_resolved_node(node, matches[0], entity_types)
+        state.resolved_nodes[idx] = match
+        state.uuid_map[node.uuid] = match.uuid
+        state.duplicate_pairs.append((node, match))
+
+
+def build_candidate_indexes(existing_nodes: list[EntityNode]) -> DedupCandidateIndexes:
     """Precompute exact and fuzzy lookup structures once per dedupe run."""
     normalized_existing: defaultdict[str, list[EntityNode]] = defaultdict(list)
     nodes_by_uuid: dict[str, EntityNode] = {}
@@ -197,15 +330,15 @@ def _build_candidate_indexes(existing_nodes: list[EntityNode]) -> DedupCandidate
     lsh_buckets: defaultdict[tuple[int, tuple[int, ...]], list[str]] = defaultdict(list)
 
     for candidate in existing_nodes:
-        normalized = _normalize_string_exact(candidate.name)
+        normalized = normalize_string_exact(candidate.name)
         normalized_existing[normalized].append(candidate)
         nodes_by_uuid[candidate.uuid] = candidate
 
-        shingles = _cached_shingles(_normalize_name_for_fuzzy(candidate.name))
+        shingles = cached_shingles(normalize_name_for_fuzzy(candidate.name))
         shingles_by_candidate[candidate.uuid] = shingles
 
-        signature = _minhash_signature(shingles)
-        for band_index, band in enumerate(_lsh_bands(signature)):
+        signature = minhash_signature(shingles)
+        for band_index, band in enumerate(lsh_bands(signature)):
             lsh_buckets[(band_index, band)].append(candidate.uuid)
 
     return DedupCandidateIndexes(
@@ -221,6 +354,7 @@ def _resolve_with_similarity(
     extracted_nodes: list[EntityNode],
     indexes: DedupCandidateIndexes,
     state: DedupResolutionState,
+    entity_types: dict[str, type[BaseModel]] | None = None,
 ) -> None:
     """Attempt deterministic resolution using exact name hits and fuzzy MinHash comparisons.
 
@@ -229,13 +363,13 @@ def _resolve_with_similarity(
     path where short or low-entropy names produce unreliable shingle sets.
     """
     for idx, node in enumerate(extracted_nodes):
-        normalized_exact = _normalize_string_exact(node.name)
-        normalized_fuzzy = _normalize_name_for_fuzzy(node.name)
+        normalized_exact = normalize_string_exact(node.name)
+        normalized_fuzzy = normalize_name_for_fuzzy(node.name)
 
         # --- exact-name matching (always attempted) ---
         existing_matches = indexes.normalized_existing.get(normalized_exact, [])
         if len(existing_matches) == 1:
-            match = _promote_resolved_node(node, existing_matches[0])
+            match = promote_resolved_node(node, existing_matches[0], entity_types)
             state.resolved_nodes[idx] = match
             state.uuid_map[node.uuid] = match.uuid
             if match.uuid != node.uuid:
@@ -248,28 +382,28 @@ def _resolve_with_similarity(
             continue
 
         # --- entropy gate (protects fuzzy matching only) ---
-        if not _has_high_entropy(normalized_fuzzy):
+        if not has_high_entropy(normalized_fuzzy):
             state.unresolved_indices.append(idx)
             continue
 
         # --- fuzzy matching via MinHash/LSH ---
-        shingles = _cached_shingles(normalized_fuzzy)
-        signature = _minhash_signature(shingles)
+        shingles = cached_shingles(normalized_fuzzy)
+        signature = minhash_signature(shingles)
         candidate_ids: set[str] = set()
-        for band_index, band in enumerate(_lsh_bands(signature)):
+        for band_index, band in enumerate(lsh_bands(signature)):
             candidate_ids.update(indexes.lsh_buckets.get((band_index, band), []))
 
         best_candidate: EntityNode | None = None
         best_score = 0.0
         for candidate_id in candidate_ids:
             candidate_shingles = indexes.shingles_by_candidate.get(candidate_id, set())
-            score = _jaccard_similarity(shingles, candidate_shingles)
+            score = jaccard_similarity(shingles, candidate_shingles)
             if score > best_score:
                 best_score = score
                 best_candidate = indexes.nodes_by_uuid.get(candidate_id)
 
-        if best_candidate is not None and best_score >= _FUZZY_JACCARD_THRESHOLD:
-            best_candidate = _promote_resolved_node(node, best_candidate)
+        if best_candidate is not None and best_score >= FUZZY_JACCARD_THRESHOLD:
+            best_candidate = promote_resolved_node(node, best_candidate, entity_types)
             state.resolved_nodes[idx] = best_candidate
             state.uuid_map[node.uuid] = best_candidate.uuid
             if best_candidate.uuid != node.uuid:
@@ -282,15 +416,18 @@ def _resolve_with_similarity(
 __all__ = [
     'DedupCandidateIndexes',
     'DedupResolutionState',
-    '_normalize_string_exact',
-    '_normalize_name_for_fuzzy',
-    '_has_high_entropy',
-    '_minhash_signature',
-    '_lsh_bands',
-    '_jaccard_similarity',
-    '_cached_shingles',
-    '_FUZZY_JACCARD_THRESHOLD',
-    '_build_candidate_indexes',
-    '_promote_resolved_node',
+    'normalize_string_exact',
+    'normalize_name_for_fuzzy',
+    'has_high_entropy',
+    'minhash_signature',
+    'lsh_bands',
+    'jaccard_similarity',
+    'cached_shingles',
+    'FUZZY_JACCARD_THRESHOLD',
+    'build_candidate_indexes',
+    'promote_resolved_node',
+    'identity_key_for_node',
+    'identity_type_for_node',
+    '_resolve_with_identity_properties',
     '_resolve_with_similarity',
 ]

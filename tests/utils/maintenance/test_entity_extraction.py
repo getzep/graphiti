@@ -25,9 +25,11 @@ from graphiti_core.utils.datetime_utils import utc_now
 from graphiti_core.utils.maintenance.node_operations import (
     _build_entity_types_context,
     _extract_entity_summaries_batch,
+    _filter_entity_types_context,
     _truncate_type_description,
     extract_nodes,
 )
+from tests.llm_runtime_helpers import make_clients_for, make_llm_runtime
 
 
 def _make_clients():
@@ -43,10 +45,13 @@ def _make_clients():
         driver=driver,
         embedder=embedder,
         cross_encoder=cross_encoder,
-        llm_client=llm_client,
+        llm_runtime=make_llm_runtime(llm_client),
     )
 
     return clients, llm_generate
+
+
+_clients_for = make_clients_for
 
 
 def _make_episode(
@@ -133,7 +138,7 @@ class TestExtractNodesSmallInput:
 
     @pytest.mark.asyncio
     async def test_excludes_entity_types(self, monkeypatch):
-        """Excluded entity types should not appear in results."""
+        """Excluded entity types should not be included in the extraction prompt."""
         clients, llm_generate = _make_clients()
 
         from pydantic import BaseModel
@@ -145,7 +150,6 @@ class TestExtractNodesSmallInput:
 
         llm_generate.return_value = {
             'extracted_entities': [
-                {'name': 'Alice', 'entity_type_id': 1},  # User (excluded)
                 {'name': 'Project X', 'entity_type_id': 0},  # Entity
             ]
         }
@@ -160,9 +164,64 @@ class TestExtractNodesSmallInput:
             excluded_entity_types=['User'],
         )
 
-        # Alice should be excluded
         assert len(nodes) == 1
         assert nodes[0].name == 'Project X'
+        prompt_text = '\n'.join(message.content for message in llm_generate.call_args.args[0])
+        assert "'entity_type_name': 'User'" not in prompt_text
+
+    @pytest.mark.asyncio
+    async def test_excluding_default_entity_remaps_custom_type_to_zero(self, monkeypatch):
+        """Strict ontology should let custom types use id 0 after Entity is removed."""
+        clients, llm_generate = _make_clients()
+
+        from pydantic import BaseModel
+
+        class Company(BaseModel):
+            """A named business or organization."""
+
+            pass
+
+        llm_generate.return_value = {
+            'extracted_entities': [
+                {'name': 'Acme Robotics', 'entity_type_id': 0},
+            ]
+        }
+
+        episode = _make_episode(content='Acme Robotics announced the Atlas launch.')
+
+        nodes, _ = await extract_nodes(
+            clients,
+            episode,
+            previous_episodes=[],
+            entity_types={'Company': Company},
+            excluded_entity_types=['Entity'],
+        )
+
+        assert len(nodes) == 1
+        assert nodes[0].name == 'Acme Robotics'
+        assert set(nodes[0].labels) == {'Entity', 'Company'}
+        prompt_text = '\n'.join(message.content for message in llm_generate.call_args.args[0])
+        assert "'entity_type_name': 'Entity'" not in prompt_text
+        assert "'entity_type_id': 0" in prompt_text
+        assert "'entity_type_name': 'Company'" in prompt_text
+
+    @pytest.mark.asyncio
+    async def test_excluding_all_entity_types_skips_llm(self, monkeypatch):
+        """No allowed entity types means there is nothing to extract."""
+        clients, llm_generate = _make_clients()
+
+        episode = _make_episode(content='Acme Robotics announced the Atlas launch.')
+
+        nodes, node_episode_index_map = await extract_nodes(
+            clients,
+            episode,
+            previous_episodes=[],
+            excluded_entity_types=['Entity'],
+        )
+
+        assert nodes == []
+        assert node_episode_index_map == {}
+        llm_generate.assert_not_awaited()
 
     @pytest.mark.asyncio
     async def test_filters_empty_names(self, monkeypatch):
@@ -307,6 +366,37 @@ class TestBuildEntityTypesContext:
         assert context[2]['entity_type_name'] == 'Organization'
         assert context[2]['entity_type_id'] == 2
 
+    def test_filter_excluded_entity_types_remaps_ids(self):
+        """Filtered type contexts should expose contiguous IDs to the LLM."""
+        from pydantic import BaseModel
+
+        class Person(BaseModel):
+            """A human person."""
+
+            pass
+
+        class Organization(BaseModel):
+            """A business or organization."""
+
+            pass
+
+        context = _build_entity_types_context(
+            {
+                'Person': Person,
+                'Organization': Organization,
+            }
+        )
+
+        filtered_context = _filter_entity_types_context(context, ['Entity', 'Person'])
+
+        assert filtered_context == [
+            {
+                'entity_type_id': 0,
+                'entity_type_name': 'Organization',
+                'entity_type_description': 'A business or organization.',
+            }
+        ]
+
 
 def _make_entity_node(
     name: str,
@@ -356,11 +446,10 @@ class TestExtractEntitySummariesBatch:
         nodes = [node]
 
         await _extract_entity_summaries_batch(
-            llm_client,
+            _clients_for(llm_client),
             nodes,
             episode=None,
             previous_episodes=None,
-            should_summarize_node=None,
             edges_by_node={},
         )
 
@@ -384,11 +473,10 @@ class TestExtractEntitySummariesBatch:
         }
 
         await _extract_entity_summaries_batch(
-            llm_client,
+            _clients_for(llm_client),
             [node],
             episode=None,
             previous_episodes=None,
-            should_summarize_node=None,
             edges_by_node=edges_by_node,
         )
 
@@ -415,11 +503,10 @@ class TestExtractEntitySummariesBatch:
         node = _make_entity_node('Alice', summary=long_summary)
 
         await _extract_entity_summaries_batch(
-            llm_client,
+            _clients_for(llm_client),
             [node],
             episode=_make_episode(),
             previous_episodes=[],
-            should_summarize_node=None,
             edges_by_node={},
         )
 
@@ -427,31 +514,6 @@ class TestExtractEntitySummariesBatch:
         llm_generate.assert_awaited_once()
         # Summary should be updated from LLM response
         assert node.summary == 'Alice is a software engineer at Acme Corp.'
-
-    @pytest.mark.asyncio
-    async def test_should_summarize_filter(self):
-        """Nodes filtered by should_summarize_node should be skipped."""
-        llm_client = MagicMock()
-        llm_generate = AsyncMock()
-        llm_client.generate_response = llm_generate
-
-        node = _make_entity_node('Alice', summary='')
-
-        # Filter that rejects all nodes
-        async def reject_all(n):
-            return False
-
-        await _extract_entity_summaries_batch(
-            llm_client,
-            [node],
-            episode=_make_episode(),
-            previous_episodes=[],
-            should_summarize_node=reject_all,
-            edges_by_node={},
-        )
-
-        # LLM should not be called
-        llm_generate.assert_not_awaited()
 
     @pytest.mark.asyncio
     async def test_batch_multiple_nodes(self):
@@ -472,11 +534,10 @@ class TestExtractEntitySummariesBatch:
         bob = _make_entity_node('Bob', summary=long_summary)
 
         await _extract_entity_summaries_batch(
-            llm_client,
+            _clients_for(llm_client),
             [alice, bob],
             episode=_make_episode(),
             previous_episodes=[],
-            should_summarize_node=None,
             edges_by_node={},
         )
 
@@ -503,11 +564,10 @@ class TestExtractEntitySummariesBatch:
         alice = _make_entity_node('Alice', summary=long_summary)
 
         await _extract_entity_summaries_batch(
-            llm_client,
+            _clients_for(llm_client),
             [alice],
             episode=_make_episode(),
             previous_episodes=[],
-            should_summarize_node=None,
             edges_by_node={},
         )
 
@@ -524,11 +584,10 @@ class TestExtractEntitySummariesBatch:
         node = _make_entity_node('Alice', summary='')
 
         await _extract_entity_summaries_batch(
-            llm_client,
+            _clients_for(llm_client),
             [node],
             episode=None,
             previous_episodes=None,
-            should_summarize_node=None,
             edges_by_node={},
         )
 
@@ -561,11 +620,10 @@ class TestExtractEntitySummariesBatch:
         nodes = [_make_entity_node(f'Entity{i}', summary=long_summary) for i in range(5)]
 
         await _extract_entity_summaries_batch(
-            llm_client,
+            _clients_for(llm_client),
             nodes,
             episode=_make_episode(),
             previous_episodes=[],
-            should_summarize_node=None,
             edges_by_node={},
         )
 
@@ -590,11 +648,10 @@ class TestExtractEntitySummariesBatch:
         node = _make_entity_node('alice', summary=long_summary)
 
         await _extract_entity_summaries_batch(
-            llm_client,
+            _clients_for(llm_client),
             [node],
             episode=_make_episode(),
             previous_episodes=[],
-            should_summarize_node=None,
             edges_by_node={},
         )
 

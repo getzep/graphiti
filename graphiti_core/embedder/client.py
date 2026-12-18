@@ -34,5 +34,6 @@ class EmbedderClient(ABC):
     ) -> list[float]:
         pass
 
+    @abstractmethod
     async def create_batch(self, input_data_list: list[str]) -> list[list[float]]:
-        raise NotImplementedError()
+        pass

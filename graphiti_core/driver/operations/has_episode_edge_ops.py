@@ -35,7 +35,6 @@ class HasEpisodeEdgeOperations(ABC):
         executor: QueryExecutor,
         edges: list[HasEpisodeEdge],
         tx: Transaction | None = None,
-        batch_size: int = 100,
     ) -> None: ...
 
     @abstractmethod
@@ -51,7 +50,17 @@ class HasEpisodeEdgeOperations(ABC):
         self,
         executor: QueryExecutor,
         uuids: list[str],
+        group_id: str,
         tx: Transaction | None = None,
+    ) -> None: ...
+
+    @abstractmethod
+    async def delete_by_group_id(
+        self,
+        executor: QueryExecutor,
+        group_id: str,
+        tx: Transaction | None = None,
+        batch_size: int = 100,
     ) -> None: ...
 
     @abstractmethod
@@ -59,6 +68,7 @@ class HasEpisodeEdgeOperations(ABC):
         self,
         executor: QueryExecutor,
         uuid: str,
+        group_id: str,
     ) -> HasEpisodeEdge: ...
 
     @abstractmethod
@@ -66,6 +76,7 @@ class HasEpisodeEdgeOperations(ABC):
         self,
         executor: QueryExecutor,
         uuids: list[str],
+        group_id: str,
     ) -> list[HasEpisodeEdge]: ...
 
     @abstractmethod
