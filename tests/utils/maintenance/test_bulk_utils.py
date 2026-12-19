@@ -1,3 +1,4 @@
+import logging
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
@@ -490,6 +491,61 @@ def test_resolve_edge_pointers_keeps_original_self_edges():
     assert surviving == [self_edge, remapped_self_edge]
     assert remapped_self_edge.source_node_uuid == 'alice'
     assert remapped_self_edge.target_node_uuid == 'alice'
+
+
+def test_resolve_edge_pointers_warns_when_dropping_collapsed_edge(caplog):
+    """Dropping an edge whose endpoints dedup merged must be visible at WARNING (#2359)."""
+    collapsing = EntityEdge(
+        uuid='edge-escrow',
+        name='HAS_METRIC',
+        fact="Aurelia Shipping's escrow deposit is $4.8M.",
+        group_id='group',
+        source_node_uuid='aurelia',
+        target_node_uuid='aurelia-escrow-deposit',
+        created_at=utc_now(),
+    )
+
+    with caplog.at_level(logging.WARNING, logger=bulk_utils.logger.name):
+        surviving = bulk_utils.resolve_edge_pointers(
+            [collapsing], {'aurelia-escrow-deposit': 'aurelia'}
+        )
+
+    assert surviving == []
+    warnings = [record for record in caplog.records if record.levelno == logging.WARNING]
+    assert len(warnings) == 1
+    message = warnings[0].getMessage()
+    assert 'HAS_METRIC' in message
+    assert 'edge-escrow' in message
+    assert 'aurelia' in message
+
+
+def test_resolve_edge_pointers_does_not_warn_for_kept_edges(caplog):
+    """Original self-edges and ordinary remaps are kept without a warning."""
+    created_at = utc_now()
+    self_edge = EntityEdge(
+        name='feels_happy',
+        fact='Alice feels happy',
+        group_id='group',
+        source_node_uuid='alice',
+        target_node_uuid='alice',
+        created_at=created_at,
+    )
+    remapped = EntityEdge(
+        name='knows',
+        fact='Alice knows Bob',
+        group_id='group',
+        source_node_uuid='alice-alias',
+        target_node_uuid='bob',
+        created_at=created_at,
+    )
+
+    with caplog.at_level(logging.WARNING, logger=bulk_utils.logger.name):
+        surviving = bulk_utils.resolve_edge_pointers(
+            [self_edge, remapped], {'alice-alias': 'alice'}
+        )
+
+    assert surviving == [self_edge, remapped]
+    assert not [record for record in caplog.records if record.levelno >= logging.WARNING]
 
 
 @pytest.mark.asyncio
