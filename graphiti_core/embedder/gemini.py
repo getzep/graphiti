@@ -66,8 +66,11 @@ class GeminiEmbedder(EmbedderClient):
         Args:
             config (GeminiEmbedderConfig | None): The configuration for the GeminiEmbedder, including API key, model, base URL, temperature, and max tokens.
             client (genai.Client | None): An optional async client instance to use. If not provided, a new genai.Client is created.
-            batch_size (int | None): An optional batch size to use. If not provided, the default batch size will be used.
+            batch_size (int | None): An optional positive batch size to use. If not provided, the default batch size will be used.
         """
+        if batch_size is not None and batch_size <= 0:
+            raise ValueError('batch_size must be greater than zero')
+
         if config is None:
             config = GeminiEmbedderConfig()
 
