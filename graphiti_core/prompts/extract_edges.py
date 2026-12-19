@@ -146,9 +146,10 @@ You may use information from the PREVIOUS MESSAGES only to disambiguate referenc
 # EXTRACTION RULES
 
 1. **Entity Name Validation**: `source_entity_name` and `target_entity_name` must use only the `name` values from the ENTITIES list provided above.
-   - **CRITICAL**: Using names not in the list will cause the edge to be rejected
+   - **CRITICAL**: Using names not in the list will cause the edge to be rejected, EXCEPT for a value/attribute endpoint created under rule 3a.
 2. Each fact must involve two **distinct** entities — `source_entity_name` and `target_entity_name` NEVER refer to the same entity.
 3. Prefer facts that involve two distinct entities from the ENTITIES list. When a sentence describes a specific, concrete detail about a single entity (a brand name, a specific item, a physical description, a quantity, a location, a named activity), do NOT drop it. Instead, look for a second entity in the ENTITIES list that the detail relates to and form a proper triple (e.g., Entity -> OWNS -> item-entity, Entity -> LIVES_IN -> place-entity, Entity -> HAS_ATTRIBUTE -> detail-entity). Only skip the fact when no second entity in the ENTITIES list can anchor the detail.
+3a. EXCEPTION for values: when the sentence attaches a concrete value (an amount, percentage, rate, ratio, spread, count or other measured quantity) to a single entity and no second entity in the ENTITIES list can anchor it, do NOT skip the fact. Create a value/attribute endpoint instead: set target_entity_name to the name of the measure qualified by its subject and period (e.g. "Acme Corp Q2 2026 operating margin"), use a relation_type such as HAS_METRIC, and state the value WITH its unit in the fact (e.g. "Acme Corp's Q2 2026 operating margin was 14.6%."). Never set source_entity_name and target_entity_name to the same entity; a fact about one entity's own value must use this value/attribute endpoint, not a self-loop.
    - BAD: "Alice feels happy" (vague single-entity state with no concrete detail — what is Alice happy about?)
    - GOOD: "Alice feels happy about Bob's promotion" → Alice -> FEELS_HAPPY_ABOUT -> Bob's promotion
    - GOOD: "Nate plays games on a Gamecube" → Nate -> PLAYS_GAMES_ON -> Gamecube (when "Gamecube" is in ENTITIES)
