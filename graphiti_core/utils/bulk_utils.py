@@ -729,8 +729,10 @@ def resolve_edge_pointers(edges: list[E], uuid_map: dict[str, str]) -> list[E]:
         edge.target_node_uuid = uuid_map.get(target_uuid, target_uuid)
 
         if source_uuid != target_uuid and edge.source_node_uuid == edge.target_node_uuid:
-            logger.info(
-                'Dropping self-edge for node %s (endpoints resolved to the same node)',
+            logger.warning(
+                'Dropping %s edge %s for node %s: its two endpoints resolved to the same node',
+                edge.name,
+                edge.uuid,
                 edge.source_node_uuid,
             )
             continue
