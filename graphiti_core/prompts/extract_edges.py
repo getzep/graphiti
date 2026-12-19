@@ -166,7 +166,7 @@ You may use information from the PREVIOUS MESSAGES only to disambiguate referenc
 
 - Use ISO 8601 with "Z" suffix (UTC) (e.g., 2025-04-30T00:00:00Z).
 - If the fact states an explicit start date that is not later than REFERENCE_TIME ("effective June 1, 2026", "since 2023", "as of March 3"), set valid_at to that date, even when the fact is in the present tense.
-- If the fact is ongoing (present tense) and states no start date, set valid_at to REFERENCE_TIME.
+- If the fact is ongoing (present tense) and states no start date, set `valid_at` to the timestamp of the episode the fact originates from. If no per-episode timestamp is available, use REFERENCE_TIME.
 - If the fact is a future-tense plan, promise, scheduled event, or deadline, set `valid_at` to the episode timestamp / REFERENCE_TIME. Do NOT set `valid_at` to the future occurrence date.
 - Preserve future occurrence dates and deadlines in the `fact` text. Do NOT use a soft deadline ("by March 2026", "by the end of Q3 2025") as `invalid_at`.
 - Use a future date as `invalid_at` only when the fact describes an ongoing state that ends then (for example, "is unavailable until December 25, 2024" or "works at Acme until January 15, 2027").
