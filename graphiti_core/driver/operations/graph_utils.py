@@ -14,9 +14,12 @@ See the License for the specific language governing permissions and
 limitations under the License.
 """
 
+import logging
 from collections import defaultdict
 
 from pydantic import BaseModel
+
+logger = logging.getLogger(__name__)
 
 
 class Neighbor(BaseModel):
@@ -24,12 +27,21 @@ class Neighbor(BaseModel):
     edge_count: int
 
 
-def label_propagation(projection: dict[str, list[Neighbor]]) -> list[list[str]]:
-    community_map = {uuid: i for i, uuid in enumerate(projection.keys())}
+def label_propagation(
+    projection: dict[str, list[Neighbor]], max_sweeps: int | None = None
+) -> list[list[str]]:
+    """Assign communities by neighbor edge counts until assignments stop changing.
 
-    while True:
+    Ties select the community with the highest index. When the best weight is at
+    most 1, the node keeps the greater of the candidate and current indices. The
+    algorithm stops after max_sweeps iterations when the assignments keep changing.
+    """
+    community_map = {uuid: i for i, uuid in enumerate(projection.keys())}
+    sweep_limit = max_sweeps if max_sweeps is not None else max(100, len(projection))
+    converged = False
+
+    for _ in range(sweep_limit):
         no_change = True
-        new_community_map: dict[str, int] = {}
 
         for uuid, neighbors in projection.items():
             curr_community = community_map[uuid]
@@ -48,15 +60,17 @@ def label_propagation(projection: dict[str, list[Neighbor]]) -> list[list[str]]:
             else:
                 new_community = max(community_candidate, curr_community)
 
-            new_community_map[uuid] = new_community
+            community_map[uuid] = new_community
 
             if new_community != curr_community:
                 no_change = False
 
         if no_change:
+            converged = True
             break
 
-        community_map = new_community_map
+    if not converged:
+        logger.warning('Label propagation did not converge after %d sweeps', sweep_limit)
 
     community_cluster_map: dict[int, list[str]] = defaultdict(list)
     for uuid, community in community_map.items():

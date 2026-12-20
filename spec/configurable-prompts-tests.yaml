@@ -60,8 +60,8 @@ specs:
         tests:
           - file: tests/test_graphiti_configurable_prompts.py
             functions:
-              - test_graphiti_clients_include_instance_prompt_library
-              - test_graphiti_instances_isolate_prompt_libraries
+              - test_graphiti_stores_runtime_and_aliases_its_client
+              - test_graphiti_instances_isolate_runtime_prompt_libraries
 
       - section: "3"
         title: Requirements
@@ -73,7 +73,7 @@ specs:
         tests:
           - file: tests/test_graphiti_configurable_prompts.py
             functions:
-              - test_graphiti_instances_isolate_prompt_libraries
+              - test_graphiti_instances_isolate_runtime_prompt_libraries
 
       - section: "3.2"
         title: Default Compatibility
@@ -81,7 +81,7 @@ specs:
         tests:
           - file: tests/test_graphiti_configurable_prompts.py
             functions:
-              - test_graphiti_stores_default_prompt_library_when_unconfigured
+              - test_graphiti_builds_default_openai_runtime_when_unconfigured
           - file: tests/prompts/test_configurable_prompt_library.py
             functions:
               - test_create_prompt_library_returns_default_equivalent_when_no_overrides
@@ -96,7 +96,7 @@ specs:
               - test_create_prompt_library_preserves_unspecified_defaults
           - file: tests/test_graphiti_configurable_prompts.py
             functions:
-              - test_graphiti_accepts_prompt_library_created_from_overrides
+              - test_graphiti_uses_runtime_prompt_library
 
       - section: "3.4"
         title: Full Library Support
@@ -104,8 +104,8 @@ specs:
         tests:
           - file: tests/test_graphiti_configurable_prompts.py
             functions:
-              - test_graphiti_accepts_complete_prompt_library
-              - test_graphiti_validates_complete_prompt_library
+              - test_runtime_accepts_complete_prompt_library
+              - test_runtime_accepts_complete_prompt_library
 
       - section: "3.5"
         title: Prompt Message Wrapping
@@ -151,7 +151,7 @@ specs:
           - file: tests/test_graphiti_configurable_prompts.py
             functions:
               - test_create_prompt_library_does_not_mutate_default_prompt_library
-              - test_graphiti_instances_isolate_prompt_libraries
+              - test_graphiti_instances_isolate_runtime_prompt_libraries
 
       - section: "3.10"
         title: Public API Documentation
@@ -167,9 +167,9 @@ specs:
         tests:
           - file: tests/test_graphiti_configurable_prompts.py
             functions:
-              - test_graphiti_accepts_complete_prompt_library
-              - test_graphiti_accepts_prompt_library_created_from_overrides
-              - test_graphiti_clients_include_instance_prompt_library
+              - test_runtime_accepts_complete_prompt_library
+              - test_graphiti_uses_runtime_prompt_library
+              - test_graphiti_stores_runtime_and_aliases_its_client
 
       - section: "4.2"
         title: Prompt Library Creation Helper
@@ -197,10 +197,10 @@ specs:
         tests:
           - file: tests/test_graphiti_configurable_prompts.py
             functions:
-              - test_graphiti_accepts_complete_prompt_library
-              - test_graphiti_rejects_complete_library_missing_group
-              - test_graphiti_rejects_complete_library_missing_function
-              - test_graphiti_rejects_complete_library_non_callable_function
+              - test_runtime_accepts_complete_prompt_library
+              - test_runtime_rejects_complete_library_missing_group
+              - test_runtime_rejects_complete_library_missing_function
+              - test_runtime_rejects_complete_library_non_callable_function
 
       - section: "4.5"
         title: Partial Override Shape
@@ -260,9 +260,9 @@ specs:
               - test_create_prompt_library_rejects_non_callable_override
           - file: tests/test_graphiti_configurable_prompts.py
             functions:
-              - test_graphiti_rejects_complete_library_missing_group
-              - test_graphiti_rejects_complete_library_missing_function
-              - test_graphiti_rejects_complete_library_non_callable_function
+              - test_runtime_rejects_complete_library_missing_group
+              - test_runtime_rejects_complete_library_missing_function
+              - test_runtime_rejects_complete_library_non_callable_function
 
       - section: "6"
         title: Runtime Dependency Flow
@@ -274,9 +274,9 @@ specs:
         tests:
           - file: tests/test_graphiti_configurable_prompts.py
             functions:
-              - test_graphiti_stores_default_prompt_library_when_unconfigured
-              - test_graphiti_stores_custom_prompt_library
-              - test_graphiti_clients_include_instance_prompt_library
+              - test_graphiti_builds_default_openai_runtime_when_unconfigured
+              - test_graphiti_uses_runtime_prompt_library
+              - test_graphiti_stores_runtime_and_aliases_its_client
 
       - section: "6.2"
         title: GraphitiClients
@@ -284,7 +284,7 @@ specs:
         tests:
           - file: tests/test_graphiti_configurable_prompts.py
             functions:
-              - test_graphiti_clients_include_instance_prompt_library
+              - test_graphiti_stores_runtime_and_aliases_its_client
 
       - section: "6.3"
         title: Runtime Access Rule
@@ -310,9 +310,9 @@ specs:
         tests:
           - file: tests/test_graphiti_configurable_prompts.py
             functions:
-              - test_graphiti_accepts_complete_prompt_library
-              - test_graphiti_accepts_prompt_library_created_from_overrides
-              - test_graphiti_clients_include_instance_prompt_library
+              - test_runtime_accepts_complete_prompt_library
+              - test_graphiti_uses_runtime_prompt_library
+              - test_graphiti_stores_runtime_and_aliases_its_client
 
       - section: "7.2"
         title: Graphiti Direct Prompt Calls
@@ -431,9 +431,9 @@ specs:
         tests:
           - file: tests/test_graphiti_configurable_prompts.py
             functions:
-              - test_graphiti_rejects_complete_library_missing_group
-              - test_graphiti_rejects_complete_library_missing_function
-              - test_graphiti_rejects_complete_library_non_callable_function
+              - test_runtime_rejects_complete_library_missing_group
+              - test_runtime_rejects_complete_library_missing_function
+              - test_runtime_rejects_complete_library_non_callable_function
 
       - section: "9"
         title: Compatibility
@@ -518,9 +518,9 @@ specs:
         tests:
           - file: tests/test_graphiti_configurable_prompts.py
             functions:
-              - test_graphiti_stores_default_prompt_library_when_unconfigured
-              - test_graphiti_stores_custom_prompt_library
-              - test_graphiti_accepts_prompt_library_created_from_overrides
+              - test_graphiti_builds_default_openai_runtime_when_unconfigured
+              - test_graphiti_uses_runtime_prompt_library
+              - test_graphiti_uses_runtime_prompt_library
 
       - section: "11.3"
         title: Validate Complete Prompt Library
@@ -528,10 +528,10 @@ specs:
         tests:
           - file: tests/test_graphiti_configurable_prompts.py
             functions:
-              - test_graphiti_validates_complete_prompt_library
-              - test_graphiti_rejects_complete_library_missing_group
-              - test_graphiti_rejects_complete_library_missing_function
-              - test_graphiti_rejects_complete_library_non_callable_function
+              - test_runtime_accepts_complete_prompt_library
+              - test_runtime_rejects_complete_library_missing_group
+              - test_runtime_rejects_complete_library_missing_function
+              - test_runtime_rejects_complete_library_non_callable_function
 
       - section: "12"
         title: Acceptance Criteria
@@ -543,7 +543,7 @@ specs:
         tests:
           - file: tests/test_graphiti_configurable_prompts.py
             functions:
-              - test_graphiti_stores_default_prompt_library_when_unconfigured
+              - test_graphiti_builds_default_openai_runtime_when_unconfigured
 
       - section: "12.2"
         title: Partial Override Acceptance
@@ -551,7 +551,7 @@ specs:
         tests:
           - file: tests/test_graphiti_configurable_prompts.py
             functions:
-              - test_graphiti_accepts_prompt_library_created_from_overrides
+              - test_graphiti_uses_runtime_prompt_library
           - file: tests/prompts/test_configurable_prompt_library.py
             functions:
               - test_create_prompt_library_applies_single_override
@@ -562,7 +562,7 @@ specs:
         tests:
           - file: tests/test_graphiti_configurable_prompts.py
             functions:
-              - test_graphiti_accepts_complete_prompt_library
+              - test_runtime_accepts_complete_prompt_library
 
       - section: "12.4"
         title: Instance Isolation Acceptance
@@ -570,7 +570,7 @@ specs:
         tests:
           - file: tests/test_graphiti_configurable_prompts.py
             functions:
-              - test_graphiti_instances_isolate_prompt_libraries
+              - test_graphiti_instances_isolate_runtime_prompt_libraries
 
       - section: "12.5"
         title: Runtime Coverage Acceptance
@@ -609,9 +609,9 @@ specs:
               - test_create_prompt_library_rejects_non_callable_override
           - file: tests/test_graphiti_configurable_prompts.py
             functions:
-              - test_graphiti_rejects_complete_library_missing_group
-              - test_graphiti_rejects_complete_library_missing_function
-              - test_graphiti_rejects_complete_library_non_callable_function
+              - test_runtime_rejects_complete_library_missing_group
+              - test_runtime_rejects_complete_library_missing_function
+              - test_runtime_rejects_complete_library_non_callable_function
 
       - section: "12.8"
         title: Documentation Acceptance

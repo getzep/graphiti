@@ -43,26 +43,10 @@ _ENV_VAR = 'GRAPHITI_ATTRIBUTE_MAX_LENGTH'
 _warned_invalid_env: set[str] = set()
 
 
-# Merge semantics shared by node and edge call sites:
-#
-#   merge_mode='overlay'  (node attributes)
-#       prior overlaid by kept fields. LLM-omitted fields retain prior values;
-#       cap-dropped fields also retain prior values (because they are absent
-#       from kept and overlay never overwrites with absence).
-#
-#   merge_mode='replace'  (edge attributes)
-#       kept fully replaces prior, BUT cap-dropped fields are restored from
-#       prior. LLM-omitted fields are cleared (replace semantics).
-#
-# The asymmetry exists because edge-attribute extraction historically used
-# wholesale replacement, while node attributes have always been incrementally
-# merged. The unified helper makes the choice explicit at each call site.
-
-
-def _resolve_default_max_length(default_max_length: int) -> int:
+def _resolve_default_max_length() -> int:
     raw = os.environ.get(_ENV_VAR)
     if raw is None or raw.strip() == '':
-        return default_max_length
+        return DEFAULT_ATTRIBUTE_MAX_LENGTH
     try:
         parsed = int(raw)
         if parsed <= 0:
@@ -74,9 +58,9 @@ def _resolve_default_max_length(default_max_length: int) -> int:
                 'Ignoring invalid %s=%r; expected a positive integer. Using default=%d.',
                 _ENV_VAR,
                 raw,
-                default_max_length,
+                DEFAULT_ATTRIBUTE_MAX_LENGTH,
             )
-        return default_max_length
+        return DEFAULT_ATTRIBUTE_MAX_LENGTH
     return parsed
 
 
@@ -93,13 +77,7 @@ def _field_max_length(model: type[BaseModel], field_name: str) -> int | None:
 
 def _field_is_required(model: type[BaseModel], field_name: str) -> bool:
     field_info = model.model_fields.get(field_name)
-    if field_info is None:
-        return False
-    is_required = getattr(field_info, 'is_required', None)
-    if callable(is_required):
-        return bool(is_required())
-    # Older pydantic shape; fall back conservatively.
-    return False
+    return field_info is not None and field_info.is_required()
 
 
 def _check_value_against_cap(value: Any, max_len: int) -> tuple[bool, str, int, int]:
@@ -140,7 +118,6 @@ def cap_string_attributes(
     response: dict[str, Any],
     model: type[BaseModel],
     *,
-    default_max_length: int = DEFAULT_ATTRIBUTE_MAX_LENGTH,
     prompt_name: str = '',
     entity_uuid: str = '',
     group_id: str = '',
@@ -157,7 +134,7 @@ def cap_string_attributes(
 
     Cap precedence: an explicit ``max_length`` on the Pydantic Field wins; otherwise
     the resolved default (``GRAPHITI_ATTRIBUTE_MAX_LENGTH`` env var if set, else
-    ``default_max_length``). Non-string, non-string-list fields pass through untouched.
+    ``DEFAULT_ATTRIBUTE_MAX_LENGTH``). Non-string, non-string-list fields pass through untouched.
 
     Returns ``(kept, dropped)``:
       * ``kept`` — the response dict with over-cap fields removed (with one exception,
@@ -174,7 +151,7 @@ def cap_string_attributes(
 
     Logging uses ``entity_uuid`` instead of the entity name to avoid exposing text values.
     """
-    effective_default = _resolve_default_max_length(default_max_length)
+    effective_default = _resolve_default_max_length()
     kept: dict[str, Any] = {}
     dropped: set[str] = set()
     for field_name, value in response.items():
@@ -221,21 +198,21 @@ def apply_capped_attributes(
     prior_attributes: dict[str, Any],
     *,
     merge_mode: Literal['overlay', 'replace'],
-    default_max_length: int = DEFAULT_ATTRIBUTE_MAX_LENGTH,
     prompt_name: str = '',
     entity_uuid: str = '',
     group_id: str = '',
 ) -> tuple[dict[str, Any], set[str]]:
-    """Cap the LLM response and merge it with prior attributes per the merge mode.
+    """Cap response attributes and merge them with prior attributes.
 
-    See the module-level docstring for the semantics of each ``merge_mode``. The
-    return value is ``(merged, dropped)``; the dropped set is exposed for callers
-    that want to log or react to it independently.
+    ``overlay`` keeps prior fields that the response omits or the cap drops.
+    ``replace`` clears omitted fields and restores prior values for fields that
+    the cap drops. A null field value keeps a prior non-null value.
+
+    Returns ``(merged, dropped)``.
     """
     kept, dropped = cap_string_attributes(
         response,
         model,
-        default_max_length=default_max_length,
         prompt_name=prompt_name,
         entity_uuid=entity_uuid,
         group_id=group_id,
@@ -251,11 +228,9 @@ def apply_capped_attributes(
     }
     if merge_mode == 'overlay':
         merged: dict[str, Any] = {**prior_attributes, **kept}
-    elif merge_mode == 'replace':
+    else:
         merged = dict(kept)
         for field in dropped:
             if field in prior_attributes:
                 merged[field] = prior_attributes[field]
-    else:  # pragma: no cover — Literal protects this at type-check time.
-        raise ValueError(f'merge_mode must be "overlay" or "replace", got {merge_mode!r}')
     return merged, dropped
