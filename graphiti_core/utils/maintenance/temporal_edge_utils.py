@@ -29,6 +29,11 @@ _DEADLINE_RE = re.compile(
     re.IGNORECASE,
 )
 
+_END_OF_DEADLINE_RE = re.compile(
+    r'\b(?:by|before|no later than)\s+(?:the\s+)?end\s+of\b',
+    re.IGNORECASE,
+)
+
 _ONGOING_STATE_END_RE = re.compile(
     r'\b(until|through|thru|expires?|expired|ends?|ended|ending|'
     r'stops?|stopped|ceases?|ceased|no longer)\b',
@@ -47,8 +52,8 @@ def normalize_future_temporal_bounds(
     For planned/promised/scheduled future facts, ``valid_at`` is the statement's
     reference time, not the future occurrence or deadline date. The future date
     remains part of the fact text or typed attributes. ``invalid_at`` is only for
-    facts that stop being true; a soft deadline like "will complete by Friday"
-    is not an invalidation time.
+    facts that stop being true. A soft deadline like "will complete by Friday"
+    or "will ship by the end of Q3" does not invalidate the fact.
     """
     reference_time_utc = ensure_utc(reference_time)
     valid_at_utc = ensure_utc(valid_at)
@@ -64,7 +69,8 @@ def normalize_future_temporal_bounds(
         invalid_at_utc is not None
         and invalid_at_utc > reference_time_utc
         and _DEADLINE_RE.search(fact)
-        and not _ONGOING_STATE_END_RE.search(fact)
+        # Ignore "end" in a deadline but keep separate state-ending cues.
+        and not _ONGOING_STATE_END_RE.search(_END_OF_DEADLINE_RE.sub(' ', fact))
     ):
         invalid_at_utc = None
 
