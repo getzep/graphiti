@@ -14,17 +14,18 @@ See the License for the specific language governing permissions and
 limitations under the License.
 """
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import AsyncMock, MagicMock, Mock
 
 import pytest
 from pydantic import BaseModel
 
 from graphiti_core.driver.driver import GraphProvider
+from graphiti_core.driver.falkordb.operations.entity_node_ops import FalkorEntityNodeOperations
+from graphiti_core.driver.neo4j.operations.entity_node_ops import Neo4jEntityNodeOperations
 from graphiti_core.edges import EntityEdge
 from graphiti_core.errors import IdentityPropertyValidationError
-from graphiti_core.graphiti import Graphiti
 from graphiti_core.graphiti_types import GraphitiClients
 from graphiti_core.nodes import EntityNode, EpisodeType, EpisodicNode
 from graphiti_core.utils.datetime_utils import utc_now
@@ -33,6 +34,8 @@ from graphiti_core.utils.maintenance.node_operations import (
     extract_attributes_only_from_nodes,
 )
 from graphiti_core.utils.ontology_utils.entity_types_utils import validate_identity_properties
+from tests.graphiti_test_helpers import make_bare_graphiti
+from tests.llm_runtime_helpers import make_llm_runtime
 
 
 class Person(BaseModel):
@@ -72,10 +75,14 @@ async def test_get_by_attribute_values_builds_safe_query(provider):
     driver = MagicMock()
     driver.provider = provider
     driver._database = 'group'
-    driver.graph_operations_interface = None
     driver.execute_query = AsyncMock(return_value=([], [], None))
+    operations = (
+        FalkorEntityNodeOperations()
+        if provider == GraphProvider.FALKORDB
+        else Neo4jEntityNodeOperations()
+    )
 
-    result = await EntityNode.get_by_attribute_values(
+    result = await operations.get_by_attribute_values(
         driver,
         'group',
         {'email': 'alex@example.com', 'employee_id': '42'},
@@ -100,9 +107,12 @@ async def test_get_by_attribute_values_builds_safe_query(provider):
 @pytest.mark.asyncio
 async def test_get_by_attribute_values_returns_empty_for_empty_attributes():
     driver = MagicMock()
+    driver.execute_query = AsyncMock()
 
-    assert await EntityNode.get_by_attribute_values(driver, 'group', {}) == []
-    driver.execute_query.assert_not_called()
+    operations = Neo4jEntityNodeOperations()
+
+    assert await operations.get_by_attribute_values(driver, 'group', {}) == []
+    driver.execute_query.assert_not_awaited()
 
 
 @pytest.mark.asyncio
@@ -110,14 +120,11 @@ async def test_get_by_attribute_values_uses_supplied_falkordb_driver():
     driver = MagicMock()
     driver.provider = GraphProvider.FALKORDB
     driver._database = 'default_db'
-    driver.graph_operations_interface = None
     driver.execute_query = AsyncMock(return_value=([], [], None))
+    driver.entity_node_ops = FalkorEntityNodeOperations()
 
-    await EntityNode.get_by_attribute_values(
-        driver,
-        'group',
-        {'email': 'alex@example.com'},
-        labels=['Person'],
+    await driver.entity_node_ops.get_by_attribute_values(
+        driver, 'group', {'email': 'alex@example.com'}, labels=['Person']
     )
 
     driver.clone.assert_not_called()
@@ -128,14 +135,12 @@ async def test_get_by_attribute_values_uses_supplied_falkordb_driver():
 async def test_get_by_attribute_values_rejects_unsafe_attribute_name():
     driver = MagicMock()
     driver.provider = GraphProvider.NEO4J
-    driver.graph_operations_interface = None
     driver.execute_query = AsyncMock(return_value=([], [], None))
+    operations = Neo4jEntityNodeOperations()
 
     with pytest.raises(ValueError, match='Invalid attribute name'):
-        await EntityNode.get_by_attribute_values(
-            driver,
-            'group',
-            {'email` OR true //': 'alex@example.com'},
+        await operations.get_by_attribute_values(
+            driver, 'group', {'email` OR true //': 'alex@example.com'}
         )
 
     driver.execute_query.assert_not_awaited()
@@ -145,15 +150,12 @@ async def test_get_by_attribute_values_rejects_unsafe_attribute_name():
 async def test_get_by_attribute_values_rejects_unsafe_label():
     driver = MagicMock()
     driver.provider = GraphProvider.NEO4J
-    driver.graph_operations_interface = None
     driver.execute_query = AsyncMock(return_value=([], [], None))
+    operations = Neo4jEntityNodeOperations()
 
     with pytest.raises(ValueError, match='node_labels'):
-        await EntityNode.get_by_attribute_values(
-            driver,
-            'group',
-            {'email': 'alex@example.com'},
-            labels=['Person` MATCH (n)'],
+        await operations.get_by_attribute_values(
+            driver, 'group', {'email': 'alex@example.com'}, labels=['Person` MATCH (n)']
         )
 
     driver.execute_query.assert_not_awaited()
@@ -164,13 +166,12 @@ async def test_get_by_attribute_values_rejects_unsafe_label():
 async def test_identity_candidate_collection_ignores_unsupported_provider(provider):
     driver = MagicMock()
     driver.provider = SimpleNamespace(value=provider)
-    driver.graph_operations_interface = None
     driver.execute_query = AsyncMock()
     clients = GraphitiClients.model_construct(
         driver=driver,
         embedder=MagicMock(),
         cross_encoder=MagicMock(),
-        llm_client=MagicMock(),
+        llm_runtime=make_llm_runtime(MagicMock()),
         max_coroutines=1,
     )
     node = EntityNode(
@@ -193,12 +194,12 @@ async def test_identity_candidate_collection_ignores_unsupported_provider(provid
 @pytest.mark.asyncio
 async def test_identity_candidate_collection_calls_entity_attribute_lookup(monkeypatch):
     driver = MagicMock()
-    driver.graph_operations_interface = None
+    driver.entity_node_ops = Mock()
     clients = GraphitiClients.model_construct(
         driver=driver,
         embedder=MagicMock(),
         cross_encoder=MagicMock(),
-        llm_client=MagicMock(),
+        llm_runtime=make_llm_runtime(MagicMock()),
         max_coroutines=1,
     )
     node = EntityNode(
@@ -209,7 +210,7 @@ async def test_identity_candidate_collection_calls_entity_attribute_lookup(monke
     )
     candidate = EntityNode(name='Alex', group_id='group', labels=['Entity', 'Person'])
     lookup = AsyncMock(return_value=[candidate])
-    monkeypatch.setattr(EntityNode, 'get_by_attribute_values', lookup)
+    monkeypatch.setattr(driver.entity_node_ops, 'get_by_attribute_values', lookup)
 
     result = await _collect_identity_property_candidate_nodes(
         clients,
@@ -229,14 +230,15 @@ async def test_identity_candidate_collection_calls_entity_attribute_lookup(monke
 
 def _make_graphiti_for_episode_test():
     driver = MagicMock()
+    driver.graph_ops = SimpleNamespace(get_group_ids_by_uuid=AsyncMock(return_value=[]))
     clients = GraphitiClients.model_construct(
         driver=driver,
         embedder=MagicMock(),
         cross_encoder=MagicMock(),
-        llm_client=MagicMock(),
+        llm_runtime=make_llm_runtime(MagicMock()),
         max_coroutines=1,
     )
-    graphiti = Graphiti.__new__(Graphiti)
+    graphiti = make_bare_graphiti()
     graphiti.driver = driver
     graphiti.clients = clients
     graphiti.tracer = MagicMock()
@@ -266,6 +268,8 @@ async def test_pre_resolution_attribute_extraction_skips_shape_validation(monkey
     await extract_attributes_only_from_nodes(
         clients,
         [node],
+        episode=None,
+        previous_episodes=None,
         entity_types={'Person': PersonWithRequiredFields},
         validate_shape=False,
     )
@@ -297,7 +301,7 @@ async def test_add_episode_extracts_identity_attributes_before_resolution(
         source=EpisodeType.message,
         source_description='test',
         content='Alex uses alex@example.com.',
-        valid_at=datetime.now(timezone.utc),
+        valid_at=datetime.now(UTC),
     )
     order = []
     extracted_nodes = [node, generic_node]
@@ -332,7 +336,6 @@ async def test_add_episode_extracts_identity_attributes_before_resolution(
 
     async def extract_late_attributes(_clients, nodes, *_args, **kwargs):
         order.append('late')
-        assert 'skip_attribute_extraction' not in kwargs
         return nodes
 
     late_extract = AsyncMock(side_effect=extract_late_attributes)
@@ -406,7 +409,6 @@ async def test_add_episode_extracts_attributes_after_generic_node_resolves_to_ty
     pre_extract.assert_not_awaited()
     late_extract.assert_awaited_once()
     assert late_extract.await_args.args[1] == [stored_node]
-    assert 'skip_attribute_extraction' not in late_extract.await_args.kwargs
 
 
 @pytest.mark.asyncio
@@ -498,7 +500,6 @@ async def test_bulk_resolution_extracts_attributes_after_resolution(monkeypatch)
     resolve.assert_awaited_once()
     assert resolve.await_args.kwargs['identity_properties'] == {'Person': ['email']}
     late_extract.assert_awaited_once()
-    assert 'skip_attribute_extraction' not in late_extract.await_args.kwargs
 
 
 def _make_bulk_hydration_episode(
@@ -520,25 +521,25 @@ def _make_bulk_hydration_test_data():
     episode_one = _make_bulk_hydration_episode(
         'episode one',
         'Alex works at Acme.',
-        datetime(2024, 1, 1, tzinfo=timezone.utc),
+        datetime(2024, 1, 1, tzinfo=UTC),
     )
     episode_two = _make_bulk_hydration_episode(
         'episode two',
         'Alex changed teams.',
-        datetime(2024, 1, 2, tzinfo=timezone.utc),
+        datetime(2024, 1, 2, tzinfo=UTC),
     )
     previous_one = [
         _make_bulk_hydration_episode(
             'previous one',
             'Alex joined Acme.',
-            datetime(2023, 12, 30, tzinfo=timezone.utc),
+            datetime(2023, 12, 30, tzinfo=UTC),
         )
     ]
     previous_two = [
         _make_bulk_hydration_episode(
             'previous two',
             'Alex was a manager.',
-            datetime(2023, 12, 31, tzinfo=timezone.utc),
+            datetime(2023, 12, 31, tzinfo=UTC),
         )
     ]
     alex = EntityNode(
@@ -649,7 +650,7 @@ async def test_bulk_resolution_sorts_mixed_timezone_identity_episodes_by_utc(mon
     episode_two = _make_bulk_hydration_episode(
         'episode two',
         'Alex moved to a new team.',
-        datetime(2024, 1, 1, tzinfo=timezone.utc),
+        datetime(2024, 1, 1, tzinfo=UTC),
     )
     previous_one = [
         _make_bulk_hydration_episode('previous one', 'Earlier context.', datetime(2023, 1, 1))
@@ -658,7 +659,7 @@ async def test_bulk_resolution_sorts_mixed_timezone_identity_episodes_by_utc(mon
         _make_bulk_hydration_episode(
             'previous two',
             'Alex joined the company.',
-            datetime(2023, 12, 31, tzinfo=timezone.utc),
+            datetime(2023, 12, 31, tzinfo=UTC),
         )
     ]
     alex = EntityNode(
@@ -721,7 +722,7 @@ async def test_bulk_resolution_hydrates_single_mention_identity_in_its_episode(m
     episode = _make_bulk_hydration_episode(
         'episode',
         'Alex joined Acme.',
-        datetime(2024, 1, 1, tzinfo=timezone.utc),
+        datetime(2024, 1, 1, tzinfo=UTC),
     )
     alex = EntityNode(name='Alex', group_id='group', labels=['Entity', 'Person'])
     result, extract_attributes = await _run_bulk_hydration_test(
@@ -743,7 +744,7 @@ async def test_bulk_resolution_hydrates_single_mention_identity_in_its_episode(m
 async def test_add_triplet_passes_identity_properties_to_both_node_resolutions(monkeypatch):
     graphiti, clients = _make_graphiti_for_episode_test()
     graphiti.embedder = clients.embedder
-    graphiti.llm_client = clients.llm_client
+    graphiti.llm_runtime = clients.llm_runtime
     source = EntityNode(
         name='Alex',
         group_id='group',
@@ -767,14 +768,17 @@ async def test_add_triplet_passes_identity_properties_to_both_node_resolutions(m
         fact_embedding=[0.3],
         created_at=utc_now(),
     )
-    node_lookup = AsyncMock(side_effect=lambda _driver, uuid: _raise_node_not_found(uuid))
-    edge_lookup = AsyncMock(side_effect=lambda _driver, uuid: _raise_edge_not_found(uuid))
-    monkeypatch.setattr(EntityNode, 'get_by_uuid', node_lookup)
-    monkeypatch.setattr(EntityEdge, 'get_by_uuid', edge_lookup)
+    node_lookup = AsyncMock(side_effect=lambda _driver, uuid, group_id: _raise_node_not_found(uuid))
+    edge_lookup = AsyncMock(side_effect=lambda _driver, uuid, group_id: _raise_edge_not_found(uuid))
+    clients.driver.entity_node_ops = Mock()
+    clients.driver.entity_node_ops.get_by_uuid = node_lookup
+    clients.driver.entity_edge_ops = Mock()
+    clients.driver.entity_edge_ops.get_by_uuid = edge_lookup
+    clients.driver.execute_query = AsyncMock(return_value=([], None, None))
     resolve = AsyncMock(side_effect=lambda _clients, nodes, **_kwargs: (nodes, {}, []))
     monkeypatch.setattr('graphiti_core.graphiti.resolve_extracted_nodes', resolve)
     monkeypatch.setattr(
-        'graphiti_core.graphiti.search',
+        'graphiti_core.utils.maintenance.edge_operations.search',
         AsyncMock(return_value=MagicMock(edges=[])),
     )
     monkeypatch.setattr(

@@ -82,6 +82,8 @@ uv run azure_openai_neo4j.py
 The example shows how to configure Graphiti to use Azure OpenAI with the OpenAI v1 API:
 
 ```python
+from graphiti_core.driver.neo4j_driver import Neo4jDriver
+
 # Initialize Azure OpenAI client using the standard OpenAI client
 # with Azure's v1 API endpoint
 azure_client = AsyncOpenAI(
@@ -92,8 +94,8 @@ azure_client = AsyncOpenAI(
 # Create LLM and Embedder clients
 llm_client = AzureOpenAILLMClient(
     azure_client=azure_client,
-    config=LLMConfig(model=azure_deployment, small_model=azure_deployment)
 )
+llm_runtime = LLMRuntime(model=LLMTransport(llm_client).model(azure_deployment))
 embedder_client = AzureOpenAIEmbedderClient(
     azure_client=azure_client,
     model=azure_embedding_deployment
@@ -101,10 +103,8 @@ embedder_client = AzureOpenAIEmbedderClient(
 
 # Initialize Graphiti with custom clients
 graphiti = Graphiti(
-    neo4j_uri,
-    neo4j_user,
-    neo4j_password,
-    llm_client=llm_client,
+    graph_driver=Neo4jDriver(neo4j_uri, neo4j_user, neo4j_password),
+    llm_runtime=llm_runtime,
     embedder=embedder_client,
 )
 ```
@@ -131,7 +131,7 @@ Graphiti combines multiple search strategies:
 - Verify your endpoint URL is correct (should end in `.openai.azure.com`)
 - Check that your API key is valid
 - Ensure your deployment names match actual deployments in Azure
-- Verify API version is supported by your deployment
+- Verify that the endpoint supports the v1 API (`/openai/v1/`)
 
 ### Neo4j Connection Issues
 

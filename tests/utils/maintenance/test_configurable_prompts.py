@@ -1,6 +1,6 @@
 """Runtime coverage tests for instance-scoped configurable prompts."""
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -27,6 +27,8 @@ from graphiti_core.utils.maintenance.community_operations import (
 )
 from graphiti_core.utils.maintenance.edge_operations import extract_edges, resolve_extracted_edge
 from graphiti_core.utils.maintenance.node_operations import extract_nodes, resolve_extracted_nodes
+from tests.graphiti_test_helpers import make_bare_graphiti
+from tests.llm_runtime_helpers import make_llm_runtime
 
 
 class _EmploymentEdge(BaseModel):
@@ -51,13 +53,13 @@ def _make_clients(custom_library=None) -> GraphitiClients:
     llm_client.generate_response = AsyncMock(
         return_value={'extracted_entities': [], 'edges': [], 'entity_resolutions': []}
     )
+    driver = MagicMock()
     return GraphitiClients.model_construct(
-        driver=MagicMock(),
+        driver=driver,
         embedder=MagicMock(),
         cross_encoder=MagicMock(),
-        llm_client=llm_client,
+        llm_runtime=make_llm_runtime(llm_client, library=custom_library),
         tracer=MagicMock(),
-        prompt_library=custom_library,
     )
 
 
@@ -115,7 +117,7 @@ async def test_resolve_nodes_uses_clients_prompt_library(monkeypatch):
     async def no_candidates(*args, **kwargs):
         return [[]]
 
-    monkeypatch.setattr(node_ops, '_collect_candidate_nodes', no_candidates)
+    monkeypatch.setattr(node_ops, 'collect_candidate_nodes', no_candidates)
 
     extracted = [EntityNode(name='Alice', group_id='group', labels=['Entity'])]
     await resolve_extracted_nodes(clients, extracted, episode=_make_episode())
@@ -125,7 +127,7 @@ async def test_resolve_nodes_uses_clients_prompt_library(monkeypatch):
     async def one_candidate(*args, **kwargs):
         return [[EntityNode(name='Alicia', group_id='group', labels=['Entity'])]]
 
-    monkeypatch.setattr(node_ops, '_collect_candidate_nodes', one_candidate)
+    monkeypatch.setattr(node_ops, 'collect_candidate_nodes', one_candidate)
     monkeypatch.setattr(
         node_ops, '_resolve_with_similarity', lambda *a, **k: None
     )  # leave unresolved
@@ -200,12 +202,11 @@ async def test_resolve_edges_uses_injected_prompt_library():
     # Pre-set timestamps so resolve does not make a follow-up timestamp LLM call.
     extracted.valid_at = utc_now()
     await resolve_extracted_edge(
-        clients.llm_client,
+        clients,
         extracted,
         related,
         [],
         _make_episode(),
-        clients=clients,
     )
 
     resolve_calls = [
@@ -219,7 +220,7 @@ async def test_resolve_edges_uses_injected_prompt_library():
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize('configured', [True, False])
-async def test_resolve_extracted_edges_forwards_clients_only_for_prompt_routing(
+async def test_resolve_extracted_edges_forwards_clients(
     monkeypatch,
     configured: bool,
 ):
@@ -244,7 +245,6 @@ async def test_resolve_extracted_edges_forwards_clients_only_for_prompt_routing(
     resolver = AsyncMock(return_value=(edge, [], []))
 
     monkeypatch.setattr(edge_ops, 'create_entity_edge_embeddings', AsyncMock(return_value=None))
-    monkeypatch.setattr(EntityEdge, 'get_between_nodes', AsyncMock(return_value=[]))
     monkeypatch.setattr(edge_ops, 'search', AsyncMock(return_value=SearchResults()))
     monkeypatch.setattr(edge_ops, '_dedupe_extracted_edge', resolver)
 
@@ -258,10 +258,7 @@ async def test_resolve_extracted_edges_forwards_clients_only_for_prompt_routing(
     )
 
     resolver.assert_awaited_once()
-    if configured:
-        assert resolver.await_args.kwargs['clients'] is clients
-    else:
-        assert 'clients' not in resolver.await_args.kwargs
+    assert resolver.await_args.kwargs['clients'] is clients
 
 
 @pytest.mark.asyncio
@@ -287,9 +284,8 @@ async def test_extract_edge_timestamps_use_injected_prompt_library():
         invalid_at=None,
     )
     clients = _make_clients(lib)
-    clients.llm_client = llm_client
+    clients.llm_runtime = make_llm_runtime(llm_client, library=lib)
     await edge_ops._extract_edge_timestamps(
-        clients.llm_client,
         edge,
         _make_episode(),
         clients=clients,
@@ -313,16 +309,15 @@ async def test_extract_edge_attributes_use_injected_prompt_library():
         group_id='group',
         episodes=[],
         created_at=utc_now(),
-        valid_at=datetime.now(timezone.utc),
+        valid_at=datetime.now(UTC),
     )
     await resolve_extracted_edge(
-        clients.llm_client,
+        clients,
         extracted,
         related_edges=[],
         existing_edges=[],
         episode=_make_episode(),
         edge_type_candidates={'EMPLOYMENT': _EmploymentEdge},
-        clients=clients,
     )
     args, kwargs = clients.llm_client.generate_response.await_args
     assert args[0][0].content.startswith(marker)
@@ -337,21 +332,20 @@ async def test_extract_node_attributes_use_injected_prompt_library(monkeypatch):
     marker = 'CUSTOM_NODE_ATTRS'
     lib = create_prompt_library({'extract_nodes': {'extract_attributes': _marker_prompt(marker)}})
     clients = _make_clients(lib)
-    clients.llm_client.generate_response = AsyncMock(return_value={'city': 'Seattle'})
+    clients.llm_client.generate_response = AsyncMock(
+        side_effect=[{'city': 'Seattle'}, {'summaries': []}]
+    )
     monkeypatch.setattr(node_ops, 'create_entity_node_embeddings', AsyncMock())
-
-    async def should_not_summarize(_node):
-        return False
 
     await node_ops.extract_attributes_from_nodes(
         clients,
         [EntityNode(name='Alice', group_id='group', labels=['Entity', 'Person'])],
         episode=_make_episode(),
+        previous_episodes=None,
         entity_types={'Person': Person},
-        should_summarize_node=should_not_summarize,
     )
 
-    args, kwargs = clients.llm_client.generate_response.await_args
+    args, kwargs = clients.llm_client.generate_response.await_args_list[0]
     assert args[0][0].content.startswith(marker)
     assert kwargs['prompt_name'] == 'extract_nodes.extract_attributes'
     assert kwargs['response_model'] is Person
@@ -417,7 +411,7 @@ async def test_community_summarize_pair_uses_configured_prompt_library():
     lib = create_prompt_library({'summarize_nodes': {'summarize_pair': _marker_prompt(marker)}})
     clients = _make_clients(lib)
     clients.llm_client.generate_response = AsyncMock(return_value={'summary': 'combined'})
-    await summarize_pair(clients.llm_client, ('a', 'b'), clients=clients)
+    await summarize_pair(clients, ('a', 'b'))
     args, kwargs = clients.llm_client.generate_response.await_args
     assert args[0][0].content.startswith(marker)
     assert kwargs['prompt_name'] == 'summarize_nodes.summarize_pair'
@@ -431,45 +425,10 @@ async def test_community_summary_description_uses_configured_prompt_library():
     )
     clients = _make_clients(lib)
     clients.llm_client.generate_response = AsyncMock(return_value={'description': 'name'})
-    await generate_summary_description(clients.llm_client, 'summary', clients=clients)
+    await generate_summary_description(clients, 'summary')
     args, kwargs = clients.llm_client.generate_response.await_args
     assert args[0][0].content.startswith(marker)
     assert kwargs['prompt_name'] == 'summarize_nodes.summary_description'
-
-
-@pytest.mark.asyncio
-async def test_update_community_uses_configured_prompt_library(monkeypatch):
-    marker = 'CUSTOM_UPDATE_COMMUNITY'
-    lib = create_prompt_library({'summarize_nodes': {'summarize_pair': _marker_prompt(marker)}})
-    community = MagicMock()
-    community.summary = 'old'
-    community.name = 'old'
-    community.generate_name_embedding = AsyncMock()
-    community.save = AsyncMock()
-
-    monkeypatch.setattr(
-        community_ops,
-        'determine_entity_community',
-        AsyncMock(return_value=(community, False)),
-    )
-    monkeypatch.setattr(
-        community_ops,
-        'generate_summary_description',
-        AsyncMock(return_value='new-name'),
-    )
-
-    clients = _make_clients(lib)
-    clients.llm_client.generate_response = AsyncMock(return_value={'summary': 'new'})
-    entity = EntityNode(name='Alice', group_id='group', labels=['Entity'], summary='entity')
-    await community_ops.update_community(
-        clients.driver,
-        clients.llm_client,
-        clients.embedder,
-        entity,
-        clients=clients,
-    )
-    args, kwargs = clients.llm_client.generate_response.await_args
-    assert args[0][0].content.startswith(marker)
 
 
 @pytest.mark.asyncio
@@ -484,22 +443,17 @@ async def test_build_communities_uses_configured_prompt_library(monkeypatch):
         AsyncMock(return_value=(MagicMock(), [])),
     )
     await community_ops.build_communities(
-        clients.driver,
-        clients.llm_client,
+        clients,
         None,
-        clients=clients,
     )
     node = EntityNode(name='A', group_id='g', labels=['Entity'], summary='s')
     monkeypatch.setattr(community_ops, 'get_community_clusters', AsyncMock(return_value=[[node]]))
     await community_ops.build_communities(
-        clients.driver,
-        clients.llm_client,
+        clients,
         None,
-        clients=clients,
     )
     community_ops.build_community.assert_awaited()
-    assert community_ops.build_community.await_args.args[0] is clients.llm_client
-    assert community_ops.build_community.await_args.kwargs['clients'] is clients
+    assert community_ops.build_community.await_args.args[0] is clients
 
 
 @pytest.mark.asyncio
@@ -543,7 +497,7 @@ async def test_bulk_node_flow_inherits_clients_prompt_library(monkeypatch):
     captured = {}
 
     async def fake_extract_nodes(clients_arg, *args, **kwargs):
-        captured['library'] = clients_arg.prompt_library
+        captured['library'] = clients_arg.llm_runtime.library
         return [], {}
 
     monkeypatch.setattr(
@@ -563,14 +517,14 @@ async def test_bulk_node_flow_inherits_clients_prompt_library(monkeypatch):
         use_combined_extraction=False,
     )
 
-    assert clients.prompt_library is lib
+    assert clients.llm_runtime.library is lib
     assert captured['library'] is lib
 
 
 @pytest.mark.asyncio
 async def test_add_episode_bulk_can_select_separate_extraction(monkeypatch):
     clients = _make_clients()
-    graphiti = Graphiti.__new__(Graphiti)
+    graphiti = make_bare_graphiti()
     graphiti.driver = clients.driver
     graphiti.clients = clients
     graphiti.tracer = MagicMock()
@@ -580,7 +534,7 @@ async def test_add_episode_bulk_can_select_separate_extraction(monkeypatch):
     async def retrieve_episodes(_driver, episodes, **_kwargs):
         return [(episode, []) for episode in episodes]
 
-    extract_mock = AsyncMock(return_value=([], []))
+    extract_mock = AsyncMock(return_value=([[]], [[]]))
     monkeypatch.setattr('graphiti_core.graphiti.extract_nodes_and_edges_bulk', extract_mock)
     monkeypatch.setattr(
         'graphiti_core.graphiti.add_nodes_and_edges_bulk',
@@ -621,7 +575,7 @@ async def test_add_episode_bulk_can_select_separate_extraction(monkeypatch):
 @pytest.mark.asyncio
 async def test_add_episode_bulk_records_supported_edge_uuids(monkeypatch):
     clients = _make_clients()
-    graphiti = Graphiti.__new__(Graphiti)
+    graphiti = make_bare_graphiti()
     graphiti.driver = clients.driver
     graphiti.clients = clients
     graphiti.tracer = MagicMock()
@@ -688,7 +642,7 @@ async def test_add_episode_bulk_records_supported_edge_uuids(monkeypatch):
     async def save_bulk(*args, **kwargs):
         saved_batches.append(args[1] if args else kwargs['episodic_nodes'])
 
-    extract_mock = AsyncMock(return_value=([], []))
+    extract_mock = AsyncMock(return_value=([[], []], [[], []]))
     monkeypatch.setattr('graphiti_core.graphiti.extract_nodes_and_edges_bulk', extract_mock)
     monkeypatch.setattr('graphiti_core.graphiti.add_nodes_and_edges_bulk', save_bulk)
     monkeypatch.setattr(
@@ -733,7 +687,7 @@ async def test_add_episode_bulk_records_supported_edge_uuids(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_bulk_edge_flow_inherits_clients_prompt_library():
-    # Covered by clients.prompt_library being passed into extract_edges
+    # Covered by clients.llm_runtime.library being passed into extract_edges
     await test_extract_edges_uses_clients_prompt_library()
 
 
@@ -750,12 +704,11 @@ async def test_saga_summary_uses_self_prompt_library():
     ):
         graphiti = Graphiti(
             graph_driver=MagicMock(),
-            llm_client=llm_client,
+            llm_runtime=make_llm_runtime(llm_client, library=lib),
             embedder=MagicMock(),
             cross_encoder=MagicMock(),
-            prompt_library=lib,
         )
-    prompt = graphiti.prompt_library.summarize_sagas.summarize_saga(
+    prompt = graphiti.llm_runtime.library.summarize_sagas.summarize_saga(
         {'saga_name': 's', 'existing_summary': '', 'episodes': ['ep']}
     )
     assert prompt.system.content.startswith(marker)
@@ -775,10 +728,9 @@ async def test_saga_summary_preserves_prompt_name_with_custom_prompt():
     ):
         graphiti = Graphiti(
             graph_driver=MagicMock(),
-            llm_client=llm_client,
+            llm_runtime=make_llm_runtime(llm_client, library=lib),
             embedder=MagicMock(),
             cross_encoder=MagicMock(),
-            prompt_library=lib,
         )
 
     await graphiti.clients.complete_prompt(

@@ -17,11 +17,12 @@ limitations under the License.
 # Tests for the resolution refactors: the new parameters keep the behavior of today
 # at their defaults, and `ResolutionTrace` records what the resolution saw and changed.
 
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 
 from graphiti_core.edges import EntityEdge
+from graphiti_core.graphiti_types import GraphitiClients
 from graphiti_core.ingestion.change_set import (
     AddEpisodesToEdge,
     EndEdge,
@@ -40,8 +41,9 @@ from graphiti_core.utils.maintenance.node_operations import (
     _semantic_candidate_search,
     resolve_extracted_nodes,
 )
+from tests.llm_runtime_helpers import make_llm_runtime
 
-T0 = datetime(2026, 1, 1, tzinfo=timezone.utc)
+T0 = datetime(2026, 1, 1, tzinfo=UTC)
 T1 = T0 + timedelta(days=10)
 
 
@@ -101,8 +103,12 @@ async def run_edge_resolution(monkeypatch, trace: ResolutionTrace | None):
     llm_client.generate_response = AsyncMock(
         return_value={'duplicate_facts': [0], 'contradicted_facts': [1]}
     )
-    clients = SimpleNamespace(
-        driver=MagicMock(), llm_client=llm_client, embedder=MagicMock(), cross_encoder=MagicMock()
+    clients = GraphitiClients.model_construct(
+        driver=MagicMock(),
+        llm_runtime=make_llm_runtime(llm_client),
+        embedder=MagicMock(),
+        cross_encoder=MagicMock(),
+        tracer=MagicMock(),
     )
     nodes = [EntityNode(uuid=uuid, name=uuid, group_id='g') for uuid in ('a', 'b', 'c')]
     kwargs = {'trace': trace} if trace is not None else {}
@@ -156,7 +162,7 @@ def test_serial_date_rule_ends_a_fact_at_the_earliest_later_contradiction():
     late = make_edge('late', 'a', 'c', 'Ana works at Bolt', valid_at=T1 + timedelta(days=10))
     early = make_edge('early', 'a', 'd', 'Ana works at Core', valid_at=T1)
 
-    edge_ops._apply_temporal_invalidation(fact, [late, early])
+    edge_ops.apply_temporal_invalidation(fact, [late, early])
 
     assert fact.invalid_at == T1
     assert fact.expired_at is not None
@@ -191,7 +197,7 @@ async def run_node_resolution(monkeypatch, trace: ResolutionTrace | None):
         EntityNode(uuid='x2', name='Acme', group_id='g', labels=['Entity']),
     ]
     monkeypatch.setattr(
-        node_ops, '_collect_candidate_nodes', AsyncMock(return_value=[[stored, other], []])
+        node_ops, 'collect_candidate_nodes', AsyncMock(return_value=[[stored, other], []])
     )
     llm_client = MagicMock()
     llm_client.generate_response = AsyncMock()
