@@ -171,12 +171,18 @@ server:
 llm:
   provider: "openai"  # or "anthropic", "gemini", "groq", "azure_openai"
   model: "gpt-6-luna"  # Default model
+  # max_tokens: 32768  # Optional default output limit for LLM requests
   # Optional for OpenAI-compatible providers: "json_schema" (default) or "json_object"
   structured_output_mode: "json_schema"
 
 database:
   provider: "falkordb"  # Default. Options: "falkordb", "neo4j"
 ```
+
+Set `llm.max_tokens` or `LLM__MAX_TOKENS` to change the client's default output limit.
+Individual operations can still specify their own limit. For the official OpenAI API and
+Gemini, omit the setting to keep the client or model default. If you copied an older
+configuration, remove `max_tokens: 4096` unless you want that limit to take effect.
 
 ### Using Ollama for Local LLM
 
