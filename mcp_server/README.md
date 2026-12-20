@@ -448,10 +448,12 @@ cd graphiti/mcp_server
 
 ##### Option 1: FalkorDB Combined Container (Default)
 
+Upgrading an existing installation? [Check which FalkorDB volume Compose will mount](docker/README.md#data-management) before starting the container.
+
 Single container with both FalkorDB and MCP server - simplest option:
 
 ```bash
-docker compose up
+docker compose -f docker/docker-compose.yml up
 ```
 
 ##### Option 2: Neo4j Database
