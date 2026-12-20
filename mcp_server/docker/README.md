@@ -51,24 +51,74 @@ FALKORDB_DATABASE=default_db  # Database name (default: default_db)
 
 #### Data Management
 
-**Backup:**
+**Upgrading from the old Compose layout**
+
+Compose uses the [project name](https://docs.docker.com/compose/how-tos/project-name/) to prefix named volumes.
+When the Compose file moved from `mcp_server/` to `mcp_server/docker/`, the default changed from
+`mcp_server_falkordb_data` to `docker_falkordb_data`. An empty database after upgrading may mean
+the new container mounted a different volume. A custom project name changes the prefix again.
+
+Run these checks from `mcp_server/docker/` before writing to either database. Use the same project
+name and Compose options you used to start the service.
+
 ```bash
-docker run --rm -v mcp_server_falkordb_data:/var/lib/falkordb/data -v $(pwd):/backup alpine \
-  tar czf /backup/falkordb-backup.tar.gz -C /var/lib/falkordb/data .
+docker volume ls --filter label=com.docker.compose.volume=falkordb_data
+docker compose config --format json | \
+  python3 -c 'import json, sys; print(json.load(sys.stdin)["volumes"]["falkordb_data"]["name"])'
+# If the container already exists, check what it actually mounted.
+container=$(docker compose ps -aq graphiti-falkordb)
+if [ -n "$container" ]; then
+  docker inspect --format '{{range .Mounts}}{{println .Name .Destination}}{{end}}' "$container"
+fi
 ```
 
-**Restore:**
+Check the volume mounted at `/var/lib/falkordb/data`. Older images used `/data`. If you need the
+old database, stop both stacks, back up the original volume and verify its contents and compatibility
+before starting a new container against it. To reuse the old default project, repeat the volume
+name check with `docker compose -p mcp_server config --format json` in the pipeline. Once it matches, use
+`docker compose -p mcp_server up -d` and keep using that project name for subsequent commands.
+Never run two database containers against the same volume or use `down -v` during migration.
+
+**Backup**
+
+Set `VOLUME` to the verified name, then stop the database that uses it. Check that the volume
+exists before mounting it, since Docker can create an empty volume for a mistyped name.
+Use a new backup directory for each run. Keep the printed archive path for the restore step.
+
 ```bash
-docker run --rm -v mcp_server_falkordb_data:/var/lib/falkordb/data -v $(pwd):/backup alpine \
-  tar xzf /backup/falkordb-backup.tar.gz -C /var/lib/falkordb/data
+docker volume inspect "${VOLUME:?Set VOLUME to the verified volume name}" &&
+  BACKUP_DIR=$(mktemp -d "$PWD/$VOLUME.XXXXXX") &&
+  ARCHIVE="$BACKUP_DIR/backup.tar.gz" &&
+  docker run --rm -v "$VOLUME:/data:ro" alpine tar czf - -C /data . > "$ARCHIVE" &&
+  printf 'Backup saved to %s\n' "$ARCHIVE"
 ```
 
-**Clear Data:**
+**Restore**
+
+Choose a new, unused Compose project name. Create its container without starting it, then
+restore into its volume only if empty. Set `ARCHIVE` to the saved path if using a new shell.
+
 ```bash
-docker-compose down
-docker volume rm mcp_server_falkordb_data
-docker-compose up
+RESTORE_PROJECT=graphiti_restore
+test -s "${ARCHIVE:?Set ARCHIVE to the backup path}" &&
+  docker compose -p "$RESTORE_PROJECT" create --no-recreate graphiti-falkordb &&
+  RESTORE_VOLUME="${RESTORE_PROJECT}_falkordb_data" &&
+  docker volume inspect "$RESTORE_VOLUME" &&
+  docker run --rm -i -v "$RESTORE_VOLUME:/data" alpine sh -ec '
+    contents=$(ls -A /data)
+    test -z "$contents" || { echo "Destination is not empty" >&2; exit 1; }
+    tar xzf - -C /data
+  ' < "$ARCHIVE"
 ```
+
+Only after the restore succeeds, with the other stacks stopped to free the ports, run
+`docker compose -p "$RESTORE_PROJECT" up -d`. Verify the expected graphs in FalkorDB before
+retiring the old project. Keep the original volume and backup until verification is complete.
+
+**Clear Data**
+
+To start fresh without deleting existing data, stop the current stack and choose a new, unused
+project name, for example `docker compose -p graphiti_fresh up -d`.
 
 #### Gotchas
 - Both FalkorDB and MCP server run in the same container
@@ -199,15 +249,9 @@ lsof -i :8000
 
 ### Data Not Persisting
 
-1. Verify volumes are created:
-   ```bash
-   docker volume ls | grep docker_
-   ```
+1. List available volumes with `docker volume ls`.
 
-2. Check volume mounts in container:
-   ```bash
-   docker inspect graphiti-mcp | grep -A 5 Mounts
-   ```
+2. For FalkorDB, [compare the configured and mounted volumes](#data-management), especially after an upgrade.
 
 3. Ensure proper shutdown:
    ```bash
