@@ -24,9 +24,9 @@ from graphiti_core.prompts.lib import (
     ChatPromptLibrary,
     create_prompt_library,
     ensure_chat_prompt,
-    ensure_prompt_library_wrapped,
     get_prompt_builder,
     resolve_response_model,
+    validate_prompt_library,
 )
 from graphiti_core.prompts.models import ChatPromptFunction
 from graphiti_core.prompts.names import PromptName
@@ -67,10 +67,10 @@ class LLMRuntime:
             PromptRoutes,
         )
 
-        OpenAIModels = Literal['gpt-5.1', 'gpt-5-nano']
+        OpenAIModels = Literal['gpt-6-luna']
         openai = LLMTransport[OpenAIModels](
             OpenAIClient(),
-            models=['gpt-5.1', 'gpt-5-nano'],
+            models=['gpt-6-luna'],
         )
         AnthropicModels = Literal['claude-sonnet-5', 'claude-haiku-5-5']
         anthropic = LLMTransport[AnthropicModels](
@@ -79,13 +79,13 @@ class LLMRuntime:
         )
 
         runtime = LLMRuntime(
-            model=openai.model('gpt-5.1'),
+            model=openai.model('gpt-6-luna'),
             routes=PromptRoutes(
                 extract_nodes=PromptRoutes.ExtractNodes(
-                    extract_attributes=openai.model('gpt-5-nano'),
+                    extract_attributes=anthropic.model('claude-haiku-5-5'),
                 ),
                 dedupe_edges=PromptRoutes.DedupeEdges(
-                    resolve_edge=anthropic.model('claude-haiku-5-5'),
+                    resolve_edge=anthropic.model('claude-sonnet-5'),
                 ),
             ),
         )
@@ -115,9 +115,9 @@ class LLMRuntime:
         resolved_overrides = flatten_overrides(prompt_overrides)
 
         if library is None:
-            resolved_library = ensure_prompt_library_wrapped(create_prompt_library())
-        else:
-            resolved_library = ensure_prompt_library_wrapped(library)
+            library = create_prompt_library()
+        validate_prompt_library(library)
+        resolved_library = library
 
         transports = []
         for routed_model in (model, *resolved_routes.values()):
@@ -171,7 +171,6 @@ class LLMRuntime:
         *,
         response_model: type[BaseModel] | None = None,
         attribute_extraction: bool = False,
-        group_id: str | None = None,
         max_tokens: int | None = None,
         model_size: ModelSize = ModelSize.medium,
     ) -> dict[str, Any]:
@@ -186,7 +185,6 @@ class LLMRuntime:
             response_model=resolved_schema,
             max_tokens=effective_max_tokens,
             model_size=model_size,
-            group_id=group_id,
             prompt_name=prompt_name,
             attribute_extraction=attribute_extraction,
             model=model.id,

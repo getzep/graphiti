@@ -5,7 +5,7 @@ from types import SimpleNamespace
 import pytest
 
 from graphiti_core.search.search import edge_search, search
-from graphiti_core.search.search_config import EdgeSearchConfig, EdgeSearchMethod, SearchConfig
+from graphiti_core.search.search_config import EdgeSearchConfig, SearchConfig, SearchMethod
 from graphiti_core.search.search_filters import SearchFilters
 
 
@@ -62,9 +62,9 @@ async def test_search_emits_trace_spans_for_edge_similarity(monkeypatch):
     results = await search(
         clients,
         query='where is the edge',
-        group_ids=None,
+        group_ids=['tenant'],
         config=SearchConfig(
-            edge_config=EdgeSearchConfig(search_methods=[EdgeSearchMethod.cosine_similarity]),
+            edge_config=EdgeSearchConfig(search_methods=[SearchMethod.cosine_similarity]),
         ),
         search_filter=SearchFilters(),
     )
@@ -114,9 +114,9 @@ async def test_search_uses_noop_tracer_when_client_has_no_tracer(monkeypatch):
     results = await search(
         clients,
         query='where is the edge',
-        group_ids=None,
+        group_ids=['tenant'],
         config=SearchConfig(
-            edge_config=EdgeSearchConfig(search_methods=[EdgeSearchMethod.cosine_similarity]),
+            edge_config=EdgeSearchConfig(search_methods=[SearchMethod.cosine_similarity]),
         ),
         search_filter=SearchFilters(),
     )
@@ -140,7 +140,7 @@ async def test_edge_search_uses_noop_tracer_when_none_is_passed(monkeypatch):
         query='where is the edge',
         query_vector=[0.1, 0.2, 0.3],
         group_ids=None,
-        config=EdgeSearchConfig(search_methods=[EdgeSearchMethod.cosine_similarity]),
+        config=EdgeSearchConfig(search_methods=[SearchMethod.cosine_similarity]),
         search_filter=SearchFilters(),
         search_tracer=None,
     )

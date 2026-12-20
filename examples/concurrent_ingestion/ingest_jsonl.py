@@ -47,9 +47,7 @@ from redislite.async_falkordb_client import AsyncFalkorDB
 
 from graphiti_core import Graphiti
 from graphiti_core.driver.falkordb_driver import FalkorDriver
-from graphiti_core.edges import EntityEdge
-from graphiti_core.errors import GroupsEdgesNotFoundError, GroupsNodesNotFoundError
-from graphiti_core.nodes import EntityNode, EpisodeType
+from graphiti_core.nodes import EpisodeType
 
 GROUP_ID = 'concurrent_ingestion_example'
 
@@ -98,14 +96,8 @@ async def add_episode(graphiti: Graphiti, index: int, episode: dict):
 
 
 async def graph_counts(graphiti: Graphiti) -> dict:
-    try:
-        nodes = await EntityNode.get_by_group_ids(graphiti.driver, [GROUP_ID])
-    except GroupsNodesNotFoundError:
-        nodes = []
-    try:
-        edges = await EntityEdge.get_by_group_ids(graphiti.driver, [GROUP_ID])
-    except GroupsEdgesNotFoundError:
-        edges = []
+    nodes = await graphiti.nodes.entity.get_by_group_ids([GROUP_ID])
+    edges = await graphiti.edges.entity.get_by_group_ids([GROUP_ID])
     names = Counter(' '.join(node.name.lower().split()) for node in nodes)
     return {
         'entity_node_count': len(nodes),

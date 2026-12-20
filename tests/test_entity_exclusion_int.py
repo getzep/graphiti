@@ -14,7 +14,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 """
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 import pytest
 from pydantic import BaseModel, Field
@@ -83,7 +83,7 @@ async def test_exclude_default_entity_type(driver):
             name='Business Meeting',
             episode_body=episode_content,
             source_description='Meeting notes',
-            reference_time=datetime.now(timezone.utc),
+            reference_time=datetime.now(UTC),
             entity_types=entity_types,
             excluded_entity_types=['Entity'],  # Exclude default type
             group_id='test_exclude_default',
@@ -93,8 +93,10 @@ async def test_exclude_default_entity_type(driver):
         assert result is not None
 
         # Search for nodes to verify only custom types were created
-        search_results = await graphiti.search_(
-            query='John Smith Acme Corporation', group_ids=['test_exclude_default']
+        search_results = await graphiti.search(
+            query='John Smith Acme Corporation',
+            group_ids=['test_exclude_default'],
+            scope='nodes',
         )
 
         # Check that entities were created but with specific types, not default 'Entity'
@@ -141,7 +143,7 @@ async def test_exclude_specific_custom_types(driver):
             name='Office Visit',
             episode_body=episode_content,
             source_description='Visit report',
-            reference_time=datetime.now(timezone.utc),
+            reference_time=datetime.now(UTC),
             entity_types=entity_types,
             excluded_entity_types=['Organization', 'Location'],  # Exclude these types
             group_id='test_exclude_custom',
@@ -150,8 +152,10 @@ async def test_exclude_specific_custom_types(driver):
         assert result is not None
 
         # Search for nodes to verify only Person and Entity types were created
-        search_results = await graphiti.search_(
-            query='Sarah Johnson Google San Francisco', group_ids=['test_exclude_custom']
+        search_results = await graphiti.search(
+            query='Sarah Johnson Google San Francisco',
+            group_ids=['test_exclude_custom'],
+            scope='nodes',
         )
 
         found_nodes = search_results.nodes
@@ -198,7 +202,7 @@ async def test_exclude_all_types(driver):
             name='No Entities',
             episode_body='This text mentions John and Microsoft but no entities should be created.',
             source_description='Test content',
-            reference_time=datetime.now(timezone.utc),
+            reference_time=datetime.now(UTC),
             entity_types=entity_types,
             excluded_entity_types=['Entity', 'Person', 'Organization'],  # Exclude everything
             group_id='test_exclude_all',
@@ -207,8 +211,10 @@ async def test_exclude_all_types(driver):
         assert result is not None
 
         # Search for nodes - should find very few or none from this episode
-        search_results = await graphiti.search_(
-            query='John Microsoft', group_ids=['test_exclude_all']
+        search_results = await graphiti.search(
+            query='John Microsoft',
+            group_ids=['test_exclude_all'],
+            scope='nodes',
         )
 
         # There should be minimal to no entities created
@@ -246,7 +252,7 @@ async def test_exclude_no_types(driver):
             name='Normal Behavior',
             episode_body='Alice Smith works at TechCorp.',
             source_description='Normal test',
-            reference_time=datetime.now(timezone.utc),
+            reference_time=datetime.now(UTC),
             entity_types=entity_types,
             excluded_entity_types=None,  # No exclusions
             group_id='test_exclude_none',
@@ -255,8 +261,10 @@ async def test_exclude_no_types(driver):
         assert result is not None
 
         # Search for nodes - should find entities of all types
-        search_results = await graphiti.search_(
-            query='Alice Smith TechCorp', group_ids=['test_exclude_none']
+        search_results = await graphiti.search(
+            query='Alice Smith TechCorp',
+            group_ids=['test_exclude_none'],
+            scope='nodes',
         )
 
         found_nodes = search_results.nodes
@@ -326,7 +334,7 @@ async def test_excluded_types_parameter_validation_in_add_episode(driver):
                 name='Invalid Test',
                 episode_body='Test content',
                 source_description='Test',
-                reference_time=datetime.now(timezone.utc),
+                reference_time=datetime.now(UTC),
                 entity_types=entity_types,
                 excluded_entity_types=['NonExistentType'],
                 group_id='test_validation',
@@ -340,11 +348,11 @@ async def _cleanup_test_nodes(graphiti: Graphiti, group_id: str):
     """Helper function to clean up test nodes."""
     try:
         # Get all nodes for this group
-        search_results = await graphiti.search_(query='*', group_ids=[group_id])
+        search_results = await graphiti.search(query='*', group_ids=[group_id], scope='nodes')
 
         # Delete all found nodes
         for node in search_results.nodes:
-            await node.delete(graphiti.driver)
+            await graphiti.driver.entity_node_ops.delete(graphiti.driver, node)
 
     except Exception as e:
         # Log but don't fail the test if cleanup fails

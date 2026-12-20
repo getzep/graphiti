@@ -69,7 +69,7 @@ jobs:
         id: graphiti
         run: |
           # Extract graphiti-core version from the built image
-          GRAPHITI_VERSION=$(docker run --rm temp-image:latest cat /app/.graphiti-core-version)
+          GRAPHITI_VERSION=$(docker inspect --format '{{ index .Config.Labels "graphiti.core.version" }}' temp-image:latest)
           echo "graphiti_version=${GRAPHITI_VERSION}" >> $GITHUB_OUTPUT
           echo "Graphiti Core Version: ${GRAPHITI_VERSION}"
 

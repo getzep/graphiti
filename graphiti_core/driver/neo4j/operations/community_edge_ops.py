@@ -18,13 +18,14 @@ import logging
 from typing import Any
 
 from graphiti_core.driver.driver import GraphProvider
+from graphiti_core.driver.neo4j.operations.utils import execute_batched_relationship_delete
 from graphiti_core.driver.operations.community_edge_ops import CommunityEdgeOperations
 from graphiti_core.driver.query_executor import QueryExecutor, Transaction
 from graphiti_core.edges import CommunityEdge
 from graphiti_core.errors import EdgeNotFoundError
 from graphiti_core.helpers import parse_db_date
 from graphiti_core.models.edges.edge_db_queries import (
-    COMMUNITY_EDGE_RETURN,
+    SIMPLE_EDGE_RETURN,
     get_community_edge_save_query,
 )
 
@@ -63,6 +64,15 @@ class Neo4jCommunityEdgeOperations(CommunityEdgeOperations):
 
         logger.debug(f'Saved Edge to Graph: {edge.uuid}')
 
+    async def save_bulk(
+        self,
+        executor: QueryExecutor,
+        edges: list[CommunityEdge],
+        tx: Transaction | None = None,
+    ) -> None:
+        for edge in edges:
+            await self.save(executor, edge, tx=tx)
+
     async def delete(
         self,
         executor: QueryExecutor,
@@ -70,13 +80,13 @@ class Neo4jCommunityEdgeOperations(CommunityEdgeOperations):
         tx: Transaction | None = None,
     ) -> None:
         query = """
-            MATCH (n)-[e:MENTIONS|RELATES_TO|HAS_MEMBER {uuid: $uuid}]->(m)
+            MATCH (n)-[e:MENTIONS|RELATES_TO|HAS_MEMBER {uuid: $uuid, group_id: $group_id}]->(m)
             DELETE e
         """
         if tx is not None:
-            await tx.run(query, uuid=edge.uuid)
+            await tx.run(query, uuid=edge.uuid, group_id=edge.group_id)
         else:
-            await executor.execute_query(query, uuid=edge.uuid)
+            await executor.execute_query(query, uuid=edge.uuid, group_id=edge.group_id)
 
         logger.debug(f'Deleted Edge: {edge.uuid}')
 
@@ -84,31 +94,50 @@ class Neo4jCommunityEdgeOperations(CommunityEdgeOperations):
         self,
         executor: QueryExecutor,
         uuids: list[str],
+        group_id: str,
         tx: Transaction | None = None,
     ) -> None:
         query = """
             MATCH (n)-[e:MENTIONS|RELATES_TO|HAS_MEMBER]->(m)
-            WHERE e.uuid IN $uuids
+            WHERE e.uuid IN $uuids AND e.group_id = $group_id
             DELETE e
         """
         if tx is not None:
-            await tx.run(query, uuids=uuids)
+            await tx.run(query, uuids=uuids, group_id=group_id)
         else:
-            await executor.execute_query(query, uuids=uuids)
+            await executor.execute_query(query, uuids=uuids, group_id=group_id)
+
+    async def delete_by_group_id(
+        self,
+        executor: QueryExecutor,
+        group_id: str,
+        tx: Transaction | None = None,
+        batch_size: int = 100,
+    ) -> None:
+        match_query = """
+            MATCH ()-[r:HAS_MEMBER]->()
+            WHERE r.group_id = $group_id
+        """
+        await execute_batched_relationship_delete(
+            executor, tx, match_query, batch_size, group_id=group_id
+        )
 
     async def get_by_uuid(
         self,
         executor: QueryExecutor,
         uuid: str,
+        group_id: str,
     ) -> CommunityEdge:
         query = (
             """
-            MATCH (n:Community)-[e:HAS_MEMBER {uuid: $uuid}]->(m)
+            MATCH (n:Community)-[e:HAS_MEMBER {uuid: $uuid, group_id: $group_id}]->(m)
             RETURN
             """
-            + COMMUNITY_EDGE_RETURN
+            + SIMPLE_EDGE_RETURN
         )
-        records, _, _ = await executor.execute_query(query, uuid=uuid, routing_='r')
+        records, _, _ = await executor.execute_query(
+            query, uuid=uuid, group_id=group_id, routing_='r'
+        )
         edges = [_community_edge_from_record(r) for r in records]
         if len(edges) == 0:
             raise EdgeNotFoundError(uuid)
@@ -118,16 +147,19 @@ class Neo4jCommunityEdgeOperations(CommunityEdgeOperations):
         self,
         executor: QueryExecutor,
         uuids: list[str],
+        group_id: str,
     ) -> list[CommunityEdge]:
         query = (
             """
             MATCH (n:Community)-[e:HAS_MEMBER]->(m)
-            WHERE e.uuid IN $uuids
+            WHERE e.uuid IN $uuids AND e.group_id = $group_id
             RETURN
             """
-            + COMMUNITY_EDGE_RETURN
+            + SIMPLE_EDGE_RETURN
         )
-        records, _, _ = await executor.execute_query(query, uuids=uuids, routing_='r')
+        records, _, _ = await executor.execute_query(
+            query, uuids=uuids, group_id=group_id, routing_='r'
+        )
         return [_community_edge_from_record(r) for r in records]
 
     async def get_by_group_ids(
@@ -148,7 +180,7 @@ class Neo4jCommunityEdgeOperations(CommunityEdgeOperations):
             + """
             RETURN
             """
-            + COMMUNITY_EDGE_RETURN
+            + SIMPLE_EDGE_RETURN
             + """
             ORDER BY e.uuid DESC
             """

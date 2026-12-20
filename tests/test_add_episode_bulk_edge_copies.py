@@ -18,7 +18,7 @@ limitations under the License.
 # episodes can thus change two copies of one stored edge. These database-free tests check
 # that add_episode_bulk saves one merged edge, not the last copy (issue #2210).
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
 from unittest.mock import Mock
 
@@ -35,10 +35,12 @@ from graphiti_core.llm_client import LLMClient
 from graphiti_core.nodes import EpisodeType
 from graphiti_core.tracer import NoOpTracer
 from graphiti_core.utils.bulk_utils import RawEpisode
+from tests.graphiti_test_helpers import make_bare_graphiti
+from tests.llm_runtime_helpers import make_llm_runtime
 
-DEC = datetime(2025, 12, 1, tzinfo=timezone.utc)
-JAN = datetime(2026, 1, 10, tzinfo=timezone.utc)
-MAR = datetime(2026, 3, 1, tzinfo=timezone.utc)
+DEC = datetime(2025, 12, 1, tzinfo=UTC)
+JAN = datetime(2026, 1, 10, tzinfo=UTC)
+MAR = datetime(2026, 3, 1, tzinfo=UTC)
 
 
 def _make_graphiti() -> Graphiti:
@@ -47,12 +49,12 @@ def _make_graphiti() -> Graphiti:
     driver._database = 'default_db'
     clients = GraphitiClients.model_construct(
         driver=driver,
-        llm_client=Mock(spec=LLMClient),
+        llm_runtime=make_llm_runtime(Mock(spec=LLMClient)),
         embedder=Mock(spec=EmbedderClient),
         cross_encoder=Mock(spec=CrossEncoderClient),
         tracer=NoOpTracer(),
     )
-    graphiti = Graphiti.__new__(Graphiti)
+    graphiti = make_bare_graphiti()
     graphiti.driver = driver
     graphiti.clients = clients
     graphiti.tracer = NoOpTracer()

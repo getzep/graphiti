@@ -1,7 +1,8 @@
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
+from pydantic import create_model
 
 from graphiti_core.edges import EntityEdge
 from graphiti_core.graphiti_types import GraphitiClients
@@ -10,7 +11,8 @@ from graphiti_core.search.search_config import DEFAULT_SEARCH_LIMIT
 from graphiti_core.utils import bulk_utils
 from graphiti_core.utils.bulk_utils import extract_nodes_and_edges_bulk
 from graphiti_core.utils.datetime_utils import utc_now
-from graphiti_core.utils.maintenance import combined_extraction
+from graphiti_core.utils.maintenance import combined_extraction, entity_type_hierarchy
+from tests.llm_runtime_helpers import make_llm_runtime
 
 
 def _make_episode(uuid_suffix: str, group_id: str = 'group') -> EpisodicNode:
@@ -36,7 +38,7 @@ def _make_clients() -> GraphitiClients:
         driver=driver,
         embedder=embedder,
         cross_encoder=cross_encoder,
-        llm_client=llm_client,
+        llm_runtime=make_llm_runtime(llm_client),
     )
 
 
@@ -122,6 +124,173 @@ async def test_dedupe_nodes_bulk_merges_identity_matches_before_name_comparison(
     assert uuid_map[extracted_two.uuid] == extracted_one.uuid
     assert extracted_one.attributes['email'] == 'shared@example.com'
     assert extracted_one.attributes['title'] == 'engineer'
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('match_by_identity', [False, True])
+async def test_dedupe_nodes_bulk_promotes_labels_for_name_and_identity_matches(
+    monkeypatch,
+    match_by_identity,
+):
+    clients = _make_clients()
+    person_type = create_model('Person')
+    employee_type = create_model('Employee')
+    setattr(employee_type, entity_type_hierarchy.PARENT_ENTITY_TYPE_ATTR, 'Person')
+    entity_types = {'Person': person_type, 'Employee': employee_type}
+    identity = {'email': 'mira@example.com'} if match_by_identity else {}
+    canonical = EntityNode(
+        name='Mira Silva',
+        group_id='group',
+        labels=['Entity', 'Person'],
+        attributes=identity,
+    )
+    extracted = EntityNode(
+        name='Mira Silva' if not match_by_identity else 'Mira S.',
+        group_id='group',
+        labels=['Entity', 'Person', 'Employee'],
+        attributes=identity,
+    )
+    episode_one = _make_episode('promote-1')
+    episode_two = _make_episode('promote-2')
+
+    async def fake_resolve(
+        clients_arg,
+        nodes_arg,
+        episode_arg,
+        previous_episodes_arg,
+        entity_types_arg,
+        **kwargs,
+    ):
+        return nodes_arg, {node.uuid: node.uuid for node in nodes_arg}, []
+
+    monkeypatch.setattr(bulk_utils, 'resolve_extracted_nodes', fake_resolve)
+
+    nodes_by_episode, uuid_map = await bulk_utils.dedupe_nodes_bulk(
+        clients,
+        [[canonical], [extracted]],
+        [(episode_one, []), (episode_two, [])],
+        entity_types=entity_types,
+        identity_properties={'Person': ['email']} if match_by_identity else None,
+    )
+
+    assert nodes_by_episode[episode_one.uuid] == [canonical]
+    assert nodes_by_episode[episode_two.uuid] == [canonical]
+    assert uuid_map[extracted.uuid] == canonical.uuid
+    assert canonical.labels == ['Entity', 'Person', 'Employee']
+
+
+@pytest.mark.asyncio
+async def test_dedupe_nodes_bulk_matches_parent_identity_after_subtype_promotion(monkeypatch):
+    clients = _make_clients()
+    person_type = create_model('Person')
+    employee_type = create_model('Employee')
+    setattr(employee_type, entity_type_hierarchy.PARENT_ENTITY_TYPE_ATTR, 'Person')
+    entity_types = {'Person': person_type, 'Employee': employee_type}
+    identity_properties = {'Person': ['email'], 'Employee': ['employee_id']}
+    canonical = EntityNode(
+        name='Alice Smith',
+        group_id='group',
+        labels=['Entity', 'Person'],
+        attributes={'email': 'alice@example.com'},
+    )
+    promoted_employee = EntityNode(
+        name='Alice Smith',
+        group_id='group',
+        labels=['Entity', 'Person', 'Employee'],
+        attributes={'email': 'alice@example.com', 'employee_id': 'employee-1'},
+    )
+    parent_mention = EntityNode(
+        name='Unrelated alternate name',
+        group_id='group',
+        labels=['Entity', 'Person'],
+        attributes={'email': 'alice@example.com'},
+    )
+    episodes = [_make_episode(str(index)) for index in range(3)]
+
+    async def fake_resolve(
+        clients_arg,
+        nodes_arg,
+        episode_arg,
+        previous_episodes_arg,
+        entity_types_arg,
+        **kwargs,
+    ):
+        return nodes_arg, {node.uuid: node.uuid for node in nodes_arg}, []
+
+    monkeypatch.setattr(bulk_utils, 'resolve_extracted_nodes', fake_resolve)
+
+    nodes_by_episode, uuid_map = await bulk_utils.dedupe_nodes_bulk(
+        clients,
+        [[canonical], [promoted_employee], [parent_mention]],
+        [(episode, []) for episode in episodes],
+        entity_types=entity_types,
+        identity_properties=identity_properties,
+    )
+
+    assert nodes_by_episode[episodes[0].uuid] == [canonical]
+    assert nodes_by_episode[episodes[1].uuid] == [canonical]
+    assert nodes_by_episode[episodes[2].uuid] == [canonical]
+    assert uuid_map[promoted_employee.uuid] == canonical.uuid
+    assert uuid_map[parent_mention.uuid] == canonical.uuid
+    assert canonical.labels == ['Entity', 'Person', 'Employee']
+
+
+@pytest.mark.asyncio
+async def test_dedupe_nodes_bulk_removes_stale_identity_keys(monkeypatch):
+    clients = _make_clients()
+    episodes = [_make_episode(str(index)) for index in range(3)]
+    canonical = EntityNode(
+        name='Alice Smith',
+        group_id='group',
+        labels=['Entity', 'Person'],
+        attributes={'email': 'old@example.com'},
+    )
+    updated_mention = EntityNode(
+        name='Alice Smith, engineer',
+        group_id='group',
+        labels=['Entity', 'Person'],
+        attributes={'email': 'new@example.com'},
+    )
+    old_identity_mention = EntityNode(
+        name='Unrelated person',
+        group_id='group',
+        labels=['Entity', 'Person'],
+        attributes={'email': 'old@example.com'},
+    )
+
+    async def fake_resolve(
+        clients_arg,
+        nodes_arg,
+        episode_arg,
+        previous_episodes_arg,
+        entity_types_arg,
+        **kwargs,
+    ):
+        return nodes_arg, {node.uuid: node.uuid for node in nodes_arg}, []
+
+    def fake_resolve_with_similarity(nodes_arg, indexes, state, entity_types_arg=None):
+        node = nodes_arg[0]
+        if node is updated_mention:
+            canonical.attributes['email'] = node.attributes['email']
+            state.resolved_nodes[0] = canonical
+            state.uuid_map[node.uuid] = canonical.uuid
+            state.duplicate_pairs.append((node, canonical))
+
+    monkeypatch.setattr(bulk_utils, 'resolve_extracted_nodes', fake_resolve)
+    monkeypatch.setattr(bulk_utils, '_resolve_with_similarity', fake_resolve_with_similarity)
+
+    nodes_by_episode, uuid_map = await bulk_utils.dedupe_nodes_bulk(
+        clients,
+        [[canonical], [updated_mention], [old_identity_mention]],
+        [(episode, []) for episode in episodes],
+        identity_properties={'Person': ['email']},
+    )
+
+    assert canonical.attributes['email'] == 'new@example.com'
+    assert nodes_by_episode[episodes[0].uuid] == [canonical]
+    assert nodes_by_episode[episodes[1].uuid] == [canonical]
+    assert nodes_by_episode[episodes[2].uuid] == [old_identity_mention]
+    assert uuid_map[old_identity_mention.uuid] == old_identity_mention.uuid
 
 
 @pytest.mark.asyncio
@@ -346,7 +515,7 @@ async def test_dedupe_edges_bulk_deduplicates_within_episode(monkeypatch):
 
     # Mock resolve_extracted_edge to track comparisons and mark duplicates
     async def mock_resolve_extracted_edge(
-        llm_client,
+        clients,
         extracted_edge,
         related_edges,
         existing_edges,
@@ -409,8 +578,6 @@ async def test_dedupe_edges_bulk_deduplicates_within_episode(monkeypatch):
         clients,
         [[edge1, edge2, edge3]],
         [(episode, [])],
-        [],
-        {},
         {},
     )
 
@@ -433,7 +600,7 @@ async def test_dedupe_edges_bulk_merges_episode_provenance_for_duplicates(monkey
             edge.fact_embedding = [0.1, 0.2, 0.3]
 
     async def mock_resolve_extracted_edge(
-        llm_client,
+        clients,
         extracted_edge,
         related_edges,
         existing_edges,
@@ -476,8 +643,6 @@ async def test_dedupe_edges_bulk_merges_episode_provenance_for_duplicates(monkey
         clients,
         [[edge_one], [edge_two]],
         [(episode_one, []), (episode_two, [])],
-        [],
-        {},
         {},
     )
 
@@ -817,8 +982,8 @@ async def test_dedupe_edges_bulk_ends_fact_that_a_later_batch_episode_contradict
 
     clients.llm_client.generate_response = AsyncMock(side_effect=judge)
 
-    jan = datetime(2026, 1, 10, tzinfo=timezone.utc)
-    mar = datetime(2026, 3, 1, tzinfo=timezone.utc)
+    jan = datetime(2026, 1, 10, tzinfo=UTC)
+    mar = datetime(2026, 3, 1, tzinfo=UTC)
     episode_one = _make_episode('1')
     episode_two = _make_episode('2')
     acme = _work_edge('acme', 'Acme', jan, episode_one)
@@ -828,8 +993,6 @@ async def test_dedupe_edges_bulk_ends_fact_that_a_later_batch_episode_contradict
         clients,
         [[acme], [globex]],
         [(episode_one, []), (episode_two, [])],
-        [],
-        {},
         {},
     )
 
@@ -865,8 +1028,8 @@ async def test_dedupe_edges_bulk_invalidation_candidates_share_an_endpoint(monke
 
     monkeypatch.setattr(bulk_utils, 'resolve_extracted_edge', mock_resolve_extracted_edge)
 
-    jan = datetime(2026, 1, 10, tzinfo=timezone.utc)
-    mar = datetime(2026, 3, 1, tzinfo=timezone.utc)
+    jan = datetime(2026, 1, 10, tzinfo=UTC)
+    mar = datetime(2026, 3, 1, tzinfo=UTC)
     episode_one = _make_episode('1')
     episode_two = _make_episode('2')
     acme = _work_edge('acme', 'Acme', jan, episode_one)
@@ -889,8 +1052,6 @@ async def test_dedupe_edges_bulk_invalidation_candidates_share_an_endpoint(monke
         clients,
         [[acme, same_episode], [globex, acme_again, unrelated]],
         [(episode_one, []), (episode_two, [])],
-        [],
-        {},
         {},
     )
 
@@ -904,7 +1065,7 @@ async def test_dedupe_edges_bulk_invalidation_candidates_share_an_endpoint(monke
 
 def test_batch_invalidation_candidates_keep_the_most_similar_facts():
     episode = _make_episode('1')
-    when = datetime(2026, 1, 10, tzinfo=timezone.utc)
+    when = datetime(2026, 1, 10, tzinfo=UTC)
     edge = _work_edge('edge', 'Acme', when, episode)
     edge.fact_embedding = [1.0, 0.0]
     others = []
@@ -924,9 +1085,9 @@ def test_batch_invalidation_candidates_keep_the_most_similar_facts():
 
 def test_merge_edge_copies_keeps_every_episode_and_the_earliest_end():
     """Two episodes of one batch changed their own copies of one stored edge."""
-    created = datetime(2025, 12, 1, tzinfo=timezone.utc)
-    jan = datetime(2026, 1, 10, tzinfo=timezone.utc)
-    mar = datetime(2026, 3, 1, tzinfo=timezone.utc)
+    created = datetime(2025, 12, 1, tzinfo=UTC)
+    jan = datetime(2026, 1, 10, tzinfo=UTC)
+    mar = datetime(2026, 3, 1, tzinfo=UTC)
     stored = dict(
         uuid='initech',
         name='WORKS_AT',
@@ -950,3 +1111,47 @@ def test_merge_edge_copies_keeps_every_episode_and_the_earliest_end():
     assert restated.expired_at == jan
     assert other.episodes == ['ep2']
     assert other.invalid_at is None
+
+
+def test_batch_invalidation_candidates_missing_embeddings():
+    episode = _make_episode('1')
+    when = datetime(2026, 1, 10, tzinfo=UTC)
+    edge = _work_edge('edge', 'Acme', when, episode)
+    others = [_work_edge(str(i), str(i), when, episode) for i in range(DEFAULT_SEARCH_LIMIT + 1)]
+    for other in others[1:]:
+        other.fact_embedding = [-1.0, 0.0]
+    # No query vector: retain the first candidates in stable order.
+    assert bulk_utils._batch_invalidation_candidates(edge, others, set()) == others[:-1]
+    # Even a negative similarity is preferable to an unrankable fact.
+    edge.fact_embedding = [1.0, 0.0]
+    assert bulk_utils._batch_invalidation_candidates(edge, others, set()) == others[1:]
+
+
+@pytest.mark.asyncio
+async def test_dedupe_edges_bulk_checks_both_sides_of_the_candidate_limit(monkeypatch):
+    """The later fact falls outside the first fact's top k, but still sees it in reverse."""
+    clients = _make_clients()
+    first, second = _make_episode('1'), _make_episode('2')
+    jan = datetime(2026, 1, 10, tzinfo=UTC)
+    mar = datetime(2026, 3, 1, tzinfo=UTC)
+    acme = _work_edge('acme', 'Acme', jan, first)
+    globex = _work_edge('globex', 'Globex', mar, second)
+    distractors = [_work_edge(str(i), str(i), mar, second) for i in range(DEFAULT_SEARCH_LIMIT)]
+
+    async def embed(embedder, edges):
+        for edge in edges:
+            edge.fact_embedding = [0.0, 1.0] if edge is globex else [1.0, 0.0]
+
+    async def judge(messages, **kwargs):
+        prompt = messages[-1].content
+        conflict = acme.fact in prompt and globex.fact in prompt
+        return {'duplicate_facts': [], 'contradicted_facts': [0] if conflict else []}
+
+    monkeypatch.setattr(bulk_utils, 'create_entity_edge_embeddings', embed)
+    clients.llm_client.generate_response = AsyncMock(side_effect=judge)
+    await bulk_utils.dedupe_edges_bulk(
+        clients, [[acme], [globex, *distractors]], [(first, []), (second, [])], {}
+    )
+    assert acme.invalid_at == mar
+    assert globex.invalid_at is None
+    assert all(edge.invalid_at is None for edge in distractors)
