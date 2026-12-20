@@ -9,7 +9,7 @@ server:
 llm:
   provider: "openai"  # Options: openai, azure_openai, anthropic, gemini, groq
   model: ${MODEL_NAME:gpt-6-luna}
-  max_tokens: 4096
+  # max_tokens: 32768  # Optional output limit
 
   providers:
     openai:
