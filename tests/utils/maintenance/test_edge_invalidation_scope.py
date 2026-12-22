@@ -161,3 +161,142 @@ async def test_invalidation_keeps_a_candidate_that_shares_an_entity(monkeypatch)
     assert [edge.uuid for edge in invalidated] == ['edge_ana_acme']
     assert ana_acme.invalid_at == ana_bolt.valid_at
     llm_client.generate_response.assert_awaited_once()
+
+
+async def _resolve_with_invalidation_candidates(
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    extracted: EntityEdge,
+    candidates: list[EntityEdge],
+    nodes: list[EntityNode],
+    contradicted: list[int],
+) -> tuple[list[EntityEdge], list[EntityEdge], MagicMock]:
+    """Resolve one extracted edge whose invalidation search returns several candidates."""
+    monkeypatch.setattr(edge_ops, 'create_entity_edge_embeddings', AsyncMock(return_value=None))
+
+    async def fake_search(clients, query, group_ids=None, config=None, search_filter=None, **kw):
+        if getattr(search_filter, 'edge_node_uuids', None) is not None:
+            return SearchResults(edges=list(candidates))
+        if getattr(search_filter, 'edge_source_node_uuids', None):
+            return SearchResults()
+        return SearchResults(edges=list(candidates))
+
+    monkeypatch.setattr(edge_ops, 'search', AsyncMock(side_effect=fake_search))
+
+    llm_client = MagicMock()
+    llm_client.generate_response = AsyncMock(
+        return_value={'duplicate_facts': [], 'contradicted_facts': list(contradicted)}
+    )
+    episode = EpisodicNode(
+        uuid='episode_1',
+        name='Episode',
+        group_id='group_1',
+        source='message',
+        source_description='',
+        content='content',
+        valid_at=extracted.valid_at or datetime.now(UTC),
+    )
+    resolved, invalidated, _ = await resolve_extracted_edges(
+        _clients(llm_client),
+        [extracted],
+        episode,
+        nodes,
+        {},
+        {},
+    )
+    return resolved, invalidated, llm_client
+
+
+@pytest.mark.asyncio
+async def test_shared_provider_approval_withdrawal_keeps_the_other_project(monkeypatch):
+    """Two projects sharing a provider: withdrawing one approval leaves the other.
+
+    The endpoint boundary admits both approval edges as candidates because both
+    touch Provider P, and the contradiction decision invalidates only the record
+    that was withdrawn.
+    """
+    atlas_approves = _edge(
+        'edge_atlas_p',
+        'atlas',
+        'provider',
+        'Atlas approves Provider P',
+        datetime(2026, 1, 1, tzinfo=UTC),
+    )
+    birch_approves = _edge(
+        'edge_birch_p',
+        'birch',
+        'provider',
+        'Birch approves Provider P',
+        datetime(2026, 1, 2, tzinfo=UTC),
+    )
+    birch_withdraws = _edge(
+        'edge_birch_withdraws',
+        'birch',
+        'provider',
+        'Birch withdraws its approval of Provider P',
+        datetime(2026, 2, 1, tzinfo=UTC),
+    )
+    nodes = [
+        EntityNode(uuid='atlas', name='Atlas', group_id='group_1'),
+        EntityNode(uuid='birch', name='Birch', group_id='group_1'),
+        EntityNode(uuid='provider', name='Provider P', group_id='group_1'),
+    ]
+
+    _, invalidated, llm_client = await _resolve_with_invalidation_candidates(
+        monkeypatch,
+        extracted=birch_withdraws,
+        candidates=[atlas_approves, birch_approves],
+        nodes=nodes,
+        contradicted=[1],
+    )
+
+    # Both approvals touch the shared provider and reach the contradiction check.
+    llm_client.generate_response.assert_awaited_once()
+    assert [edge.uuid for edge in invalidated] == ['edge_birch_p']
+    assert birch_approves.invalid_at is not None
+    assert atlas_approves.invalid_at is None
+
+
+@pytest.mark.asyncio
+async def test_provider_wide_withdrawal_affects_every_project_sharing_the_provider(monkeypatch):
+    """A withdrawal that names the provider itself ends every project's approval."""
+    atlas_approves = _edge(
+        'edge_atlas_p',
+        'atlas',
+        'provider',
+        'Atlas approves Provider P',
+        datetime(2026, 1, 1, tzinfo=UTC),
+    )
+    birch_approves = _edge(
+        'edge_birch_p',
+        'birch',
+        'provider',
+        'Birch approves Provider P',
+        datetime(2026, 1, 2, tzinfo=UTC),
+    )
+    provider_withdraws = _edge(
+        'edge_provider_withdraws',
+        'provider',
+        'policy',
+        'Provider P withdraws support for all projects',
+        datetime(2026, 2, 1, tzinfo=UTC),
+    )
+    nodes = [
+        EntityNode(uuid='atlas', name='Atlas', group_id='group_1'),
+        EntityNode(uuid='birch', name='Birch', group_id='group_1'),
+        EntityNode(uuid='provider', name='Provider P', group_id='group_1'),
+        EntityNode(uuid='policy', name='Withdrawal policy', group_id='group_1'),
+    ]
+
+    _, invalidated, llm_client = await _resolve_with_invalidation_candidates(
+        monkeypatch,
+        extracted=provider_withdraws,
+        candidates=[atlas_approves, birch_approves],
+        nodes=nodes,
+        contradicted=[0, 1],
+    )
+
+    llm_client.generate_response.assert_awaited_once()
+    assert {edge.uuid for edge in invalidated} == {'edge_atlas_p', 'edge_birch_p'}
+    assert atlas_approves.invalid_at is not None
+    assert birch_approves.invalid_at is not None
