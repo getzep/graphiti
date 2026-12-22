@@ -784,13 +784,9 @@ class SearchOperations:
 
         if driver.provider == GraphProvider.NEPTUNE:
             query = (
-                """
-                                                                                                                                    MATCH (n:Community)
-                                                                                                                                    """
+                'MATCH (c:Community)'
                 + group_filter_query
-                + """
-            RETURN DISTINCT id(n) as id, n.name_embedding as embedding
-            """
+                + ' RETURN DISTINCT id(c) AS id, c.name_embedding AS embedding'
             )
             resp, _, _ = await driver.execute_query(
                 query,
@@ -821,7 +817,7 @@ class SearchOperations:
                         comm.name AS name,
                         comm.created_at AS created_at,
                         comm.summary AS summary,
-                        comm.name_embedding AS name_embedding
+                        [x IN split(comm.name_embedding, ",") | toFloat(x)] AS name_embedding
                     ORDER BY i.score DESC
                     LIMIT $limit
                 """
