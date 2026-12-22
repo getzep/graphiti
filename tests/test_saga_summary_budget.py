@@ -3,6 +3,8 @@ from types import SimpleNamespace
 from typing import Any
 from unittest.mock import AsyncMock
 
+import pytest
+
 from graphiti_core.graphiti import (
     MAX_SAGA_EPISODES_FOR_SUMMARY,
     SAGA_SUMMARY_MAX_EPISODE_CHARS,
@@ -296,3 +298,56 @@ async def test_saga_summary_budget_uses_routed_prompt(monkeypatch):
         prompt_bytes = sum(len(message.content.encode('utf-8')) for message in llm.messages)
         assert prompt_bytes <= 25_000
     assert routed_llm.messages[0].content.startswith('P' * 100)
+
+
+class _ExistingSummaryGraphOperations(_FakeGraphOperations):
+    async def saga_node_get_by_uuid(self, _cls, _driver, uuid: str):
+        return SagaNode(
+            uuid=uuid,
+            name='test saga',
+            group_id='graph-1',
+            created_at=_dt(0),
+            summary='previous summary',
+            last_summarized_at=_dt(5),
+            last_summarized_episode_valid_at=_dt(3),
+        )
+
+
+class _FixedResponseLLMClient(_FakeLLMClient):
+    def __init__(self, response):
+        super().__init__()
+        self.response = response
+
+    async def generate_response(
+        self, messages, response_model=None, prompt_name=None, max_tokens=None, **_kwargs
+    ):
+        assert prompt_name == 'summarize_sagas.summarize_saga'
+        self.messages = messages
+        self.max_tokens = max_tokens
+        return self.response
+
+
+@pytest.mark.parametrize(
+    'blank_response',
+    [
+        {'summary': ''},
+        {'summary': '   \n\t'},
+        {},
+        {'summary': None},
+        {'summary': ' ' * SAGA_SUMMARY_MAX_CHARS + 'meaningful text'},
+    ],
+    ids=['empty', 'whitespace', 'missing', 'none', 'blank-after-truncation'],
+)
+async def test_saga_summary_keeps_previous_summary_when_llm_returns_blank(blank_response):
+    """A blank stored summary, including after truncation, must leave the previous
+    summary and both watermarks unchanged so the episodes can be retried."""
+    operations = _ExistingSummaryGraphOperations()
+    graphiti = _make_graphiti(operations, _FixedResponseLLMClient(blank_response))
+
+    saga = await graphiti.summarize_saga('saga-1', group_id='graph-1')
+
+    assert graphiti.llm_client.messages is not None
+    assert saga.summary == 'previous summary'
+    assert saga.last_summarized_at == _dt(5)
+    assert saga.last_summarized_episode_valid_at == _dt(3)
+    assert operations.saved_saga is None
