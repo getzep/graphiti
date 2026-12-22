@@ -2135,6 +2135,66 @@
       "created_at": "2026-12-01T13:04:39Z",
       "repoId": 840056306,
       "pullRequestNo": 2061
+    },
+    {
+      "name": "pranjal-jain",
+      "email": "pranjal.bitspilani@gmail.com",
+      "accountType": "personal",
+      "id": 3640478,
+      "comment_id": 7714931188,
+      "created_at": "2026-12-14T21:45:34Z",
+      "repoId": 840056306,
+      "pullRequestNo": 2330
+    },
+    {
+      "name": "david-morales",
+      "email": "dmoralesdf@gmail.com",
+      "accountType": "personal",
+      "id": 7139121,
+      "comment_id": 7729341957,
+      "created_at": "2026-12-15T09:00:08Z",
+      "repoId": 840056306,
+      "pullRequestNo": 1220
+    },
+    {
+      "name": "saad1mtiaz",
+      "email": "isaad488@gmail.com",
+      "accountType": "personal",
+      "id": 174931560,
+      "comment_id": 7736830256,
+      "created_at": "2026-12-15T13:37:39Z",
+      "repoId": 840056306,
+      "pullRequestNo": 2335
+    },
+    {
+      "name": "67-luck",
+      "email": "2115759892@qq.com",
+      "accountType": "personal",
+      "id": 232011771,
+      "comment_id": 7827904803,
+      "created_at": "2026-12-18T02:17:27Z",
+      "repoId": 840056306,
+      "pullRequestNo": 2185
+    },
+    {
+      "name": "MEGH06",
+      "email": "meghdave2006@gmail.com",
+      "accountType": "personal",
+      "id": 174952376,
+      "comment_id": 7873378912,
+      "created_at": "2026-12-19T19:31:59Z",
+      "repoId": 840056306,
+      "pullRequestNo": 2344
+    },
+    {
+      "name": "jlx1999s",
+      "email": "jlx1999s@gmail.com",
+      "accountType": "personal",
+      "id": 53565235,
+      "comment_id": 7908540246,
+      "created_at": "2026-12-21T10:05:26Z",
+      "repoId": 840056306,
+      "pullRequestNo": 2362
     }
   ]
 }
