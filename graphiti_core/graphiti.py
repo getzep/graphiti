@@ -2135,6 +2135,9 @@ class Graphiti:
     ) -> SearchResults:
         """Get nodes and edges that episodes reference.
 
+        Edges referenced by multiple requested episodes are returned once per edge UUID,
+        preserving first occurrence.
+
         Parameters
         ----------
         episode_uuids : list[str]
@@ -2163,9 +2166,12 @@ class Graphiti:
         )
 
         allowed_group_ids = {episode.group_id for episode in episodes}
-        edges: list[EntityEdge] = [
-            edge for lst in edges_list for edge in lst if edge.group_id in allowed_group_ids
-        ]
+        edges_by_uuid: dict[str, EntityEdge] = {}
+        for lst in edges_list:
+            for edge in lst:
+                if edge.group_id in allowed_group_ids:
+                    edges_by_uuid.setdefault(edge.uuid, edge)
+        edges: list[EntityEdge] = list(edges_by_uuid.values())
 
         nodes = [
             node

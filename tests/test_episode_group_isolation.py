@@ -342,6 +342,66 @@ async def test_episode_provenance_forwards_group_to_entity_edge_lookup(monkeypat
     assert edge_group_ids == ['group-a']
 
 
+@pytest.fixture
+def provenance_graph(monkeypatch):
+    driver = StubDriver()
+    graphiti = make_bare_graphiti()
+    graphiti.driver = driver
+    graphiti.max_coroutines = 2
+    monkeypatch.setattr(
+        graphiti, '_resolve_request_scope', lambda group_id: (group_id, driver, None)
+    )
+    monkeypatch.setattr(graphiti_module, 'get_mentioned_nodes', AsyncMock(return_value=[]))
+    return graphiti
+
+
+@pytest.mark.asyncio
+async def test_episode_provenance_returns_each_edge_uuid_once(provenance_graph, monkeypatch):
+    driver = provenance_graph.driver
+    a = EpisodicNode(**episode_record('a'))
+    b = EpisodicNode(**episode_record('b'))
+    a.entity_edges = ['shared', 'first']
+    b.entity_edges = ['shared', 'second']
+    shared = EntityEdge(**entity_edge_record('shared'))
+    shared.episodes = ['a', 'b']
+    # Identical fact text with different UUIDs must survive.
+    first = EntityEdge(**entity_edge_record('first'))
+    second = EntityEdge(**entity_edge_record('second'))
+    foreign = EntityEdge(**entity_edge_record('shared', group_id='group-b'))
+
+    async def get_edges(driver, uuids, group_id):
+        if uuids == a.entity_edges:
+            # A foreign UUID collision must not mask the first in-group edge.
+            return [foreign, shared, first]
+        assert uuids == b.entity_edges
+        return [shared.model_copy(), second]
+
+    monkeypatch.setattr(driver.episode_node_ops, 'get_by_uuids', AsyncMock(return_value=[a, b]))
+    monkeypatch.setattr(driver.entity_edge_ops, 'get_by_uuids', get_edges)
+
+    result = await provenance_graph.get_nodes_and_edges_by_episode(['a', 'b'], group_id='group-a')
+
+    assert [edge.uuid for edge in result.edges] == ['shared', 'first', 'second']
+    assert result.edges[0] is shared
+    assert result.edges[0].episodes == ['a', 'b']
+
+
+@pytest.mark.asyncio
+async def test_episode_provenance_empty_and_missing_episodes(provenance_graph, monkeypatch):
+    driver = provenance_graph.driver
+    empty = EpisodicNode(**episode_record('empty'))
+    monkeypatch.setattr(driver.episode_node_ops, 'get_by_uuids', AsyncMock(return_value=[empty]))
+    monkeypatch.setattr(driver.entity_edge_ops, 'get_by_uuids', AsyncMock(return_value=[]))
+
+    result = await provenance_graph.get_nodes_and_edges_by_episode(['empty'], group_id='group-a')
+    assert result.edges == []
+
+    with pytest.raises(NodeNotFoundError, match='missing'):
+        await provenance_graph.get_nodes_and_edges_by_episode(
+            ['empty', 'missing'], group_id='group-a'
+        )
+
+
 @pytest.mark.asyncio
 async def test_remove_episode_forwards_group_to_entity_edge_lookup(monkeypatch):
     driver = StubDriver()
