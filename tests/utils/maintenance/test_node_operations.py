@@ -1,45 +1,57 @@
 import logging
 from collections import defaultdict
+from functools import partial
+from typing import Any
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
-from pydantic import BaseModel
+from pydantic import BaseModel, model_validator
 
 from graphiti_core.graphiti_types import GraphitiClients
 from graphiti_core.nodes import EntityNode, EpisodeType, EpisodicNode
+from graphiti_core.prompts import (
+    ChatPrompt,
+    SystemMessage,
+    UserMessage,
+    default_chat_prompt_library,
+)
 from graphiti_core.utils.datetime_utils import utc_now
 from graphiti_core.utils.maintenance.dedup_helpers import (
     DedupCandidateIndexes,
     DedupResolutionState,
-    _build_candidate_indexes,
-    _cached_shingles,
-    _has_high_entropy,
     _hash_shingle,
-    _identity_type_for_node,
-    _jaccard_similarity,
-    _lsh_bands,
-    _minhash_signature,
     _name_entropy,
-    _normalize_name_for_fuzzy,
-    _normalize_string_exact,
     _resolve_with_similarity,
     _shingles,
+    build_candidate_indexes,
+    cached_shingles,
+    has_high_entropy,
+    identity_type_for_node,
+    jaccard_similarity,
+    lsh_bands,
+    minhash_signature,
+    normalize_name_for_fuzzy,
+    normalize_string_exact,
 )
 from graphiti_core.utils.maintenance.node_operations import (
-    _collect_candidate_nodes,
     _collect_exact_name_candidate_nodes,
+    _extract_entity_attributes,
     _extract_entity_summaries_batch,
     _resolve_with_llm,
     _semantic_candidate_search,
+    collect_candidate_nodes,
     extract_attributes_from_nodes,
     resolve_extracted_nodes,
 )
+from tests.llm_runtime_helpers import make_clients_for, make_llm_runtime
 
 
 def _make_clients():
     driver = MagicMock()
-    driver.graph_operations_interface = None
     driver.execute_query = AsyncMock(return_value=([], None, None))
+    driver.entity_node_ops = MagicMock()
+    driver.entity_node_ops.get_by_attribute_values = AsyncMock(return_value=[])
+    driver.entity_node_ops.get_by_names = AsyncMock(return_value=[])
     embedder = MagicMock()
     cross_encoder = MagicMock()
     llm_client = MagicMock()
@@ -51,10 +63,13 @@ def _make_clients():
         driver=driver,
         embedder=embedder,
         cross_encoder=cross_encoder,
-        llm_client=llm_client,
+        llm_runtime=make_llm_runtime(llm_client, library=default_chat_prompt_library),
     )
 
     return clients, llm_generate
+
+
+_clients_for = partial(make_clients_for, library=default_chat_prompt_library)
 
 
 def _make_episode(group_id: str = 'group'):
@@ -167,29 +182,26 @@ def test_identity_type_for_node_uses_label_with_identity_properties():
     node = EntityNode(name='Acme', group_id='group', labels=['Entity', 'Party', 'Company'])
     identity_properties = {'Party': ['party_id'], 'Company': ['company_id']}
 
-    assert _identity_type_for_node(node, identity_properties) == 'Company'
+    assert identity_type_for_node(node, identity_properties) == 'Company'
 
 
 def test_identity_type_for_node_uses_matching_label_when_other_labels_do_not_match():
     node = EntityNode(name='Acme', group_id='group', labels=['Entity', 'Party', 'Company'])
 
-    assert _identity_type_for_node(node, {'Party': ['party_id']}) == 'Party'
+    assert identity_type_for_node(node, {'Party': ['party_id']}) == 'Party'
 
 
 @pytest.mark.asyncio
 async def test_resolve_nodes_identity_properties_match_before_llm(monkeypatch):
     clients, llm_generate = _make_clients()
 
-    clients.driver.graph_operations_interface = MagicMock()
     candidate = EntityNode(
         name='ACME',
         group_id='group',
         labels=['Entity', 'Company'],
         attributes={'domain': 'acme.example', 'size': 'enterprise'},
     )
-    clients.driver.graph_operations_interface.node_get_by_attribute_values = AsyncMock(
-        return_value=[candidate]
-    )
+    clients.driver.entity_node_ops.get_by_attribute_values = AsyncMock(return_value=[candidate])
     extracted = EntityNode(
         name='ACME Incorporated',
         group_id='group',
@@ -319,7 +331,7 @@ async def test_collect_candidate_nodes_prepends_exact_name_candidates(monkeypatc
         semantic_search_mock,
     )
 
-    result = await _collect_candidate_nodes(
+    result = await collect_candidate_nodes(
         clients,
         [extracted],
     )
@@ -349,7 +361,7 @@ async def test_collect_candidate_nodes_dedupes_and_merges_override(monkeypatch):
         semantic_search_mock,
     )
 
-    result = await _collect_candidate_nodes(
+    result = await collect_candidate_nodes(
         clients,
         [extracted],
         existing_nodes_override=[override_duplicate],
@@ -373,10 +385,7 @@ async def test_collect_exact_name_candidate_nodes_scopes_by_group(monkeypatch):
     ]
 
     get_by_names_mock = AsyncMock(return_value=[group_a_candidate, group_b_candidate])
-    monkeypatch.setattr(
-        'graphiti_core.utils.maintenance.node_operations.EntityNode.get_by_names',
-        get_by_names_mock,
-    )
+    monkeypatch.setattr(clients.driver.entity_node_ops, 'get_by_names', get_by_names_mock)
 
     result = await _collect_exact_name_candidate_nodes(clients, extracted_nodes)
 
@@ -517,7 +526,7 @@ async def test_resolve_nodes_batches_unresolved_nodes_into_one_llm_call(monkeypa
 def test_build_candidate_indexes_populates_structures():
     candidate = EntityNode(name='Bob Dylan', group_id='group', labels=['Entity'])
 
-    indexes = _build_candidate_indexes([candidate])
+    indexes = build_candidate_indexes([candidate])
 
     normalized_key = candidate.name.lower()
     assert indexes.normalized_existing[normalized_key][0].uuid == candidate.uuid
@@ -527,8 +536,8 @@ def test_build_candidate_indexes_populates_structures():
 
 
 def test_normalize_helpers():
-    assert _normalize_string_exact('  Alice   Smith ') == 'alice smith'
-    assert _normalize_name_for_fuzzy('Alice-Smith!') == 'alice smith'
+    assert normalize_string_exact('  Alice   Smith ') == 'alice smith'
+    assert normalize_name_for_fuzzy('Alice-Smith!') == 'alice smith'
 
 
 def test_name_entropy_variants():
@@ -537,23 +546,23 @@ def test_name_entropy_variants():
 
 
 def test_has_high_entropy_rules():
-    assert _has_high_entropy('meaningful name') is True
-    assert _has_high_entropy('aa') is False
+    assert has_high_entropy('meaningful name') is True
+    assert has_high_entropy('aa') is False
 
 
 def test_shingles_and_cache():
     raw = 'alice'
     shingle_set = _shingles(raw)
     assert shingle_set == {'ali', 'lic', 'ice'}
-    assert _cached_shingles(raw) == shingle_set
-    assert _cached_shingles(raw) is _cached_shingles(raw)
+    assert cached_shingles(raw) == shingle_set
+    assert cached_shingles(raw) is cached_shingles(raw)
 
 
 def test_hash_minhash_and_lsh():
     shingles = {'abc', 'bcd', 'cde'}
-    signature = _minhash_signature(shingles)
+    signature = minhash_signature(shingles)
     assert len(signature) == 32
-    bands = _lsh_bands(signature)
+    bands = lsh_bands(signature)
     assert all(len(band) == 4 for band in bands)
     hashed = {_hash_shingle(s, 0) for s in shingles}
     assert len(hashed) == len(shingles)
@@ -562,16 +571,16 @@ def test_hash_minhash_and_lsh():
 def test_jaccard_similarity_edges():
     a = {'a', 'b'}
     b = {'a', 'c'}
-    assert _jaccard_similarity(a, b) == pytest.approx(1 / 3)
-    assert _jaccard_similarity(set(), set()) == 1.0
-    assert _jaccard_similarity(a, set()) == 0.0
+    assert jaccard_similarity(a, b) == pytest.approx(1 / 3)
+    assert jaccard_similarity(set(), set()) == 1.0
+    assert jaccard_similarity(a, set()) == 0.0
 
 
 def test_resolve_with_similarity_exact_match_updates_state():
     candidate = EntityNode(name='Charlie Parker', group_id='group', labels=['Entity'])
     extracted = EntityNode(name='Charlie Parker', group_id='group', labels=['Entity'])
 
-    indexes = _build_candidate_indexes([candidate])
+    indexes = build_candidate_indexes([candidate])
     state = DedupResolutionState(resolved_nodes=[None], uuid_map={}, unresolved_indices=[])
 
     _resolve_with_similarity([extracted], indexes, state)
@@ -587,7 +596,7 @@ def test_resolve_with_similarity_short_name_exact_match_resolves_deterministical
     candidate = EntityNode(name='Nate', group_id='group', labels=['Entity', 'Person'])
     extracted = EntityNode(name='Nate', group_id='group', labels=['Entity', 'Person'])
 
-    indexes = _build_candidate_indexes([candidate])
+    indexes = build_candidate_indexes([candidate])
     state = DedupResolutionState(resolved_nodes=[None], uuid_map={}, unresolved_indices=[])
 
     _resolve_with_similarity([extracted], indexes, state)
@@ -602,7 +611,7 @@ def test_resolve_with_similarity_short_name_no_candidate_defers_to_llm():
     """Short names with no exact match should still reach the LLM for resolution."""
     extracted = EntityNode(name='Nate', group_id='group', labels=['Entity', 'Person'])
 
-    indexes = _build_candidate_indexes([])
+    indexes = build_candidate_indexes([])
     state = DedupResolutionState(resolved_nodes=[None], uuid_map={}, unresolved_indices=[])
 
     _resolve_with_similarity([extracted], indexes, state)
@@ -619,7 +628,7 @@ def test_resolve_with_similarity_short_name_multiple_candidates_defers_to_llm():
     candidate2 = EntityNode(name='Java', group_id='group', labels=['Entity'])
     extracted = EntityNode(name='Java', group_id='group', labels=['Entity'])
 
-    indexes = _build_candidate_indexes([candidate1, candidate2])
+    indexes = build_candidate_indexes([candidate1, candidate2])
     state = DedupResolutionState(resolved_nodes=[None], uuid_map={}, unresolved_indices=[])
 
     _resolve_with_similarity([extracted], indexes, state)
@@ -653,7 +662,7 @@ def test_resolve_with_similarity_multiple_exact_matches_defers_to_llm():
     candidate2 = EntityNode(name='Johnny Appleseed', group_id='group', labels=['Entity'])
     extracted = EntityNode(name='Johnny Appleseed', group_id='group', labels=['Entity'])
 
-    indexes = _build_candidate_indexes([candidate1, candidate2])
+    indexes = build_candidate_indexes([candidate1, candidate2])
     state = DedupResolutionState(resolved_nodes=[None], uuid_map={}, unresolved_indices=[])
 
     _resolve_with_similarity([extracted], indexes, state)
@@ -671,19 +680,16 @@ async def test_resolve_with_llm_candidate_attributes_cannot_overwrite_candidate_
 
     extracted = EntityNode(name='Dizzy', group_id='group', labels=['Entity'])
 
-    indexes = _build_candidate_indexes([candidate])
+    indexes = build_candidate_indexes([candidate])
     state = DedupResolutionState(resolved_nodes=[None], uuid_map={}, unresolved_indices=[0])
 
     captured_context = {}
 
     def fake_prompt_nodes(context):
         captured_context.update(context)
-        return ['prompt']
+        return ChatPrompt(system=SystemMessage(content='s'), user=UserMessage(content='u'))
 
-    monkeypatch.setattr(
-        'graphiti_core.utils.maintenance.node_operations.prompt_library.dedupe_nodes.nodes',
-        fake_prompt_nodes,
-    )
+    monkeypatch.setattr(default_chat_prompt_library.dedupe_nodes, 'nodes', fake_prompt_nodes)
 
     llm_client = MagicMock()
     llm_client.max_tokens = 32768
@@ -696,13 +702,13 @@ async def test_resolve_with_llm_candidate_attributes_cannot_overwrite_candidate_
     )
 
     await _resolve_with_llm(
-        llm_client,
         [extracted],
         indexes,
         state,
         episode=_make_episode(),
         previous_episodes=[],
         entity_types=None,
+        clients=_clients_for(llm_client),
     )
 
     # candidate_id must be the positional index (0), not the adversarial attribute (999)
@@ -717,19 +723,16 @@ async def test_resolve_with_llm_updates_unresolved(monkeypatch):
     extracted = EntityNode(name='Dizzy', group_id='group', labels=['Entity'])
     candidate = EntityNode(name='Dizzy Gillespie', group_id='group', labels=['Entity'])
 
-    indexes = _build_candidate_indexes([candidate])
+    indexes = build_candidate_indexes([candidate])
     state = DedupResolutionState(resolved_nodes=[None], uuid_map={}, unresolved_indices=[0])
 
     captured_context = {}
 
     def fake_prompt_nodes(context):
         captured_context.update(context)
-        return ['prompt']
+        return ChatPrompt(system=SystemMessage(content='s'), user=UserMessage(content='u'))
 
-    monkeypatch.setattr(
-        'graphiti_core.utils.maintenance.node_operations.prompt_library.dedupe_nodes.nodes',
-        fake_prompt_nodes,
-    )
+    monkeypatch.setattr(default_chat_prompt_library.dedupe_nodes, 'nodes', fake_prompt_nodes)
 
     async def fake_generate_response(*_, **__):
         return {
@@ -747,13 +750,13 @@ async def test_resolve_with_llm_updates_unresolved(monkeypatch):
     llm_client.generate_response = AsyncMock(side_effect=fake_generate_response)
 
     await _resolve_with_llm(
-        llm_client,
         [extracted],
         indexes,
         state,
         episode=_make_episode(),
         previous_episodes=[],
         entity_types=None,
+        clients=_clients_for(llm_client),
     )
 
     assert state.resolved_nodes[0].uuid == candidate.uuid
@@ -777,12 +780,15 @@ async def test_resolve_with_llm_caps_completion_budget(
     extracted = EntityNode(name='Dizzy', group_id='group', labels=['Entity'])
     candidate = EntityNode(name='Dizzy Gillespie', group_id='group', labels=['Entity'])
 
-    indexes = _build_candidate_indexes([candidate])
+    indexes = build_candidate_indexes([candidate])
     state = DedupResolutionState(resolved_nodes=[None], uuid_map={}, unresolved_indices=[0])
 
     monkeypatch.setattr(
-        'graphiti_core.utils.maintenance.node_operations.prompt_library.dedupe_nodes.nodes',
-        lambda context: ['prompt'],
+        default_chat_prompt_library.dedupe_nodes,
+        'nodes',
+        lambda context: ChatPrompt(
+            system=SystemMessage(content='s'), user=UserMessage(content='u')
+        ),
     )
 
     llm_client = MagicMock()
@@ -796,13 +802,13 @@ async def test_resolve_with_llm_caps_completion_budget(
     )
 
     await _resolve_with_llm(
-        llm_client,
         [extracted],
         indexes,
         state,
         episode=_make_episode(),
         previous_episodes=[],
         entity_types=None,
+        clients=_clients_for(llm_client),
     )
 
     assert llm_client.generate_response.await_args.kwargs['max_tokens'] == expected_max_tokens
@@ -813,12 +819,15 @@ async def test_resolve_with_llm_promotes_generic_candidate_type(monkeypatch):
     extracted = EntityNode(name='Audrey', group_id='group', labels=['Entity', 'Person'])
     candidate = EntityNode(name='Audrey', group_id='group', labels=['Entity'])
 
-    indexes = _build_candidate_indexes([candidate])
+    indexes = build_candidate_indexes([candidate])
     state = DedupResolutionState(resolved_nodes=[None], uuid_map={}, unresolved_indices=[0])
 
     monkeypatch.setattr(
-        'graphiti_core.utils.maintenance.node_operations.prompt_library.dedupe_nodes.nodes',
-        lambda context: ['prompt'],
+        default_chat_prompt_library.dedupe_nodes,
+        'nodes',
+        lambda context: ChatPrompt(
+            system=SystemMessage(content='s'), user=UserMessage(content='u')
+        ),
     )
 
     llm_client = MagicMock()
@@ -836,13 +845,13 @@ async def test_resolve_with_llm_promotes_generic_candidate_type(monkeypatch):
     )
 
     await _resolve_with_llm(
-        llm_client,
         [extracted],
         indexes,
         state,
         episode=_make_episode(),
         previous_episodes=[],
         entity_types=None,
+        clients=_clients_for(llm_client),
     )
 
     assert state.resolved_nodes[0].uuid == candidate.uuid
@@ -856,12 +865,15 @@ async def test_resolve_with_llm_promotes_generic_candidate_type(monkeypatch):
 async def test_resolve_with_llm_ignores_out_of_range_relative_ids(monkeypatch, caplog):
     extracted = EntityNode(name='Dexter', group_id='group', labels=['Entity'])
 
-    indexes = _build_candidate_indexes([])
+    indexes = build_candidate_indexes([])
     state = DedupResolutionState(resolved_nodes=[None], uuid_map={}, unresolved_indices=[0])
 
     monkeypatch.setattr(
-        'graphiti_core.utils.maintenance.node_operations.prompt_library.dedupe_nodes.nodes',
-        lambda context: ['prompt'],
+        default_chat_prompt_library.dedupe_nodes,
+        'nodes',
+        lambda context: ChatPrompt(
+            system=SystemMessage(content='s'), user=UserMessage(content='u')
+        ),
     )
 
     llm_client = MagicMock()
@@ -880,13 +892,13 @@ async def test_resolve_with_llm_ignores_out_of_range_relative_ids(monkeypatch, c
 
     with caplog.at_level(logging.WARNING):
         await _resolve_with_llm(
-            llm_client,
             [extracted],
             indexes,
             state,
             episode=_make_episode(),
             previous_episodes=[],
             entity_types=None,
+            clients=_clients_for(llm_client),
         )
 
     assert state.resolved_nodes[0] is None
@@ -898,12 +910,15 @@ async def test_resolve_with_llm_ignores_duplicate_relative_ids(monkeypatch):
     extracted = EntityNode(name='Dizzy', group_id='group', labels=['Entity'])
     candidate = EntityNode(name='Dizzy Gillespie', group_id='group', labels=['Entity'])
 
-    indexes = _build_candidate_indexes([candidate])
+    indexes = build_candidate_indexes([candidate])
     state = DedupResolutionState(resolved_nodes=[None], uuid_map={}, unresolved_indices=[0])
 
     monkeypatch.setattr(
-        'graphiti_core.utils.maintenance.node_operations.prompt_library.dedupe_nodes.nodes',
-        lambda context: ['prompt'],
+        default_chat_prompt_library.dedupe_nodes,
+        'nodes',
+        lambda context: ChatPrompt(
+            system=SystemMessage(content='s'), user=UserMessage(content='u')
+        ),
     )
 
     llm_client = MagicMock()
@@ -926,13 +941,13 @@ async def test_resolve_with_llm_ignores_duplicate_relative_ids(monkeypatch):
     )
 
     await _resolve_with_llm(
-        llm_client,
         [extracted],
         indexes,
         state,
         episode=_make_episode(),
         previous_episodes=[],
         entity_types=None,
+        clients=_clients_for(llm_client),
     )
 
     assert state.resolved_nodes[0].uuid == candidate.uuid
@@ -944,12 +959,15 @@ async def test_resolve_with_llm_ignores_duplicate_relative_ids(monkeypatch):
 async def test_resolve_with_llm_invalid_candidate_id_defaults_to_extracted(monkeypatch):
     extracted = EntityNode(name='Dexter', group_id='group', labels=['Entity'])
 
-    indexes = _build_candidate_indexes([])
+    indexes = build_candidate_indexes([])
     state = DedupResolutionState(resolved_nodes=[None], uuid_map={}, unresolved_indices=[0])
 
     monkeypatch.setattr(
-        'graphiti_core.utils.maintenance.node_operations.prompt_library.dedupe_nodes.nodes',
-        lambda context: ['prompt'],
+        default_chat_prompt_library.dedupe_nodes,
+        'nodes',
+        lambda context: ChatPrompt(
+            system=SystemMessage(content='s'), user=UserMessage(content='u')
+        ),
     )
 
     llm_client = MagicMock()
@@ -967,13 +985,13 @@ async def test_resolve_with_llm_invalid_candidate_id_defaults_to_extracted(monke
     )
 
     await _resolve_with_llm(
-        llm_client,
         [extracted],
         indexes,
         state,
         episode=_make_episode(),
         previous_episodes=[],
         entity_types=None,
+        clients=_clients_for(llm_client),
     )
 
     assert state.resolved_nodes[0] == extracted
@@ -994,11 +1012,10 @@ async def test_batch_summaries_short_summary_no_llm():
     episode = _make_episode()
 
     await _extract_entity_summaries_batch(
-        llm_client,
+        _clients_for(llm_client),
         [node],
         episode=episode,
         previous_episodes=[],
-        should_summarize_node=None,
         edges_by_node={},
     )
 
@@ -1006,114 +1023,6 @@ async def test_batch_summaries_short_summary_no_llm():
     assert node.summary == 'Old summary'
     # LLM should NOT have been called (summary is short enough)
     llm_client.generate_response.assert_not_awaited()
-
-
-@pytest.mark.asyncio
-async def test_batch_summaries_callback_skip_summary():
-    """Test that summary is NOT regenerated when callback returns False."""
-    llm_client = MagicMock()
-    llm_client.max_tokens = 32768
-    llm_client.generate_response = AsyncMock(
-        return_value={'summaries': [{'name': 'Test Node', 'summary': 'This should not be used'}]}
-    )
-
-    node = EntityNode(name='Test Node', group_id='group', labels=['Entity'], summary='Old summary')
-    episode = _make_episode()
-
-    # Callback that always returns False (skip summary generation)
-    async def skip_summary_filter(n: EntityNode) -> bool:
-        return False
-
-    await _extract_entity_summaries_batch(
-        llm_client,
-        [node],
-        episode=episode,
-        previous_episodes=[],
-        should_summarize_node=skip_summary_filter,
-        edges_by_node={},
-    )
-
-    # Summary should remain unchanged
-    assert node.summary == 'Old summary'
-    # LLM should NOT have been called for summary
-    llm_client.generate_response.assert_not_awaited()
-
-
-@pytest.mark.asyncio
-async def test_batch_summaries_selective_callback():
-    """Test callback that selectively skips summaries based on node properties."""
-    llm_client = MagicMock()
-    llm_client.max_tokens = 32768
-    llm_client.generate_response = AsyncMock(return_value={'summaries': []})
-
-    user_node = EntityNode(name='User', group_id='group', labels=['Entity', 'User'], summary='Old')
-    topic_node = EntityNode(
-        name='Topic', group_id='group', labels=['Entity', 'Topic'], summary='Old'
-    )
-
-    episode = _make_episode()
-
-    # Callback that skips User nodes but generates for others
-    async def selective_filter(n: EntityNode) -> bool:
-        return 'User' not in n.labels
-
-    await _extract_entity_summaries_batch(
-        llm_client,
-        [user_node, topic_node],
-        episode=episode,
-        previous_episodes=[],
-        should_summarize_node=selective_filter,
-        edges_by_node={},
-    )
-
-    # User summary should remain unchanged (callback returned False)
-    assert user_node.summary == 'Old'
-    # Topic summary should also remain unchanged (short summary optimization)
-    assert topic_node.summary == 'Old'
-    # LLM should NOT have been called (summaries are short enough)
-    llm_client.generate_response.assert_not_awaited()
-
-
-@pytest.mark.asyncio
-async def test_extract_attributes_from_nodes_with_callback():
-    """Test that callback is properly passed through extract_attributes_from_nodes."""
-    clients, _ = _make_clients()
-    clients.llm_client.generate_response = AsyncMock(return_value={'summaries': []})
-    clients.embedder.create = AsyncMock(return_value=[0.1, 0.2, 0.3])
-    clients.embedder.create_batch = AsyncMock(return_value=[[0.1, 0.2, 0.3], [0.4, 0.5, 0.6]])
-
-    node1 = EntityNode(name='Node1', group_id='group', labels=['Entity', 'User'], summary='Old1')
-    node2 = EntityNode(name='Node2', group_id='group', labels=['Entity', 'Topic'], summary='Old2')
-
-    episode = _make_episode()
-
-    call_tracker = []
-
-    # Callback that tracks which nodes it's called with
-    async def tracking_filter(n: EntityNode) -> bool:
-        call_tracker.append(n.name)
-        return 'User' not in n.labels
-
-    results = await extract_attributes_from_nodes(
-        clients,
-        [node1, node2],
-        episode=episode,
-        previous_episodes=[],
-        entity_types=None,
-        should_summarize_node=tracking_filter,
-    )
-
-    # Callback should have been called for both nodes
-    assert len(call_tracker) == 2
-    assert 'Node1' in call_tracker
-    assert 'Node2' in call_tracker
-
-    # Both nodes should keep old summaries (short summary optimization skips LLM)
-    node1_result = next(n for n in results if n.name == 'Node1')
-    node2_result = next(n for n in results if n.name == 'Node2')
-
-    assert node1_result.summary == 'Old1'
-    assert node2_result.summary == 'Old2'
 
 
 @pytest.mark.asyncio
@@ -1140,16 +1049,12 @@ async def test_extract_attributes_from_nodes_keeps_initial_nulls_from_response()
         summary='Existing summary',
     )
 
-    async def skip_summary(_node: EntityNode) -> bool:
-        return False
-
     results = await extract_attributes_from_nodes(
         clients,
         [node],
         episode=_make_episode(),
         previous_episodes=[],
         entity_types={'Patient': Patient},
-        should_summarize_node=skip_summary,
     )
 
     assert results[0].attributes == {
@@ -1157,6 +1062,72 @@ async def test_extract_attributes_from_nodes_keeps_initial_nulls_from_response()
         'last_name': 'Smith',
         'favorite_color': None,
     }
+
+
+@pytest.mark.asyncio
+async def test_extract_entity_attributes_decodes_prior_nested_attributes():
+    class Address(BaseModel):
+        city: str
+
+    class Contact(BaseModel):
+        address: Address | None = None
+        nickname: str | None = None
+
+    clients, llm_generate = _make_clients()
+    llm_generate.return_value = {'nickname': 'Rae'}
+    node = EntityNode(
+        name='Rae',
+        group_id='group',
+        labels=['Entity', 'Contact'],
+        attributes={'address': '{"city": "X"}'},
+    )
+
+    attributes = await _extract_entity_attributes(
+        node,
+        _make_episode(),
+        [],
+        Contact,
+        clients=clients,
+        validate_shape=True,
+    )
+
+    assert attributes == {'address': {'city': 'X'}, 'nickname': 'Rae'}
+
+
+@pytest.mark.asyncio
+async def test_extract_entity_attributes_decodes_nested_attributes_with_before_validator():
+    class Address(BaseModel):
+        city: str
+
+        @model_validator(mode='before')
+        @classmethod
+        def validate_city(cls, data: Any) -> Any:
+            data.get('city')
+            return data
+
+    class Contact(BaseModel):
+        address: Address | None = None
+        nickname: str | None = None
+
+    clients, llm_generate = _make_clients()
+    llm_generate.return_value = {'nickname': 'Rae'}
+    node = EntityNode(
+        name='Rae',
+        group_id='group',
+        labels=['Entity', 'Contact'],
+        attributes={'address': '{"city": "X"}'},
+    )
+
+    attributes = await _extract_entity_attributes(
+        node,
+        _make_episode(),
+        [],
+        Contact,
+        clients=clients,
+        validate_shape=True,
+    )
+
+    assert attributes == {'address': {'city': 'X'}, 'nickname': 'Rae'}
 
 
 @pytest.mark.asyncio
@@ -1189,11 +1160,10 @@ async def test_batch_summaries_calls_llm_for_long_summary():
     edges_by_node = {node.uuid: [edge, edge]}  # Multiple long edges
 
     await _extract_entity_summaries_batch(
-        llm_client,
+        _clients_for(llm_client),
         [node],
         episode=episode,
         previous_episodes=[],
-        should_summarize_node=None,
         edges_by_node=edges_by_node,
     )
 

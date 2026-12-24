@@ -14,8 +14,6 @@ See the License for the specific language governing permissions and
 limitations under the License.
 """
 
-import logging
-import sys
 from datetime import datetime
 
 import numpy as np
@@ -23,34 +21,21 @@ import pytest
 
 from graphiti_core.edges import CommunityEdge, EntityEdge, EpisodicEdge
 from graphiti_core.nodes import CommunityNode, EntityNode, EpisodeType, EpisodicNode
-from tests.helpers_test import assert_datetimes_equal, get_edge_count, get_node_count, group_id
+from tests.helpers_test import (
+    GraphProvider,
+    assert_datetimes_equal,
+    get_edge_count,
+    get_node_count,
+    group_id,
+)
 
 pytest_plugins = ('pytest_asyncio',)
 
 
-def setup_logging():
-    # Create a logger
-    logger = logging.getLogger()
-    logger.setLevel(logging.INFO)  # Set the logging level to INFO
-
-    # Create console handler and set level to INFO
-    console_handler = logging.StreamHandler(sys.stdout)
-    console_handler.setLevel(logging.INFO)
-
-    # Create formatter
-    formatter = logging.Formatter('%(asctime)s - %(name)s - %(levelname)s - %(message)s')
-
-    # Add formatter to console handler
-    console_handler.setFormatter(formatter)
-
-    # Add console handler to logger
-    logger.addHandler(console_handler)
-
-    return logger
-
-
 @pytest.mark.asyncio
 async def test_episodic_edge(graph_driver, mock_embedder):
+    if graph_driver.provider == GraphProvider.FALKORDB:
+        graph_driver = graph_driver.clone(database=group_id)
     now = datetime.now()
 
     # Create episodic node
@@ -67,7 +52,7 @@ async def test_episodic_edge(graph_driver, mock_embedder):
     )
     node_count = await get_node_count(graph_driver, [episode_node.uuid])
     assert node_count == 0
-    await episode_node.save(graph_driver)
+    await graph_driver.episode_node_ops.save(graph_driver, episode_node)
     node_count = await get_node_count(graph_driver, [episode_node.uuid])
     assert node_count == 1
 
@@ -82,7 +67,7 @@ async def test_episodic_edge(graph_driver, mock_embedder):
     await alice_node.generate_name_embedding(mock_embedder)
     node_count = await get_node_count(graph_driver, [alice_node.uuid])
     assert node_count == 0
-    await alice_node.save(graph_driver)
+    await graph_driver.entity_node_ops.save(graph_driver, alice_node)
     node_count = await get_node_count(graph_driver, [alice_node.uuid])
     assert node_count == 1
 
@@ -95,12 +80,14 @@ async def test_episodic_edge(graph_driver, mock_embedder):
     )
     edge_count = await get_edge_count(graph_driver, [episodic_edge.uuid])
     assert edge_count == 0
-    await episodic_edge.save(graph_driver)
+    await graph_driver.episodic_edge_ops.save(graph_driver, episodic_edge)
     edge_count = await get_edge_count(graph_driver, [episodic_edge.uuid])
     assert edge_count == 1
 
     # Get edge by uuid
-    retrieved = await EpisodicEdge.get_by_uuid(graph_driver, episodic_edge.uuid)
+    retrieved = await graph_driver.episodic_edge_ops.get_by_uuid(
+        graph_driver, episodic_edge.uuid, group_id=group_id
+    )
     assert retrieved.uuid == episodic_edge.uuid
     assert retrieved.source_node_uuid == episode_node.uuid
     assert retrieved.target_node_uuid == alice_node.uuid
@@ -108,7 +95,9 @@ async def test_episodic_edge(graph_driver, mock_embedder):
     assert retrieved.group_id == group_id
 
     # Get edge by uuids
-    retrieved = await EpisodicEdge.get_by_uuids(graph_driver, [episodic_edge.uuid])
+    retrieved = await graph_driver.episodic_edge_ops.get_by_uuids(
+        graph_driver, [episodic_edge.uuid], group_id=group_id
+    )
     assert len(retrieved) == 1
     assert retrieved[0].uuid == episodic_edge.uuid
     assert retrieved[0].source_node_uuid == episode_node.uuid
@@ -117,7 +106,9 @@ async def test_episodic_edge(graph_driver, mock_embedder):
     assert retrieved[0].group_id == group_id
 
     # Get edge by group ids
-    retrieved = await EpisodicEdge.get_by_group_ids(graph_driver, [group_id], limit=2)
+    retrieved = await graph_driver.episodic_edge_ops.get_by_group_ids(
+        graph_driver, [group_id], limit=2
+    )
     assert len(retrieved) == 1
     assert retrieved[0].uuid == episodic_edge.uuid
     assert retrieved[0].source_node_uuid == episode_node.uuid
@@ -126,7 +117,9 @@ async def test_episodic_edge(graph_driver, mock_embedder):
     assert retrieved[0].group_id == group_id
 
     # Get episodic node by entity node uuid
-    retrieved = await EpisodicNode.get_by_entity_node_uuid(graph_driver, alice_node.uuid)
+    retrieved = await graph_driver.episode_node_ops.get_by_entity_node_uuid(
+        graph_driver, alice_node.uuid, group_id=group_id
+    )
     assert len(retrieved) == 1
     assert retrieved[0].uuid == episode_node.uuid
     assert retrieved[0].name == 'test_episode'
@@ -134,21 +127,23 @@ async def test_episodic_edge(graph_driver, mock_embedder):
     assert retrieved[0].group_id == group_id
 
     # Delete edge by uuid
-    await episodic_edge.delete(graph_driver)
+    await graph_driver.episodic_edge_ops.delete(graph_driver, episodic_edge)
     edge_count = await get_edge_count(graph_driver, [episodic_edge.uuid])
     assert edge_count == 0
 
     # Delete edge by uuids
-    await episodic_edge.save(graph_driver)
-    await episodic_edge.delete_by_uuids(graph_driver, [episodic_edge.uuid])
+    await graph_driver.episodic_edge_ops.save(graph_driver, episodic_edge)
+    await graph_driver.episodic_edge_ops.delete_by_uuids(
+        graph_driver, [episodic_edge.uuid], group_id=group_id
+    )
     edge_count = await get_edge_count(graph_driver, [episodic_edge.uuid])
     assert edge_count == 0
 
     # Cleanup nodes
-    await episode_node.delete(graph_driver)
+    await graph_driver.episode_node_ops.delete(graph_driver, episode_node)
     node_count = await get_node_count(graph_driver, [episode_node.uuid])
     assert node_count == 0
-    await alice_node.delete(graph_driver)
+    await graph_driver.entity_node_ops.delete(graph_driver, alice_node)
     node_count = await get_node_count(graph_driver, [alice_node.uuid])
     assert node_count == 0
 
@@ -157,6 +152,8 @@ async def test_episodic_edge(graph_driver, mock_embedder):
 
 @pytest.mark.asyncio
 async def test_entity_edge(graph_driver, mock_embedder):
+    if graph_driver.provider == GraphProvider.FALKORDB:
+        graph_driver = graph_driver.clone(database=group_id)
     now = datetime.now()
 
     # Create entity node
@@ -170,7 +167,7 @@ async def test_entity_edge(graph_driver, mock_embedder):
     await alice_node.generate_name_embedding(mock_embedder)
     node_count = await get_node_count(graph_driver, [alice_node.uuid])
     assert node_count == 0
-    await alice_node.save(graph_driver)
+    await graph_driver.entity_node_ops.save(graph_driver, alice_node)
     node_count = await get_node_count(graph_driver, [alice_node.uuid])
     assert node_count == 1
 
@@ -181,7 +178,7 @@ async def test_entity_edge(graph_driver, mock_embedder):
     await bob_node.generate_name_embedding(mock_embedder)
     node_count = await get_node_count(graph_driver, [bob_node.uuid])
     assert node_count == 0
-    await bob_node.save(graph_driver)
+    await graph_driver.entity_node_ops.save(graph_driver, bob_node)
     node_count = await get_node_count(graph_driver, [bob_node.uuid])
     assert node_count == 1
 
@@ -201,12 +198,14 @@ async def test_entity_edge(graph_driver, mock_embedder):
     edge_embedding = await entity_edge.generate_embedding(mock_embedder)
     edge_count = await get_edge_count(graph_driver, [entity_edge.uuid])
     assert edge_count == 0
-    await entity_edge.save(graph_driver)
+    await graph_driver.entity_edge_ops.save(graph_driver, entity_edge)
     edge_count = await get_edge_count(graph_driver, [entity_edge.uuid])
     assert edge_count == 1
 
     # Get edge by uuid
-    retrieved = await EntityEdge.get_by_uuid(graph_driver, entity_edge.uuid)
+    retrieved = await graph_driver.entity_edge_ops.get_by_uuid(
+        graph_driver, entity_edge.uuid, group_id=group_id
+    )
     assert retrieved.uuid == entity_edge.uuid
     assert retrieved.source_node_uuid == alice_node.uuid
     assert retrieved.target_node_uuid == bob_node.uuid
@@ -214,7 +213,9 @@ async def test_entity_edge(graph_driver, mock_embedder):
     assert retrieved.group_id == group_id
 
     # Get edge by uuids
-    retrieved = await EntityEdge.get_by_uuids(graph_driver, [entity_edge.uuid])
+    retrieved = await graph_driver.entity_edge_ops.get_by_uuids(
+        graph_driver, [entity_edge.uuid], group_id=group_id
+    )
     assert len(retrieved) == 1
     assert retrieved[0].uuid == entity_edge.uuid
     assert retrieved[0].source_node_uuid == alice_node.uuid
@@ -223,7 +224,9 @@ async def test_entity_edge(graph_driver, mock_embedder):
     assert retrieved[0].group_id == group_id
 
     # Get edge by group ids
-    retrieved = await EntityEdge.get_by_group_ids(graph_driver, [group_id], limit=2)
+    retrieved = await graph_driver.entity_edge_ops.get_by_group_ids(
+        graph_driver, [group_id], limit=2
+    )
     assert len(retrieved) == 1
     assert retrieved[0].uuid == entity_edge.uuid
     assert retrieved[0].source_node_uuid == alice_node.uuid
@@ -232,7 +235,9 @@ async def test_entity_edge(graph_driver, mock_embedder):
     assert retrieved[0].group_id == group_id
 
     # Get edge by node uuid
-    retrieved = await EntityEdge.get_by_node_uuid(graph_driver, alice_node.uuid)
+    retrieved = await graph_driver.entity_edge_ops.get_by_node_uuid(
+        graph_driver, alice_node.uuid, group_id=group_id
+    )
     assert len(retrieved) == 1
     assert retrieved[0].uuid == entity_edge.uuid
     assert retrieved[0].source_node_uuid == alice_node.uuid
@@ -243,58 +248,64 @@ async def test_entity_edge(graph_driver, mock_embedder):
     # Get edge by node uuid from the target side — direction must be preserved
     # (regression test: previously the queried node was always bound to `n`,
     # flipping source/target when the queried node was the relationship target).
-    retrieved = await EntityEdge.get_by_node_uuid(graph_driver, bob_node.uuid)
+    retrieved = await graph_driver.entity_edge_ops.get_by_node_uuid(
+        graph_driver, bob_node.uuid, group_id=group_id
+    )
     assert len(retrieved) == 1
     assert retrieved[0].uuid == entity_edge.uuid
     assert retrieved[0].source_node_uuid == alice_node.uuid
     assert retrieved[0].target_node_uuid == bob_node.uuid
 
     # Get fact embedding
-    await entity_edge.load_fact_embedding(graph_driver)
+    await graph_driver.entity_edge_ops.load_embeddings(graph_driver, entity_edge, group_id=group_id)
     assert np.allclose(entity_edge.fact_embedding, edge_embedding)
 
     # Delete edge by uuid
-    await entity_edge.delete(graph_driver)
+    await graph_driver.entity_edge_ops.delete(graph_driver, entity_edge)
     edge_count = await get_edge_count(graph_driver, [entity_edge.uuid])
     assert edge_count == 0
 
     # Delete edge by uuids
-    await entity_edge.save(graph_driver)
-    await entity_edge.delete_by_uuids(graph_driver, [entity_edge.uuid])
+    await graph_driver.entity_edge_ops.save(graph_driver, entity_edge)
+    await graph_driver.entity_edge_ops.delete_by_uuids(
+        graph_driver, [entity_edge.uuid], group_id=group_id
+    )
     edge_count = await get_edge_count(graph_driver, [entity_edge.uuid])
     assert edge_count == 0
 
     # Deleting node should delete the edge
-    await entity_edge.save(graph_driver)
-    await alice_node.delete(graph_driver)
+    await graph_driver.entity_edge_ops.save(graph_driver, entity_edge)
+    await graph_driver.entity_node_ops.delete(graph_driver, alice_node)
     node_count = await get_node_count(graph_driver, [alice_node.uuid])
     assert node_count == 0
     edge_count = await get_edge_count(graph_driver, [entity_edge.uuid])
     assert edge_count == 0
 
     # Deleting node by uuids should delete the edge
-    await alice_node.save(graph_driver)
-    await entity_edge.save(graph_driver)
-    await alice_node.delete_by_uuids(graph_driver, [alice_node.uuid])
+    await graph_driver.entity_node_ops.save(graph_driver, alice_node)
+    await graph_driver.entity_edge_ops.save(graph_driver, entity_edge)
+    await graph_driver.entity_node_ops.delete_by_uuids(
+        graph_driver, [alice_node.uuid], group_id=group_id
+    )
     node_count = await get_node_count(graph_driver, [alice_node.uuid])
     assert node_count == 0
     edge_count = await get_edge_count(graph_driver, [entity_edge.uuid])
     assert edge_count == 0
 
     # Deleting node by group id should delete the edge
-    await alice_node.save(graph_driver)
-    await entity_edge.save(graph_driver)
-    await alice_node.delete_by_group_id(graph_driver, alice_node.group_id)
+    await graph_driver.entity_node_ops.save(graph_driver, alice_node)
+    await graph_driver.entity_edge_ops.save(graph_driver, entity_edge)
+    await graph_driver.entity_node_ops.delete_by_group_id(graph_driver, alice_node.group_id)
     node_count = await get_node_count(graph_driver, [alice_node.uuid])
     assert node_count == 0
     edge_count = await get_edge_count(graph_driver, [entity_edge.uuid])
     assert edge_count == 0
 
     # Cleanup nodes
-    await alice_node.delete(graph_driver)
+    await graph_driver.entity_node_ops.delete(graph_driver, alice_node)
     node_count = await get_node_count(graph_driver, [alice_node.uuid])
     assert node_count == 0
-    await bob_node.delete(graph_driver)
+    await graph_driver.entity_node_ops.delete(graph_driver, bob_node)
     node_count = await get_node_count(graph_driver, [bob_node.uuid])
     assert node_count == 0
 
@@ -302,7 +313,64 @@ async def test_entity_edge(graph_driver, mock_embedder):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize('bulk_save', [False, True])
+async def test_entity_edge_nested_attribute_values_round_trip(graph_driver, bulk_save):
+    now = datetime.now()
+    source_node = EntityNode(
+        name='Nested Attribute Source',
+        name_embedding=[0.1, 0.2],
+        group_id=group_id,
+    )
+    target_node = EntityNode(
+        name='Nested Attribute Target',
+        name_embedding=[0.3, 0.4],
+        group_id=group_id,
+    )
+    edge = EntityEdge(
+        source_node_uuid=source_node.uuid,
+        target_node_uuid=target_node.uuid,
+        created_at=now,
+        name='nested_attributes',
+        fact='The source connects to the target.',
+        fact_embedding=[0.5, 0.6],
+        group_id=group_id,
+        attributes={
+            'address': {'city': 'X'},
+            'places': [{'city': 'X'}],
+        },
+    )
+    driver = graph_driver
+    if driver.provider == GraphProvider.FALKORDB:
+        driver = driver.clone(database=group_id)
+        init_task = getattr(driver, '_init_task', None)
+        if init_task is not None:
+            await init_task
+
+    try:
+        await driver.entity_node_ops.save_bulk(driver, [source_node, target_node])
+        if bulk_save:
+            await driver.entity_edge_ops.save_bulk(driver, [edge])
+        else:
+            await driver.entity_edge_ops.save(driver, edge)
+
+        retrieved = await driver.entity_edge_ops.get_by_uuid(driver, edge.uuid, group_id=group_id)
+        assert retrieved.attributes == {
+            'address': '{"city": "X"}',
+            'places': '[{"city": "X"}]',
+        }
+    finally:
+        await driver.entity_edge_ops.delete_by_uuids(driver, [edge.uuid], group_id=group_id)
+        await driver.entity_node_ops.delete_by_uuids(
+            driver, [source_node.uuid, target_node.uuid], group_id=group_id
+        )
+        if driver is not graph_driver:
+            await driver.close()
+
+
+@pytest.mark.asyncio
 async def test_community_edge(graph_driver, mock_embedder):
+    if graph_driver.provider == GraphProvider.FALKORDB:
+        graph_driver = graph_driver.clone(database=group_id)
     now = datetime.now()
 
     # Create community node
@@ -314,7 +382,7 @@ async def test_community_edge(graph_driver, mock_embedder):
     await community_node_1.generate_name_embedding(mock_embedder)
     node_count = await get_node_count(graph_driver, [community_node_1.uuid])
     assert node_count == 0
-    await community_node_1.save(graph_driver)
+    await graph_driver.community_node_ops.save(graph_driver, community_node_1)
     node_count = await get_node_count(graph_driver, [community_node_1.uuid])
     assert node_count == 1
 
@@ -327,7 +395,7 @@ async def test_community_edge(graph_driver, mock_embedder):
     await community_node_2.generate_name_embedding(mock_embedder)
     node_count = await get_node_count(graph_driver, [community_node_2.uuid])
     assert node_count == 0
-    await community_node_2.save(graph_driver)
+    await graph_driver.community_node_ops.save(graph_driver, community_node_2)
     node_count = await get_node_count(graph_driver, [community_node_2.uuid])
     assert node_count == 1
 
@@ -338,7 +406,7 @@ async def test_community_edge(graph_driver, mock_embedder):
     await alice_node.generate_name_embedding(mock_embedder)
     node_count = await get_node_count(graph_driver, [alice_node.uuid])
     assert node_count == 0
-    await alice_node.save(graph_driver)
+    await graph_driver.entity_node_ops.save(graph_driver, alice_node)
     node_count = await get_node_count(graph_driver, [alice_node.uuid])
     assert node_count == 1
 
@@ -351,12 +419,14 @@ async def test_community_edge(graph_driver, mock_embedder):
     )
     edge_count = await get_edge_count(graph_driver, [community_edge.uuid])
     assert edge_count == 0
-    await community_edge.save(graph_driver)
+    await graph_driver.community_edge_ops.save(graph_driver, community_edge)
     edge_count = await get_edge_count(graph_driver, [community_edge.uuid])
     assert edge_count == 1
 
     # Get edge by uuid
-    retrieved = await CommunityEdge.get_by_uuid(graph_driver, community_edge.uuid)
+    retrieved = await graph_driver.community_edge_ops.get_by_uuid(
+        graph_driver, community_edge.uuid, group_id=group_id
+    )
     assert retrieved.uuid == community_edge.uuid
     assert retrieved.source_node_uuid == community_node_1.uuid
     assert retrieved.target_node_uuid == community_node_2.uuid
@@ -364,7 +434,9 @@ async def test_community_edge(graph_driver, mock_embedder):
     assert retrieved.group_id == group_id
 
     # Get edge by uuids
-    retrieved = await CommunityEdge.get_by_uuids(graph_driver, [community_edge.uuid])
+    retrieved = await graph_driver.community_edge_ops.get_by_uuids(
+        graph_driver, [community_edge.uuid], group_id=group_id
+    )
     assert len(retrieved) == 1
     assert retrieved[0].uuid == community_edge.uuid
     assert retrieved[0].source_node_uuid == community_node_1.uuid
@@ -373,7 +445,9 @@ async def test_community_edge(graph_driver, mock_embedder):
     assert retrieved[0].group_id == group_id
 
     # Get edge by group ids
-    retrieved = await CommunityEdge.get_by_group_ids(graph_driver, [group_id], limit=1)
+    retrieved = await graph_driver.community_edge_ops.get_by_group_ids(
+        graph_driver, [group_id], limit=1
+    )
     assert len(retrieved) == 1
     assert retrieved[0].uuid == community_edge.uuid
     assert retrieved[0].source_node_uuid == community_node_1.uuid
@@ -382,24 +456,26 @@ async def test_community_edge(graph_driver, mock_embedder):
     assert retrieved[0].group_id == group_id
 
     # Delete edge by uuid
-    await community_edge.delete(graph_driver)
+    await graph_driver.community_edge_ops.delete(graph_driver, community_edge)
     edge_count = await get_edge_count(graph_driver, [community_edge.uuid])
     assert edge_count == 0
 
     # Delete edge by uuids
-    await community_edge.save(graph_driver)
-    await community_edge.delete_by_uuids(graph_driver, [community_edge.uuid])
+    await graph_driver.community_edge_ops.save(graph_driver, community_edge)
+    await graph_driver.community_edge_ops.delete_by_uuids(
+        graph_driver, [community_edge.uuid], group_id=group_id
+    )
     edge_count = await get_edge_count(graph_driver, [community_edge.uuid])
     assert edge_count == 0
 
     # Cleanup nodes
-    await alice_node.delete(graph_driver)
+    await graph_driver.entity_node_ops.delete(graph_driver, alice_node)
     node_count = await get_node_count(graph_driver, [alice_node.uuid])
     assert node_count == 0
-    await community_node_1.delete(graph_driver)
+    await graph_driver.community_node_ops.delete(graph_driver, community_node_1)
     node_count = await get_node_count(graph_driver, [community_node_1.uuid])
     assert node_count == 0
-    await community_node_2.delete(graph_driver)
+    await graph_driver.community_node_ops.delete(graph_driver, community_node_2)
     node_count = await get_node_count(graph_driver, [community_node_2.uuid])
     assert node_count == 0
 

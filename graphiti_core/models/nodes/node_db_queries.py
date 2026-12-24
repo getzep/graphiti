@@ -33,21 +33,22 @@ def get_episode_node_save_query(provider: GraphProvider) -> str:
             return """
                 MERGE (n:Episodic {uuid: $uuid})
                 SET n = {uuid: $uuid, name: $name, group_id: $group_id, source_description: $source_description, source: $source, content: $content,
-                entity_edges: join([x IN coalesce($entity_edges, []) | toString(x) ], '|'), created_at: $created_at, valid_at: $valid_at}
+                entity_edges: join([x IN coalesce($entity_edges, []) | toString(x) ], '|'), episode_metadata: $episode_metadata,
+                created_at: $created_at, valid_at: $valid_at}
                 RETURN n.uuid AS uuid
             """
         case GraphProvider.FALKORDB:
             return """
                 MERGE (n:Episodic {uuid: $uuid})
                 SET n = {uuid: $uuid, name: $name, group_id: $group_id, source_description: $source_description, source: $source, content: $content,
-                entity_edges: $entity_edges, created_at: $created_at, valid_at: $valid_at}
+                entity_edges: $entity_edges, episode_metadata: $episode_metadata, created_at: $created_at, valid_at: $valid_at}
                 RETURN n.uuid AS uuid
             """
         case _:  # Neo4j
             return """
                 MERGE (n:Episodic {uuid: $uuid})
                 SET n = {uuid: $uuid, name: $name, group_id: $group_id, source_description: $source_description, source: $source, content: $content,
-                entity_edges: $entity_edges, created_at: $created_at, valid_at: $valid_at}
+                entity_edges: $entity_edges, episode_metadata: $episode_metadata, created_at: $created_at, valid_at: $valid_at}
                 RETURN n.uuid AS uuid
             """
 
@@ -60,7 +61,8 @@ def get_episode_node_save_bulk_query(provider: GraphProvider) -> str:
                 MERGE (n:Episodic {uuid: episode.uuid})
                 SET n = {uuid: episode.uuid, name: episode.name, group_id: episode.group_id, source_description: episode.source_description,
                     source: episode.source, content: episode.content,
-                entity_edges: join([x IN coalesce(episode.entity_edges, []) | toString(x) ], '|'), created_at: episode.created_at, valid_at: episode.valid_at}
+                entity_edges: join([x IN coalesce(episode.entity_edges, []) | toString(x) ], '|'),
+                episode_metadata: episode.episode_metadata, created_at: episode.created_at, valid_at: episode.valid_at}
                 RETURN n.uuid AS uuid
             """
         case GraphProvider.FALKORDB:
@@ -68,7 +70,7 @@ def get_episode_node_save_bulk_query(provider: GraphProvider) -> str:
                 UNWIND $episodes AS episode
                 MERGE (n:Episodic {uuid: episode.uuid})
                 SET n = {uuid: episode.uuid, name: episode.name, group_id: episode.group_id, source_description: episode.source_description, source: episode.source, content: episode.content, 
-                entity_edges: episode.entity_edges, created_at: episode.created_at, valid_at: episode.valid_at}
+                entity_edges: episode.entity_edges, episode_metadata: episode.episode_metadata, created_at: episode.created_at, valid_at: episode.valid_at}
                 RETURN n.uuid AS uuid
             """
         case _:  # Neo4j
@@ -76,7 +78,7 @@ def get_episode_node_save_bulk_query(provider: GraphProvider) -> str:
                 UNWIND $episodes AS episode
                 MERGE (n:Episodic {uuid: episode.uuid})
                 SET n = {uuid: episode.uuid, name: episode.name, group_id: episode.group_id, source_description: episode.source_description, source: episode.source, content: episode.content, 
-                entity_edges: episode.entity_edges, created_at: episode.created_at, valid_at: episode.valid_at}
+                entity_edges: episode.entity_edges, episode_metadata: episode.episode_metadata, created_at: episode.created_at, valid_at: episode.valid_at}
                 RETURN n.uuid AS uuid
             """
 
@@ -90,7 +92,8 @@ EPISODIC_NODE_RETURN = """
     e.source_description AS source_description,
     e.content AS content,
     e.valid_at AS valid_at,
-    e.entity_edges AS entity_edges
+    e.entity_edges AS entity_edges,
+    e.episode_metadata AS episode_metadata
 """
 
 EPISODIC_NODE_RETURN_NEPTUNE = """
@@ -102,11 +105,12 @@ EPISODIC_NODE_RETURN_NEPTUNE = """
     e.group_id AS group_id,
     e.source_description AS source_description,
     e.source AS source,
-    split(e.entity_edges, ",") AS entity_edges
+    split(e.entity_edges, ",") AS entity_edges,
+    e.episode_metadata AS episode_metadata
 """
 
 
-def get_entity_node_save_query(provider: GraphProvider, labels: str, has_aoss: bool = False) -> str:
+def get_entity_node_save_query(provider: GraphProvider, labels: str) -> str:
     validated_labels = _validate_entity_labels(labels)
     labels = ':'.join(validated_labels)
 
@@ -139,27 +143,20 @@ def get_entity_node_save_query(provider: GraphProvider, labels: str, has_aoss: b
                 RETURN n.uuid AS uuid
             """
         case _:
-            save_embedding_query = (
-                'WITH n CALL db.create.setNodeVectorProperty(n, "name_embedding", $entity_data.name_embedding)'
-                if not has_aoss
-                else ''
-            )
             return (
                 f"""
                 MERGE (n:Entity {{uuid: $entity_data.uuid}})
                 SET n:{labels}
                 SET n = $entity_data
                 """
-                + save_embedding_query
+                + 'WITH n CALL db.create.setNodeVectorProperty(n, "name_embedding", $entity_data.name_embedding)'
                 + """
                 RETURN n.uuid AS uuid
             """
             )
 
 
-def get_entity_node_save_bulk_query(
-    provider: GraphProvider, nodes: list[dict], has_aoss: bool = False
-) -> str | Any:
+def get_entity_node_save_bulk_query(provider: GraphProvider, nodes: list[dict]) -> str | Any:
     for node in nodes:
         _validate_entity_labels(node.get('labels', []))
 
@@ -214,28 +211,17 @@ def get_entity_node_save_bulk_query(
                 RETURN n.uuid AS uuid
             """
         case _:  # Neo4j
-            save_embedding_query = (
-                'WITH n, node CALL db.create.setNodeVectorProperty(n, "name_embedding", node.name_embedding)'
-                if not has_aoss
-                else ''
-            )
-            return (
-                """
+            return """
                     UNWIND $nodes AS node
                     MERGE (n:Entity {uuid: node.uuid})
                     SET n:$(node.labels)
                     SET n = node
-                    """
-                + save_embedding_query
-                + """
+                    WITH n, node CALL db.create.setNodeVectorProperty(n, "name_embedding", node.name_embedding)
                 RETURN n.uuid AS uuid
             """
-            )
 
 
-def get_entity_node_update_bulk_query(
-    provider: GraphProvider, nodes: list[dict], has_aoss: bool = False
-) -> str | Any:
+def get_entity_node_update_bulk_query(provider: GraphProvider, nodes: list[dict]) -> str | Any:
     """Return the bulk save query of the provider, with `MATCH` in the place of `MERGE`.
 
     The query changes a node that exists and creates nothing. Concurrent ingestion
@@ -248,7 +234,7 @@ def get_entity_node_update_bulk_query(
             raise ValueError(f'no update query for the entity node save query of {provider}')
         return query.replace('MERGE (n:Entity {uuid: ', 'MATCH (n:Entity {uuid: ')
 
-    queries = get_entity_node_save_bulk_query(provider, nodes, has_aoss)
+    queries = get_entity_node_save_bulk_query(provider, nodes)
     if isinstance(queries, str):
         return to_update(queries)
     return [

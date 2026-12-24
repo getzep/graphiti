@@ -14,14 +14,8 @@ See the License for the specific language governing permissions and
 limitations under the License.
 """
 
-from graphiti_core.edges import EntityEdge
 from graphiti_core.prompts.prompt_helpers import to_prompt_json
 from graphiti_core.search.search_config import SearchResults
-
-
-def format_edge_date_range(edge: EntityEdge) -> str:
-    # return f"{datetime(edge.valid_at).strftime('%Y-%m-%d %H:%M:%S') if edge.valid_at else 'date unknown'} - {(edge.invalid_at.strftime('%Y-%m-%d %H:%M:%S') if edge.invalid_at else 'present')}"
-    return f'{edge.valid_at if edge.valid_at else "date unknown"} - {(edge.invalid_at if edge.invalid_at else "present")}'
 
 
 def search_results_to_context_string(search_results: SearchResults) -> str:

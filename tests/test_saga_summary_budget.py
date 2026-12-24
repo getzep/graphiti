@@ -1,12 +1,12 @@
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from types import SimpleNamespace
 from typing import Any
+from unittest.mock import AsyncMock
 
 from graphiti_core.graphiti import (
     MAX_SAGA_EPISODES_FOR_SUMMARY,
     SAGA_SUMMARY_MAX_EPISODE_CHARS,
     SAGA_SUMMARY_MAX_TOKENS,
-    Graphiti,
     select_saga_summary_episodes,
 )
 from graphiti_core.graphiti_types import GraphitiClients
@@ -14,10 +14,12 @@ from graphiti_core.nodes import SagaNode
 from graphiti_core.prompts import create_prompt_library
 from graphiti_core.prompts.models import ChatPrompt, SystemMessage, UserMessage
 from graphiti_core.utils.text_utils import SAGA_SUMMARY_MAX_CHARS
+from tests.graphiti_test_helpers import make_bare_graphiti
+from tests.llm_runtime_helpers import make_llm_runtime
 
 
 def _dt(minute: int) -> datetime:
-    return datetime(2026, 1, 1, 0, minute, tzinfo=timezone.utc)
+    return datetime(2026, 1, 1, 0, minute, tzinfo=UTC)
 
 
 def test_saga_summary_budget_constants():
@@ -77,11 +79,6 @@ class _FakeGraphOperations:
     async def saga_node_get_by_uuid(self, _cls, _driver, uuid: str):
         return SagaNode(uuid=uuid, name='test saga', group_id='graph-1', created_at=_dt(0))
 
-    async def saga_get_episode_contents(self, _driver, _saga_uuid, since=None, limit=200):
-        assert since is None
-        assert limit == MAX_SAGA_EPISODES_FOR_SUMMARY
-        return self.episodes
-
     async def saga_node_save(self, saga, _driver):
         self.saved_saga = saga
 
@@ -101,12 +98,33 @@ class _FakeLLMClient:
 
 
 def _make_graphiti(operations, llm):
-    graphiti = Graphiti.__new__(Graphiti)
-    graphiti.driver = SimpleNamespace(graph_operations_interface=operations)
-    graphiti.llm_client = llm
+    graphiti = make_bare_graphiti()
+
+    async def get_episodes_for_summary(_executor, _saga_uuid, _group_id, _since, _limit):
+        return [
+            {'content': content, 'valid_at': valid_at, 'created_at': created_at}
+            for content, valid_at, created_at in operations.episodes
+        ]
+
+    driver = SimpleNamespace()
+    driver._database = 'graph-1'
+
+    async def get_saga_by_uuid(executor, uuid, _group_id):
+        return await operations.saga_node_get_by_uuid(SagaNode, executor, uuid)
+
+    async def save_saga(executor, saga):
+        await operations.saga_node_save(saga, executor)
+
+    driver.saga_node_ops = SimpleNamespace(
+        get_by_uuid=AsyncMock(side_effect=get_saga_by_uuid),
+        save=AsyncMock(side_effect=save_saga),
+        get_episodes_for_summary=AsyncMock(side_effect=get_episodes_for_summary),
+    )
+    graphiti.driver = driver
+    graphiti.llm_runtime = make_llm_runtime(llm)
     graphiti.clients = GraphitiClients.model_construct(
         driver=graphiti.driver,
-        llm_client=llm,
+        llm_runtime=graphiti.llm_runtime,
         embedder=SimpleNamespace(),
         cross_encoder=SimpleNamespace(),
         tracer=SimpleNamespace(),
@@ -120,7 +138,7 @@ async def test_saga_summary_cursor_advances_only_to_latest_selected_episode(monk
     llm = _FakeLLMClient()
     graphiti = _make_graphiti(operations, llm)
 
-    saga = await graphiti.summarize_saga('saga-1')
+    saga = await graphiti.summarize_saga('saga-1', group_id='graph-1')
 
     assert saga.summary == 'updated summary'
     assert saga.last_summarized_at == _dt(12)
@@ -143,7 +161,7 @@ async def test_saga_summary_watermark_advances_for_partial_fetch_window(monkeypa
     llm = _FakeLLMClient()
     graphiti = _make_graphiti(operations, llm)
 
-    saga = await graphiti.summarize_saga('saga-1')
+    saga = await graphiti.summarize_saga('saga-1', group_id='graph-1')
 
     assert saga._summary_episodes_fetched == 20
     assert saga._summary_episodes_selected == 5
@@ -169,7 +187,7 @@ async def test_saga_summary_truncates_stored_text_to_8k_chars():
     llm = _LongSummaryLLMClient()
     graphiti = _make_graphiti(operations, llm)
 
-    saga = await graphiti.summarize_saga('saga-1')
+    saga = await graphiti.summarize_saga('saga-1', group_id='graph-1')
 
     assert len(saga.summary) <= SAGA_SUMMARY_MAX_CHARS
     assert saga.summary.startswith('Kept sentence.')
@@ -187,7 +205,7 @@ async def test_saga_summary_cursor_follows_created_at_not_valid_at(monkeypatch):
     )
     graphiti = _make_graphiti(operations, _FakeLLMClient())
 
-    saga = await graphiti.summarize_saga('saga-1')
+    saga = await graphiti.summarize_saga('saga-1', group_id='graph-1')
 
     assert saga.summary == 'updated summary'
     assert saga.last_summarized_at == _dt(9)
@@ -205,7 +223,7 @@ async def test_saga_summary_prompt_orders_selected_episodes_by_valid_at(monkeypa
     )
     graphiti = _make_graphiti(operations, _FakeLLMClient())
 
-    await graphiti.summarize_saga('saga-1')
+    await graphiti.summarize_saga('saga-1', group_id='graph-1')
 
     user_prompt = graphiti.llm_client.messages[1].content
     assert user_prompt.index('backfill newer ingestion') < user_prompt.index(
@@ -221,7 +239,7 @@ async def test_saga_summary_truncates_oversized_first_episode_and_advances_curso
     llm = _FakeLLMClient()
     graphiti = _make_graphiti(operations, llm)
 
-    saga = await graphiti.summarize_saga('saga-1')
+    saga = await graphiti.summarize_saga('saga-1', group_id='graph-1')
 
     assert saga.summary == 'updated summary'
     assert saga.last_summarized_at == _dt(11)
@@ -240,7 +258,7 @@ async def test_saga_summary_prompt_stays_under_context_cap(monkeypatch):
     llm = _FakeLLMClient()
     graphiti = _make_graphiti(operations, llm)
 
-    saga = await graphiti.summarize_saga('saga-1')
+    saga = await graphiti.summarize_saga('saga-1', group_id='graph-1')
 
     prompt_bytes = sum(len(message.content.encode('utf-8')) for message in llm.messages)
     assert prompt_bytes <= 12_000
@@ -254,13 +272,9 @@ async def test_saga_summary_budget_uses_routed_prompt(monkeypatch):
     monkeypatch.setattr('graphiti_core.graphiti.SAGA_SUMMARY_MAX_PROMPT_BYTES', 25_000)
     episodes = [('x' * 4_000, _dt(index), _dt(index)) for index in range(1, 6)]
 
-    legacy_llm = _FakeLLMClient()
-    legacy_graphiti = Graphiti.__new__(Graphiti)
-    legacy_graphiti.driver = SimpleNamespace(
-        graph_operations_interface=_FakeGraphOperations(episodes=episodes)
-    )
-    legacy_graphiti.llm_client = legacy_llm
-    legacy_saga = await legacy_graphiti.summarize_saga('saga-1')
+    default_llm = _FakeLLMClient()
+    default_graphiti = _make_graphiti(_FakeGraphOperations(episodes=episodes), default_llm)
+    default_saga = await default_graphiti.summarize_saga('saga-1', group_id='graph-1')
 
     def padded_prompt(context: dict[str, Any]) -> ChatPrompt:
         return ChatPrompt(
@@ -270,19 +284,15 @@ async def test_saga_summary_budget_uses_routed_prompt(monkeypatch):
 
     library = create_prompt_library({'summarize_sagas': {'summarize_saga': padded_prompt}})
     routed_llm = _FakeLLMClient()
-    routed_graphiti = Graphiti.__new__(Graphiti)
-    routed_graphiti.driver = SimpleNamespace(
-        graph_operations_interface=_FakeGraphOperations(episodes=episodes)
-    )
-    routed_graphiti.llm_client = routed_llm
+    routed_graphiti = _make_graphiti(_FakeGraphOperations(episodes=episodes), routed_llm)
     routed_graphiti.clients = GraphitiClients.model_construct(
-        llm_client=routed_llm,
-        prompt_library=library,
+        driver=routed_graphiti.driver,
+        llm_runtime=make_llm_runtime(routed_llm, library=library),
     )
-    routed_saga = await routed_graphiti.summarize_saga('saga-1')
+    routed_saga = await routed_graphiti.summarize_saga('saga-1', group_id='graph-1')
 
-    assert routed_saga._summary_episodes_selected < legacy_saga._summary_episodes_selected
-    for llm in (legacy_llm, routed_llm):
+    assert routed_saga._summary_episodes_selected < default_saga._summary_episodes_selected
+    for llm in (default_llm, routed_llm):
         prompt_bytes = sum(len(message.content.encode('utf-8')) for message in llm.messages)
         assert prompt_bytes <= 25_000
     assert routed_llm.messages[0].content.startswith('P' * 100)

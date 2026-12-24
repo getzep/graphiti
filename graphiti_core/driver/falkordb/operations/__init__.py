@@ -24,7 +24,6 @@ from graphiti_core.driver.falkordb.operations.entity_edge_ops import FalkorEntit
 from graphiti_core.driver.falkordb.operations.entity_node_ops import FalkorEntityNodeOperations
 from graphiti_core.driver.falkordb.operations.episode_node_ops import FalkorEpisodeNodeOperations
 from graphiti_core.driver.falkordb.operations.episodic_edge_ops import FalkorEpisodicEdgeOperations
-from graphiti_core.driver.falkordb.operations.graph_ops import FalkorGraphMaintenanceOperations
 from graphiti_core.driver.falkordb.operations.has_episode_edge_ops import (
     FalkorHasEpisodeEdgeOperations,
 )
@@ -32,7 +31,6 @@ from graphiti_core.driver.falkordb.operations.next_episode_edge_ops import (
     FalkorNextEpisodeEdgeOperations,
 )
 from graphiti_core.driver.falkordb.operations.saga_node_ops import FalkorSagaNodeOperations
-from graphiti_core.driver.falkordb.operations.search_ops import FalkorSearchOperations
 
 __all__ = [
     'FalkorEntityNodeOperations',
@@ -44,6 +42,4 @@ __all__ = [
     'FalkorCommunityEdgeOperations',
     'FalkorHasEpisodeEdgeOperations',
     'FalkorNextEpisodeEdgeOperations',
-    'FalkorSearchOperations',
-    'FalkorGraphMaintenanceOperations',
 ]

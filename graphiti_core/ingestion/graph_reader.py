@@ -15,15 +15,11 @@ limitations under the License.
 """
 
 from graphiti_core.edges import EntityEdge
-from graphiti_core.errors import EdgeNotFoundError, EdgesNotFoundError, NodeNotFoundError
+from graphiti_core.errors import EdgeNotFoundError, NodeNotFoundError
 from graphiti_core.graphiti_types import GraphitiClients
-from graphiti_core.helpers import semaphore_gather
 from graphiti_core.nodes import EntityNode, EpisodicNode
-from graphiti_core.search.search import search
-from graphiti_core.search.search_config_recipes import EDGE_HYBRID_SEARCH_RRF
-from graphiti_core.search.search_filters import SearchFilters
-from graphiti_core.utils.maintenance.edge_operations import _pair_search_filter, _same_pair_edges
-from graphiti_core.utils.maintenance.node_operations import _collect_candidate_nodes
+from graphiti_core.utils.maintenance.edge_operations import gather_edge_candidates
+from graphiti_core.utils.maintenance.node_operations import collect_candidate_nodes
 
 
 class GraphReader:
@@ -45,7 +41,7 @@ class GraphReader:
         """Return the dedupe candidates of each node, with the searches of serial ingestion."""
         if not nodes:
             return []
-        return await _collect_candidate_nodes(
+        return await collect_candidate_nodes(
             self.clients,
             nodes,
             identity_properties=identity_properties,
@@ -54,63 +50,48 @@ class GraphReader:
 
     async def edge_duplicate_candidates(self, edges: list[EntityEdge]) -> list[list[EntityEdge]]:
         """Return the stored edges between the endpoints of each edge, in either direction."""
-        results = await semaphore_gather(
-            *[
-                search(
-                    self.clients,
-                    edge.fact,
-                    group_ids=[edge.group_id],
-                    config=EDGE_HYBRID_SEARCH_RRF,
-                    search_filter=_pair_search_filter(edge),
-                    query_vector=edge.fact_embedding,
-                )
-                for edge in edges
-            ],
-            max_coroutines=getattr(self.clients, 'max_coroutines', None),
+        candidates = await gather_edge_candidates(
+            self.clients,
+            edges,
+            include_invalidation=False,
         )
-        return [
-            _same_pair_edges(edge, result.edges)
-            for edge, result in zip(edges, results, strict=True)
-        ]
+        return [related for related, _ in candidates]
 
     async def edge_invalidation_candidates(self, edges: list[EntityEdge]) -> list[list[EntityEdge]]:
         """Return the graph-wide contradiction candidates of each edge, with no endpoint filter."""
-        results = await semaphore_gather(
-            *[
-                search(
-                    self.clients,
-                    edge.fact,
-                    group_ids=[edge.group_id],
-                    config=EDGE_HYBRID_SEARCH_RRF,
-                    search_filter=SearchFilters(),
-                    query_vector=edge.fact_embedding,
-                )
-                for edge in edges
-            ],
-            max_coroutines=getattr(self.clients, 'max_coroutines', None),
+        candidates = await gather_edge_candidates(
+            self.clients,
+            edges,
+            include_related=False,
         )
-        return [list(result.edges) for result in results]
+        return [invalidation for _, invalidation in candidates]
 
     async def nodes_by_uuids(self, uuids: list[str], group_id: str) -> list[EntityNode]:
         """Return the current state of the nodes that exist."""
         if not uuids:
             return []
         try:
-            return await EntityNode.get_by_uuids(self.clients.driver, uuids, group_id=group_id)
+            return await self.clients.driver.entity_node_ops.get_by_uuids(
+                self.clients.driver, uuids, group_id=group_id
+            )
         except NodeNotFoundError:
             return []
 
-    async def episodes_by_uuids(self, uuids: list[str]) -> list[EpisodicNode]:
+    async def episodes_by_uuids(self, uuids: list[str], group_id: str) -> list[EpisodicNode]:
         """Return the current state of the episode nodes that exist."""
         if not uuids:
             return []
-        return await EpisodicNode.get_by_uuids(self.clients.driver, uuids)
+        return await self.clients.driver.episode_node_ops.get_by_uuids(
+            self.clients.driver, uuids, group_id=group_id
+        )
 
-    async def edges_by_uuids(self, uuids: list[str]) -> list[EntityEdge]:
+    async def edges_by_uuids(self, uuids: list[str], group_id: str) -> list[EntityEdge]:
         """Return the current state of the edges that exist."""
         if not uuids:
             return []
         try:
-            return await EntityEdge.get_by_uuids(self.clients.driver, uuids)
-        except (EdgeNotFoundError, EdgesNotFoundError):
+            return await self.clients.driver.entity_edge_ops.get_by_uuids(
+                self.clients.driver, uuids, group_id=group_id
+            )
+        except EdgeNotFoundError:
             return []

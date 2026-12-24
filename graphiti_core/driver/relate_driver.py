@@ -20,7 +20,7 @@ import asyncio
 import logging
 import os
 from collections.abc import AsyncIterator, Mapping
-from contextlib import asynccontextmanager, suppress
+from contextlib import asynccontextmanager
 from datetime import datetime
 from os import PathLike
 from typing import TYPE_CHECKING, Any
@@ -60,9 +60,6 @@ from graphiti_core.driver.relate import (
     Temporal,
     Vector,
 )
-from graphiti_core.driver.relate.graph_operations_interface import (
-    RelateGraphOperationsInterface,
-)
 from graphiti_core.driver.relate.operations import (
     RelateCommunityEdgeOperations,
     RelateCommunityNodeOperations,
@@ -76,7 +73,6 @@ from graphiti_core.driver.relate.operations import (
     RelateSagaNodeOperations,
     RelateSearchOperations,
 )
-from graphiti_core.driver.relate.search_interface import RelateSearchInterface
 from graphiti_core.driver.relate.translation import translate_relate_query
 from graphiti_core.utils.datetime_utils import ensure_utc
 
@@ -96,15 +92,7 @@ def _prepare_param_value(value: Any) -> Any:
 def _extract_params(kwargs: Mapping[str, Any]) -> dict[str, Any]:
     raw = dict(kwargs)
     raw.pop('routing_', None)
-    raw.pop('database_', None)
-    nested_params = raw.pop('params', None)
-
-    merged: dict[str, Any] = {}
-    if isinstance(nested_params, Mapping):
-        merged.update(nested_params)
-    merged.update(raw)
-
-    return {key: _prepare_param_value(value) for key, value in merged.items()}
+    return {key: _prepare_param_value(value) for key, value in raw.items()}
 
 
 def _convert_result_value(value: Any) -> Any:
@@ -145,12 +133,9 @@ def _format_query_result(result: QueryResult) -> tuple[list[dict[str, Any]], lis
 
 
 class RelateDriverSession(GraphDriverSession):
-    provider = GraphProvider.RELATE
-
     def __init__(self, driver: RelateDriver):
         self._driver = driver
         self._active_tx: RelateTransaction | None = None
-        self.query_timeout_ms: int | None = None
 
     async def __aenter__(self) -> RelateDriverSession:
         return self
@@ -171,25 +156,10 @@ class RelateDriverSession(GraphDriverSession):
             finally:
                 self._active_tx = None
 
-    async def run(self, query: str | list[Any], **kwargs: Any) -> Any:
-        if isinstance(query, list):
-            last_result: Any = ([], [], None)
-            for item in query:
-                if isinstance(item, tuple):
-                    cypher, params = item
-                else:
-                    cypher, params = str(item), kwargs
-                if self._active_tx is not None:
-                    last_result = await self._driver._execute_in_tx(
-                        self._active_tx, str(cypher), params
-                    )
-                else:
-                    last_result = await self._driver.execute_query(str(cypher), **params)
-            return last_result
-
+    async def run(self, query: str, **kwargs: Any) -> Any:
         if self._active_tx is not None:
-            return await self._driver._execute_in_tx(self._active_tx, str(query), kwargs)
-        return await self._driver.execute_query(str(query), **kwargs)
+            return await self._driver._execute_in_tx(self._active_tx, query, kwargs)
+        return await self._driver.execute_query(query, **kwargs)
 
 
 class _RelateTransaction(Transaction):
@@ -206,8 +176,6 @@ class _RelateTransaction(Transaction):
 class RelateDriver(GraphDriver):
     provider = GraphProvider.RELATE
     default_group_id: str = ''
-    fulltext_syntax: str = ''
-    aoss_client: None = None
 
     def __init__(
         self,
@@ -222,7 +190,6 @@ class RelateDriver(GraphDriver):
         self._store: RelateStore | None = store
         self._open_lock: asyncio.Lock | None = None
         self._closed = False
-        self._init_task: asyncio.Task[Any] | None = None
 
         self._entity_node_ops = RelateEntityNodeOperations()
         self._episode_node_ops = RelateEpisodeNodeOperations()
@@ -235,10 +202,6 @@ class RelateDriver(GraphDriver):
         self._next_episode_edge_ops = RelateNextEpisodeEdgeOperations()
         self._search_ops = RelateSearchOperations()
         self._graph_ops = RelateGraphMaintenanceOperations()
-
-        # The legacy interfaces delegate to the operations above.
-        self.search_interface = RelateSearchInterface()
-        self.graph_operations_interface = RelateGraphOperationsInterface()
 
     @classmethod
     async def open(
@@ -329,9 +292,9 @@ class RelateDriver(GraphDriver):
             result = await tx.execute(translated, params)
         except Exception as exc:
             logger.error(
-                'Error executing Relate transaction query (%s); parameter keys: %s',
+                'Error executing Relate transaction query (%s); parameter count: %d',
                 type(exc).__name__,
-                sorted(params),
+                len(params),
             )
             raise
         return _format_query_result(result)
@@ -344,19 +307,9 @@ class RelateDriver(GraphDriver):
 
     async def execute_query(
         self,
-        cypher_query_: str | list[Any],
+        cypher_query_: str,
         **kwargs: Any,
     ) -> tuple[list[dict[str, Any]], list[str], None]:
-        if isinstance(cypher_query_, list):
-            last_result: tuple[list[dict[str, Any]], list[str], None] = ([], [], None)
-            for item in cypher_query_:
-                if isinstance(item, tuple):
-                    cypher, params = item
-                else:
-                    cypher, params = str(item), kwargs
-                last_result = await self.execute_query(str(cypher), **params)
-            return last_result
-
         store = await self._ensure_store()
         translated = translate_relate_query(cypher_query_)
         params = _extract_params(kwargs)
@@ -364,9 +317,9 @@ class RelateDriver(GraphDriver):
             result = await store.execute(translated, params)
         except Exception as exc:
             logger.error(
-                'Error executing Relate query (%s); parameter keys: %s',
+                'Error executing Relate query (%s); parameter count: %d',
                 type(exc).__name__,
-                sorted(params),
+                len(params),
             )
             raise
         return _format_query_result(result)
@@ -375,33 +328,11 @@ class RelateDriver(GraphDriver):
         return RelateDriverSession(self)
 
     async def close(self) -> None:
-        if self._init_task is not None:
-            if not self._init_task.done():
-                self._init_task.cancel()
-                with suppress(asyncio.CancelledError):
-                    await self._init_task
-            elif not self._init_task.cancelled():
-                self._init_task.exception()
-
         self._closed = True
         async with self._get_open_lock():
             store = self._store
         if store is not None:
             await store.close()
 
-    async def delete_all_indexes(self) -> None:
-        await self._graph_ops.delete_all_indexes(self)
-
-    async def build_indices_and_constraints(self, delete_existing: bool = False) -> None:
-        await self._graph_ops.build_indices_and_constraints(self, delete_existing=delete_existing)
-
     async def health_check(self) -> None:
         await self.execute_query('RETURN 1 AS ok')
-
-    def build_fulltext_query(
-        self,
-        query: str,
-        group_ids: list[str] | None = None,
-        max_query_length: int = 128,
-    ) -> str:
-        return self._search_ops.build_fulltext_query(query, group_ids, max_query_length)
