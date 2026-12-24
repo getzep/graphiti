@@ -11,7 +11,7 @@ from graphiti_core.utils.datetime_utils import ensure_utc
 
 logger = logging.getLogger(__name__)
 
-_WILL_MODAL_RE = re.compile(r"\b([Ww]ill)\s+([A-Za-z0-9][A-Za-z0-9'-]*)\b")
+_WILL_MODAL_RE = re.compile(r"\b(will)\s+([A-Za-z0-9][A-Za-z0-9'-]*)\b", re.IGNORECASE)
 
 _DETERMINER_BEFORE_WILL_RE = re.compile(
     r'\b(?:the|a|an|his|her|their|my|your|our)\s+$',
@@ -53,7 +53,13 @@ _ONGOING_STATE_END_RE = re.compile(
 def _is_future_assertion(fact: str) -> bool:
     for match in _WILL_MODAL_RE.finditer(fact):
         following = match.group(2)
-        if following[0].isupper():
+        # Preserve the name guard except for lower-case modals followed by
+        # acronym verbs (e.g. will RSVP), and the first-person pronoun.
+        if (
+            following[0].isupper()
+            and following != 'I'
+            and (match.group(1) != 'will' or not following.isupper())
+        ):
             continue
         if _DETERMINER_BEFORE_WILL_RE.search(fact[: match.start()]):
             continue

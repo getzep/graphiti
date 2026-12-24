@@ -113,6 +113,27 @@ def test_completed_event_date_is_unchanged():
             _dt(2022, 4, 8),
             _dt(2032, 4, 8),
         ),
+        (
+            'WILL SMITH is banned from the Oscars before 2032',
+            _dt(2022, 4, 8),
+            _dt(2032, 4, 8),
+            _dt(2022, 4, 8),
+            _dt(2032, 4, 8),
+        ),
+        (
+            'WILL Smith is banned from the Oscars before 2032',
+            _dt(2022, 4, 8),
+            _dt(2032, 4, 8),
+            _dt(2022, 4, 8),
+            _dt(2032, 4, 8),
+        ),
+        (
+            'will Smith is banned from the Oscars before 2032',
+            _dt(2022, 4, 8),
+            _dt(2032, 4, 8),
+            _dt(2022, 4, 8),
+            _dt(2032, 4, 8),
+        ),
         ('Alice works at Acme', None, None, None, None),
         ('the will to succeed is strong', None, None, None, None),
         ('His will to win is clear', None, None, None, None),
@@ -162,6 +183,30 @@ def test_completed_event_date_is_unchanged():
             _dt(2026, 11, 25),
             None,
         ),
+        # A modal may be upper-case for emphasis, and a bare infinitive may
+        # be an acronym. These valid future facts must keep deadline handling.
+        (
+            'The team will RSVP by December 1, 2026',
+            _dt(2026, 12, 1),
+            _dt(2026, 12, 1),
+            _dt(2026, 11, 25),
+            None,
+        ),
+        (
+            'The company will IPO by December 1, 2026',
+            _dt(2026, 12, 1),
+            _dt(2026, 12, 1),
+            _dt(2026, 11, 25),
+            None,
+        ),
+        (
+            'The team WILL submit the report by December 1, 2026',
+            _dt(2026, 12, 1),
+            _dt(2026, 12, 1),
+            _dt(2026, 11, 25),
+            None,
+        ),
+        ('Will I attend the meeting?', None, None, _dt(2026, 11, 25), None),
         # A digit-prefixed verb ("3D-print") after "will" is still a genuine
         # future assertion; the soft deadline must not become invalid_at.
         (
