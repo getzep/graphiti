@@ -489,11 +489,31 @@ class TestGeminiSalvageJson:
     def test_salvage_json_never_returns_bare_list(self, gemini_client):
         """A JSON array must never be returned as a bare list (the return type is dict | None)."""
         result = gemini_client.salvage_json('[{"a": 1}]')
-        assert result is None or isinstance(result, dict)
+        assert result is None
 
     def test_salvage_json_object_with_trailing_prose(self, gemini_client):
         """Trailing prose after the last brace must not prevent salvaging the object."""
         assert gemini_client.salvage_json('{"a": 1}\nExplanation here') == {'a': 1}
+
+    def test_salvage_json_object_with_brackets_in_trailing_prose(self, gemini_client):
+        assert gemini_client.salvage_json(
+            ' {"a": 1}\nExplanation with {a brace} and [brackets]'
+        ) == {'a': 1}
+
+    @pytest.mark.asyncio
+    async def test_salvaged_partial_object_preserves_existing_shape_contract(
+        self, gemini_client, mock_gemini_client
+    ):
+        response = MagicMock()
+        response.text = '{"optional_field": 1}\nExplanation with {a brace}'
+        response.candidates = []
+        response.prompt_feedback = None
+        mock_gemini_client.aio.models.generate_content.return_value = response
+        result = await gemini_client.generate_response(
+            [Message(role='user', content='Test message')], response_model=ResponseModel
+        )
+        assert result == {'optional_field': 1}
+        assert mock_gemini_client.aio.models.generate_content.call_count == 1
 
     def test_salvage_json_plain_object(self, gemini_client):
         """Control: a normal JSON object is salvaged unchanged."""
@@ -502,11 +522,12 @@ class TestGeminiSalvageJson:
     def test_salvage_json_plain_array_is_not_a_list(self, gemini_client):
         """Control: a normal JSON array is not returned as a list."""
         result = gemini_client.salvage_json('[1, 2, 3]')
-        assert result is None or isinstance(result, dict)
+        assert result is None
 
     def test_salvage_json_invalid_or_empty(self, gemini_client):
         """Control: input without a closing bracket, and empty input, yield None."""
         assert gemini_client.salvage_json('not json') is None
+        assert gemini_client.salvage_json('{"a": [1, 2]') is None
         assert gemini_client.salvage_json('') is None
 
 

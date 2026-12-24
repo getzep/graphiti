@@ -207,41 +207,14 @@ class GeminiClient(LLMClient):
         return self._get_max_tokens_for_model(model)
 
     def salvage_json(self, raw_output: str) -> dict[str, typing.Any] | None:
-        """
-        Attempt to salvage a JSON object if the raw output is truncated or
-        followed by additional prose.
-
-        This is accomplished by slicing the output at its last closing bracket
-        (for an array or object) wherever it occurs, so trailing text does not
-        prevent recovery. Only a JSON object is returned: callers require a
-        dict, so a bare array is never returned. If no valid object can be
-        salvaged, None is returned.
-
-        Args:
-            raw_output (str): The raw output from the LLM.
-
-        Returns:
-            dict[str, typing.Any] | None: The salvaged JSON object, or None if
-            no object can be salvaged.
-        """
+        """Recover a complete leading JSON object followed by extra text."""
         if not raw_output:
             return None
-
-        # Search for the LAST closing bracket anywhere in the output rather
-        # than only at the end, so trailing prose does not block salvaging.
-        for closing_bracket in (']', '}'):
-            bracket_index = raw_output.rfind(closing_bracket)
-            if bracket_index == -1:
-                continue
-            try:
-                parsed = json.loads(raw_output[: bracket_index + 1])
-            except (ValueError, TypeError):
-                continue
-            # A JSON array parses to a list, which violates the dict contract.
-            if isinstance(parsed, dict):
-                return parsed
-
-        return None
+        try:
+            parsed, _ = json.JSONDecoder().raw_decode(raw_output.lstrip())
+        except json.JSONDecodeError:
+            return None
+        return parsed if isinstance(parsed, dict) else None
 
     async def _generate_response(
         self,
