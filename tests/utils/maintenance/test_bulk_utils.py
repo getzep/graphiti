@@ -511,15 +511,15 @@ async def test_dedupe_edges_bulk_deduplicates_within_episode(monkeypatch):
 
     monkeypatch.setattr(bulk_utils, 'create_entity_edge_embeddings', mock_create_embeddings)
 
-    # Mock resolve_extracted_edge to track comparisons and mark duplicates
-    async def mock_resolve_extracted_edge(
-        clients,
+    # Mock decide_edge_against_candidates to track comparisons and mark duplicates
+    from graphiti_core.utils.maintenance.edge_operations import EdgeDecision
+
+    async def mock_decide_edge(
         extracted_edge,
         related_edges,
         existing_edges,
-        episode,
-        edge_type_candidates=None,
-        custom_edge_type_names=None,
+        *,
+        clients,
     ):
         # Track that this edge was compared against the related_edges
         comparisons_made.append((extracted_edge.uuid, [r.uuid for r in related_edges]))
@@ -532,12 +532,10 @@ async def test_dedupe_edges_bulk_deduplicates_within_episode(monkeypatch):
                 and related.target_node_uuid == extracted_edge.target_node_uuid
                 and related.fact.strip().lower() == extracted_edge.fact.strip().lower()
             ):
-                # Return the related edge and mark extracted_edge as duplicate
-                return related, [], [related]
-        # Otherwise return the extracted edge as-is
-        return extracted_edge, [], []
+                return EdgeDecision(duplicates=[related])
+        return EdgeDecision()
 
-    monkeypatch.setattr(bulk_utils, 'resolve_extracted_edge', mock_resolve_extracted_edge)
+    monkeypatch.setattr(bulk_utils, 'decide_edge_against_candidates', mock_decide_edge)
 
     episode = _make_episode('1')
     source_uuid = 'source-uuid'
@@ -597,24 +595,24 @@ async def test_dedupe_edges_bulk_merges_episode_provenance_for_duplicates(monkey
         for edge in edges:
             edge.fact_embedding = [0.1, 0.2, 0.3]
 
-    async def mock_resolve_extracted_edge(
-        clients,
+    from graphiti_core.utils.maintenance.edge_operations import EdgeDecision
+
+    async def mock_decide_edge(
         extracted_edge,
         related_edges,
         existing_edges,
-        episode,
-        edge_type_candidates=None,
-        custom_edge_type_names=None,
+        *,
+        clients,
     ):
         duplicates = [
             related
             for related in related_edges
             if related.uuid != extracted_edge.uuid and related.fact == extracted_edge.fact
         ]
-        return extracted_edge, [], duplicates
+        return EdgeDecision(duplicates=duplicates)
 
     monkeypatch.setattr(bulk_utils, 'create_entity_edge_embeddings', mock_create_embeddings)
-    monkeypatch.setattr(bulk_utils, 'resolve_extracted_edge', mock_resolve_extracted_edge)
+    monkeypatch.setattr(bulk_utils, 'decide_edge_against_candidates', mock_decide_edge)
 
     edge_one = EntityEdge(
         uuid='edge-a',
@@ -940,3 +938,221 @@ async def test_extract_nodes_and_edges_bulk_custom_instructions_multiple_episode
 
     for call in extract_combined_calls:
         assert call['custom_extraction_instructions'] == custom_instructions
+
+
+@pytest.mark.asyncio
+async def test_dedupe_edges_bulk_skips_llm_when_no_candidates(monkeypatch):
+    """Edges with no in-batch candidates should not trigger any LLM calls."""
+    clients = _make_clients()
+    episode = _make_episode('1')
+
+    async def mock_create_embeddings(embedder, edges):
+        for edge in edges:
+            edge.fact_embedding = [0.1, 0.2, 0.3]
+
+    monkeypatch.setattr(bulk_utils, 'create_entity_edge_embeddings', mock_create_embeddings)
+
+    edge_model = create_model('Recommends', reason=(str, ...))
+    llm_calls = []
+
+    async def fail_llm(*args, **kwargs):
+        llm_calls.append((args, kwargs))
+        raise AssertionError('LLM should not be called when there are no candidates')
+
+    from graphiti_core.utils.maintenance import edge_operations
+
+    monkeypatch.setattr(edge_operations, 'generate_prompt_response', fail_llm)
+
+    edge1 = EntityEdge(
+        name='Recommends',
+        fact='Alice recommends yoga',
+        group_id='group',
+        source_node_uuid='n1',
+        target_node_uuid='n2',
+        created_at=utc_now(),
+        episodes=[episode.uuid],
+    )
+    edge2 = EntityEdge(
+        name='Recommends',
+        fact='Bob recommends running',
+        group_id='group',
+        source_node_uuid='n3',
+        target_node_uuid='n4',
+        created_at=utc_now(),
+        episodes=[episode.uuid],
+    )
+
+    result = await bulk_utils.dedupe_edges_bulk(
+        clients,
+        [[edge1, edge2]],
+        [(episode, [])],
+        {'Recommends': edge_model},
+    )
+
+    assert len(result[episode.uuid]) == 2
+    assert llm_calls == []
+
+
+@pytest.mark.asyncio
+async def test_dedupe_edges_bulk_skips_enrichment_when_candidates_exist(monkeypatch):
+    """In-batch edge dedup should not extract attributes or timestamps (done later in resolve_extracted_edges)."""
+    clients = _make_clients()
+    episode1 = _make_episode('1')
+    episode2 = _make_episode('2')
+
+    async def mock_create_embeddings(embedder, edges):
+        for edge in edges:
+            edge.fact_embedding = [0.1, 0.2, 0.3]
+
+    monkeypatch.setattr(bulk_utils, 'create_entity_edge_embeddings', mock_create_embeddings)
+
+    from graphiti_core.utils.maintenance import edge_operations
+
+    enrichment_calls = []
+
+    async def fail_extract_attributes(*args, **kwargs):
+        enrichment_calls.append('attributes')
+        raise AssertionError('_extract_edge_attributes should not be called in dedupe_edges_bulk')
+
+    async def fail_extract_timestamps(*args, **kwargs):
+        enrichment_calls.append('timestamps')
+        raise AssertionError('_extract_edge_timestamps should not be called in dedupe_edges_bulk')
+
+    monkeypatch.setattr(edge_operations, '_extract_edge_attributes', fail_extract_attributes)
+    monkeypatch.setattr(edge_operations, '_extract_edge_timestamps', fail_extract_timestamps)
+    monkeypatch.setattr(
+        edge_operations,
+        'generate_prompt_response',
+        AsyncMock(return_value={'duplicate_facts': [], 'contradicted_facts': []}),
+    )
+
+    edge_model = create_model('Recommends', reason=(str, ...))
+    edge1 = EntityEdge(
+        name='Recommends',
+        fact='Alice recommends yoga poses',
+        group_id='group',
+        source_node_uuid='n1',
+        target_node_uuid='n2',
+        created_at=utc_now(),
+        episodes=[episode1.uuid],
+    )
+    edge2 = EntityEdge(
+        name='Recommends',
+        fact='Alice suggests yoga exercises',
+        group_id='group',
+        source_node_uuid='n1',
+        target_node_uuid='n2',
+        created_at=utc_now(),
+        episodes=[episode2.uuid],
+    )
+
+    await bulk_utils.dedupe_edges_bulk(
+        clients,
+        [[edge1], [edge2]],
+        [(episode1, []), (episode2, [])],
+        {'Recommends': edge_model},
+    )
+
+    assert enrichment_calls == []
+
+
+@pytest.mark.asyncio
+async def test_dedupe_edges_bulk_collapses_exact_match_without_llm(monkeypatch):
+    """Exact-match edges in a batch should collapse to one canonical edge with 0 LLM calls."""
+    clients = _make_clients()
+    episode1 = _make_episode('1')
+    episode2 = _make_episode('2')
+
+    async def mock_create_embeddings(embedder, edges):
+        for edge in edges:
+            edge.fact_embedding = [0.1, 0.2, 0.3]
+
+    monkeypatch.setattr(bulk_utils, 'create_entity_edge_embeddings', mock_create_embeddings)
+
+    from graphiti_core.utils.maintenance import edge_operations
+
+    monkeypatch.setattr(
+        edge_operations,
+        'generate_prompt_response',
+        AsyncMock(side_effect=AssertionError('LLM should not be called for exact match')),
+    )
+
+    edge1 = EntityEdge(
+        uuid='edge-1',
+        name='Recommends',
+        fact='Alice recommends yoga',
+        group_id='group',
+        source_node_uuid='n1',
+        target_node_uuid='n2',
+        created_at=utc_now(),
+        episodes=[episode1.uuid],
+    )
+    edge2 = EntityEdge(
+        uuid='edge-2',
+        name='Recommends',
+        fact='Alice recommends yoga',
+        group_id='group',
+        source_node_uuid='n1',
+        target_node_uuid='n2',
+        created_at=utc_now(),
+        episodes=[episode2.uuid],
+    )
+
+    edges_by_episode = await bulk_utils.dedupe_edges_bulk(
+        clients,
+        [[edge1], [edge2]],
+        [(episode1, []), (episode2, [])],
+        {},
+    )
+
+    assert edges_by_episode[episode1.uuid][0] is edges_by_episode[episode2.uuid][0]
+    assert set(edges_by_episode[episode1.uuid][0].episodes) == {episode1.uuid, episode2.uuid}
+
+
+@pytest.mark.asyncio
+async def test_analyze_bulk_does_not_resolve_nodes_twice(monkeypatch):
+    """_resolve_nodes_and_edges_bulk should not re-run resolve_extracted_nodes after dedupe_nodes_bulk."""
+    from graphiti_core import graphiti as graphiti_module
+    from graphiti_core.graphiti import Graphiti
+    from graphiti_core.ingestion import phases
+    from tests.ingestion.ingestion_fixtures import GROUP, Harness, X
+    from tests.ingestion.test_analyze_bulk import admit_bulk_unit
+
+    h = Harness(monkeypatch)
+    h.graphiti._extract_and_dedupe_nodes_bulk = Graphiti._extract_and_dedupe_nodes_bulk.__get__(
+        h.graphiti
+    )
+    h.graphiti._resolve_nodes_and_edges_bulk = Graphiti._resolve_nodes_and_edges_bulk.__get__(
+        h.graphiti
+    )
+
+    extracted = [
+        [EntityNode(uuid='x1', name='Acme', group_id=GROUP, labels=['Entity'])],
+        [EntityNode(uuid='x2', name='Beta', group_id=GROUP, labels=['Entity'])],
+    ]
+    monkeypatch.setattr(
+        graphiti_module,
+        'extract_nodes_and_edges_bulk',
+        AsyncMock(return_value=(extracted, [[], []])),
+    )
+
+    resolve_calls = []
+
+    async def spy_resolve_extracted_nodes(*args, **kwargs):
+        resolve_calls.append(args[1])
+        nodes = args[1]
+        return nodes, {n.uuid: n.uuid for n in nodes}, []
+
+    monkeypatch.setattr(bulk_utils, 'resolve_extracted_nodes', spy_resolve_extracted_nodes)
+    monkeypatch.setattr(graphiti_module, 'resolve_extracted_nodes', spy_resolve_extracted_nodes)
+    monkeypatch.setattr(phases, 'dedupe_edges_bulk', AsyncMock(return_value={'ep1': [], 'ep2': []}))
+    monkeypatch.setattr(
+        graphiti_module, 'resolve_extracted_edges', AsyncMock(return_value=([], [], []))
+    )
+    h.clients.embedder.create = AsyncMock(return_value=X)
+    unit = await admit_bulk_unit(h, ['ep1', 'ep2'])
+
+    await phases.analyze_bulk(h.graphiti, h.store, unit)
+
+    # Should be 2 calls (1 per episode in dedupe_nodes_bulk), NOT 4 calls.
+    assert len(resolve_calls) == 2
