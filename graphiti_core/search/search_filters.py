@@ -121,7 +121,10 @@ def _date_filter_clause(
         or_filters.append(' AND '.join(and_filters))
 
     if not or_lists:
-        return '('
+        return ''
+
+    if not or_filters:
+        return ''
 
     return '(' + ' OR '.join(or_filters) + ')'
 
@@ -171,4 +174,6 @@ def edge_search_filter_query_constructor(
     if filters.expired_at is not None:
         filter_queries.append(_date_filter_clause('expired_at', filters.expired_at, filter_params))
 
-    return filter_queries, filter_params
+    # Date-filter clauses collapse to '' when a caller supplies an empty list;
+    # never let those turn into a dangling '(' in the generated Cypher WHERE.
+    return [query for query in filter_queries if query], filter_params
