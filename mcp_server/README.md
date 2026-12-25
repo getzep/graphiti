@@ -178,6 +178,18 @@ database:
   provider: "falkordb"  # Default. Options: "falkordb", "neo4j"
 ```
 
+The embedder supports the following settings:
+
+```yaml
+embedder:
+  provider: "openai"
+  model: "text-embedding-3-small"
+  dimensions: 1536
+  batch_size: 32
+```
+
+`embedder.batch_size` sets the maximum number of texts sent in each embedding API request. It must be a positive integer and defaults to `32` when omitted. Graphiti splits larger inputs into sequential requests and preserves the original embedding order.
+
 ### Using Ollama for Local LLM
 
 To use Ollama with the MCP server, configure it as an OpenAI-compatible endpoint:
