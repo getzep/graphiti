@@ -112,6 +112,7 @@ def get_nodes_query(name: str, query: str, provider: GraphProvider) -> str:
         label = NEO4J_TO_FALKORDB_MAPPING[name]
         return f"CALL db.idx.fulltext.queryNodes('{label}', {query})"
     if provider == GraphProvider.RELATE:
+        # Omit the options map to get uncapped hits so Cypher can filter by group_id before LIMIT.
         return f'CALL db.index.fulltext.queryNodes("{name}", {query})\n'
 
     return f'CALL db.index.fulltext.queryNodes("{name}", {query}, {{limit: $limit}})'
@@ -130,6 +131,7 @@ def get_relationships_query(name: str, provider: GraphProvider) -> str:
         label = NEO4J_TO_FALKORDB_MAPPING[name]
         return f"CALL db.idx.fulltext.queryRelationships('{label}', $query)"
     if provider == GraphProvider.RELATE:
+        # Omit the options map to get uncapped hits so Cypher can filter by group_id before LIMIT.
         return f'CALL db.index.fulltext.queryRelationships("{name}", $query)\n'
 
     return f'CALL db.index.fulltext.queryRelationships("{name}", $query, {{limit: $limit}})'

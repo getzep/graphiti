@@ -15,7 +15,11 @@ limitations under the License.
 """
 
 import logging
+from string import punctuation
 from typing import Any
+from unicodedata import category
+
+from relate.exceptions import ProgrammingError  # pyright: ignore[reportMissingImports]
 
 from graphiti_core.driver.driver import GraphDriver, GraphProvider
 from graphiti_core.driver.operations.search_ops import SearchOperations
@@ -32,7 +36,7 @@ from graphiti_core.graph_queries import (
     get_relationships_query,
     get_vector_cosine_func_query,
 )
-from graphiti_core.helpers import lucene_sanitize, validate_group_ids
+from graphiti_core.helpers import validate_group_ids
 from graphiti_core.models.edges.edge_db_queries import get_entity_edge_return_query
 from graphiti_core.models.nodes.node_db_queries import (
     COMMUNITY_NODE_RETURN,
@@ -56,23 +60,44 @@ def _build_relate_fulltext_query(
     group_ids: list[str] | None = None,
     max_query_length: int = MAX_QUERY_LENGTH,
 ) -> str:
+    if group_ids == []:
+        return ''
     validate_group_ids(group_ids)
 
-    group_ids_filter_list = [f'group_id:"{g}"' for g in group_ids] if group_ids is not None else []
-    group_ids_filter = ''
-    for item in group_ids_filter_list:
-        group_ids_filter += item if not group_ids_filter else f' OR {item}'
-
-    group_ids_filter += ' AND ' if group_ids_filter else ''
-
-    lucene_query = lucene_sanitize(query)
-    if len(lucene_query.split(' ')) + len(group_ids or '') >= max_query_length:
+    if len(query.split()) >= max_query_length:
         return ''
 
-    return group_ids_filter + '(' + lucene_query + ')'
+    # Split punctuation instead of escaping it: older Relate parsers can
+    # interpret escaped multi-token words as unsupported phrases. Keep underscores
+    # and let Relate's analyzer decide which Unicode symbols and marks are terms.
+    terms = ''.join(
+        ' ' if char != '_' and (char in punctuation or category(char).startswith('P')) else char
+        for char in query
+    ).split()
+
+    # Relate treats only the uppercase spellings as boolean operators.
+    return ' '.join(term.lower() if term in ('AND', 'OR', 'NOT') else term for term in terms)
 
 
 class RelateSearchOperations(SearchOperations):
+    @staticmethod
+    async def _execute_fulltext_query(
+        driver: GraphDriver, cypher: str, **params: Any
+    ) -> list[dict[str, Any]]:
+        try:
+            records, _, _ = await driver.execute_query(cypher, **params)
+        except ProgrammingError as exc:
+            # Some Relate versions include the query text before the reason.
+            message = str(exc)
+            if not (
+                message.startswith('syntax error: Invalid fulltext query')
+                and message.endswith(': more than 1024 clauses')
+            ):
+                raise
+            logger.debug('Skipping Relate fulltext search: query exceeds the 1024-clause limit')
+            return []
+        return records
+
     async def get_embeddings_for_nodes(
         self,
         driver: Any,
@@ -107,8 +132,8 @@ class RelateSearchOperations(SearchOperations):
         group_ids: list[str] | None = None,
         limit: int = 10,
     ) -> list[EntityNode]:
-        fuzzy_query = _build_relate_fulltext_query(query, group_ids)
-        if fuzzy_query == '':
+        fulltext_query = _build_relate_fulltext_query(query, group_ids)
+        if fulltext_query == '':
             return []
 
         filter_queries, filter_params = node_search_filter_query_constructor(
@@ -136,9 +161,10 @@ class RelateSearchOperations(SearchOperations):
             + get_entity_node_return_query(GraphProvider.RELATE)
         )
 
-        records, _, _ = await driver.execute_query(
+        records = await self._execute_fulltext_query(
+            driver,
             cypher,
-            query=fuzzy_query,
+            query=fulltext_query,
             limit=limit,
             **filter_params,
         )
@@ -258,8 +284,8 @@ class RelateSearchOperations(SearchOperations):
         group_ids: list[str] | None = None,
         limit: int = 10,
     ) -> list[EntityEdge]:
-        fuzzy_query = _build_relate_fulltext_query(query, group_ids)
-        if fuzzy_query == '':
+        fulltext_query = _build_relate_fulltext_query(query, group_ids)
+        if fulltext_query == '':
             return []
 
         filter_queries, filter_params = edge_search_filter_query_constructor(
@@ -270,19 +296,18 @@ class RelateSearchOperations(SearchOperations):
             filter_queries.append('e.group_id IN $group_ids')
             filter_params['group_ids'] = group_ids
 
-        filter_query = ''
+        filter_query = ' WHERE n:Entity AND m:Entity'
         if filter_queries:
-            filter_query = ' WHERE ' + (' AND '.join(filter_queries))
+            filter_query += ' AND ' + (' AND '.join(filter_queries))
 
         cypher = (
             get_relationships_query('edge_name_and_fact', provider=GraphProvider.RELATE)
             + """
-            YIELD relationship AS rel, score
-            MATCH (n:Entity)-[e:RELATES_TO {uuid: rel.uuid}]->(m:Entity)
+            YIELD relationship AS e, score
+            WITH e, score, startNode(e) AS n, endNode(e) AS m
             """
             + filter_query
             + """
-            WITH e, score, n, m
             RETURN
             """
             + get_entity_edge_return_query(GraphProvider.RELATE)
@@ -292,9 +317,10 @@ class RelateSearchOperations(SearchOperations):
             """
         )
 
-        records, _, _ = await driver.execute_query(
+        records = await self._execute_fulltext_query(
+            driver,
             cypher,
-            query=fuzzy_query,
+            query=fulltext_query,
             limit=limit,
             **filter_params,
         )
@@ -415,22 +441,20 @@ class RelateSearchOperations(SearchOperations):
         group_ids: list[str] | None = None,
         limit: int = 10,
     ) -> list[EpisodicNode]:
-        fuzzy_query = _build_relate_fulltext_query(query, group_ids)
-        if fuzzy_query == '':
+        fulltext_query = _build_relate_fulltext_query(query, group_ids)
+        if fulltext_query == '':
             return []
 
         filter_params: dict[str, Any] = {}
         group_filter_query = ''
         if group_ids is not None:
-            group_filter_query += '\nAND e.group_id IN $group_ids'
+            group_filter_query = 'WHERE e.group_id IN $group_ids'
             filter_params['group_ids'] = group_ids
 
         cypher = (
             get_nodes_query('episode_content', '$query', provider=GraphProvider.RELATE)
             + """
-            YIELD node AS episode, score
-            MATCH (e:Episodic)
-            WHERE e.uuid = episode.uuid
+            YIELD node AS e, score
             """
             + group_filter_query
             + """
@@ -443,8 +467,8 @@ class RelateSearchOperations(SearchOperations):
             """
         )
 
-        records, _, _ = await driver.execute_query(
-            cypher, query=fuzzy_query, limit=limit, **filter_params
+        records = await self._execute_fulltext_query(
+            driver, cypher, query=fulltext_query, limit=limit, **filter_params
         )
 
         return [episodic_node_from_record(r) for r in records]
@@ -458,8 +482,8 @@ class RelateSearchOperations(SearchOperations):
         group_ids: list[str] | None = None,
         limit: int = 10,
     ) -> list[CommunityNode]:
-        fuzzy_query = _build_relate_fulltext_query(query, group_ids)
-        if fuzzy_query == '':
+        fulltext_query = _build_relate_fulltext_query(query, group_ids)
+        if fulltext_query == '':
             return []
 
         filter_params: dict[str, Any] = {}
@@ -485,8 +509,8 @@ class RelateSearchOperations(SearchOperations):
             """
         )
 
-        records, _, _ = await driver.execute_query(
-            cypher, query=fuzzy_query, limit=limit, **filter_params
+        records = await self._execute_fulltext_query(
+            driver, cypher, query=fulltext_query, limit=limit, **filter_params
         )
 
         return [community_node_from_record(r) for r in records]
