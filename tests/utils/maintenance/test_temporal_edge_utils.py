@@ -66,6 +66,34 @@ def test_future_soft_deadline_is_not_invalid_at():
     assert normalized_invalid_at is None
 
 
+@pytest.mark.parametrize(
+    'deadline_phrase',
+    ['by the end of', 'by end of', 'before the end of', 'no later than the end of'],
+)
+def test_end_of_quarter_deadline_is_not_invalid_at(deadline_phrase: str):
+    reference_time = _dt(2025, 1, 1)
+    deadline = _dt(2025, 9, 30)
+
+    assert normalize_future_temporal_bounds(
+        f'The team will ship version 2.0 {deadline_phrase} Q3 2025',
+        reference_time,
+        deadline,
+        deadline,
+    ) == (reference_time, None)
+
+
+def test_end_of_quarter_deadline_keeps_separate_state_end():
+    reference_time = _dt(2025, 1, 1)
+    invalid_at = _dt(2025, 12, 31)
+
+    assert normalize_future_temporal_bounds(
+        'Support will start by the end of Q3 2025 and end on December 31, 2025',
+        reference_time,
+        None,
+        invalid_at,
+    ) == (reference_time, invalid_at)
+
+
 def test_future_ongoing_state_end_keeps_invalid_at():
     reference_time = _dt(2020, 1, 1)
     invalid_at = _dt(2024, 12, 25)
