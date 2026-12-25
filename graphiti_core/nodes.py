@@ -157,6 +157,10 @@ class SagaNode(Node):
     first_episode_uuid: str | None = None
     last_episode_uuid: str | None = None
     last_summarized_at: datetime | None = None
+    # Tie-breaker for the (created_at, uuid) ingestion watermark: the uuid of
+    # the last episode actually included in the summary. Episodes sharing the
+    # same created_at as the watermark can then still be picked up later.
+    last_summarized_episode_uuid: str | None = None
     # Maximum ``valid_at`` (episode reference time) across all episodes covered
     # by the most recent summary. ``last_summarized_at`` is the ingestion-time
     # filter watermark for the next incremental summarize run; this field
@@ -237,6 +241,7 @@ def get_community_node_from_record(record: Any) -> CommunityNode:
 
 def get_saga_node_from_record(record: Any) -> SagaNode:
     last_summarized_at = record.get('last_summarized_at')
+    last_summarized_episode_uuid = record.get('last_summarized_episode_uuid')
     last_summarized_episode_valid_at = record.get('last_summarized_episode_valid_at')
     return SagaNode(
         uuid=record['uuid'],
@@ -247,6 +252,7 @@ def get_saga_node_from_record(record: Any) -> SagaNode:
         first_episode_uuid=record.get('first_episode_uuid'),
         last_episode_uuid=record.get('last_episode_uuid'),
         last_summarized_at=parse_db_date(last_summarized_at) if last_summarized_at else None,  # type: ignore
+        last_summarized_episode_uuid=last_summarized_episode_uuid,
         last_summarized_episode_valid_at=(
             parse_db_date(last_summarized_episode_valid_at)  # type: ignore
             if last_summarized_episode_valid_at
