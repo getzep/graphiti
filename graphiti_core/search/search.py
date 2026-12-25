@@ -16,7 +16,7 @@ limitations under the License.
 
 import logging
 from collections import defaultdict
-from collections.abc import Generator
+from collections.abc import Generator, Iterable
 from contextlib import contextmanager
 from enum import Enum
 from time import time
@@ -71,6 +71,33 @@ def _enum_value(value: Enum) -> Any:
 
 def _resolve_tracer(search_tracer: Tracer | None) -> Tracer:
     return search_tracer if search_tracer is not None else NoOpTracer()
+
+
+def _passages_to_uuids(candidates: Iterable[tuple[str, str]]) -> dict[str, list[str]]:
+    """Map a cross-encoder passage to every candidate UUID that carries it."""
+    passage_to_uuids: dict[str, list[str]] = {}
+    for passage, uuid in candidates:
+        uuids = passage_to_uuids.setdefault(passage, [])
+        if uuid not in uuids:
+            uuids.append(uuid)
+    return passage_to_uuids
+
+
+def _expand_ranked_passages(
+    ranked_passages: list[tuple[str, float]],
+    passage_to_uuids: dict[str, list[str]],
+    min_score: float,
+) -> tuple[list[str], list[float]]:
+    """Give every candidate the score of its shared passage, preserving rank order."""
+    uuids: list[str] = []
+    scores: list[float] = []
+    for passage, score in ranked_passages:
+        if score < min_score:
+            continue
+        for uuid in passage_to_uuids.get(passage, []):
+            uuids.append(uuid)
+            scores.append(score)
+    return uuids, scores
 
 
 @contextmanager
@@ -605,24 +632,21 @@ async def node_search(
                         reranker_min_score,
                     )
             elif config.reranker == Reranker.cross_encoder:
-                name_to_uuid_map = {node.name: node.uuid for node in list(node_uuid_map.values())}
+                name_to_uuids = _passages_to_uuids(
+                    (node.name, node.uuid) for node in node_uuid_map.values()
+                )
 
                 with _trace_phase(
                     search_tracer,
                     'search.node_search.cross_encoder_rank',
-                    {'candidate_count': len(name_to_uuid_map)},
+                    {'candidate_count': len(name_to_uuids)},
                 ):
                     reranked_node_names = await cross_encoder.rank(
-                        query, list(name_to_uuid_map.keys())
+                        query, list(name_to_uuids.keys())
                     )
-                reranked_uuids = [
-                    name_to_uuid_map[name]
-                    for name, score in reranked_node_names
-                    if score >= reranker_min_score
-                ]
-                node_scores = [
-                    score for _, score in reranked_node_names if score >= reranker_min_score
-                ]
+                reranked_uuids, node_scores = _expand_ranked_passages(
+                    reranked_node_names, name_to_uuids, reranker_min_score
+                )
             elif config.reranker == Reranker.episode_mentions:
                 with _trace_phase(
                     search_tracer,
@@ -739,24 +763,21 @@ async def episode_search(
                     )
                 rrf_results = [episode_uuid_map[uuid] for uuid in rrf_result_uuids][:limit]
 
-                content_to_uuid_map = {episode.content: episode.uuid for episode in rrf_results}
+                content_to_uuids = _passages_to_uuids(
+                    (episode.content, episode.uuid) for episode in rrf_results
+                )
 
                 with _trace_phase(
                     search_tracer,
                     'search.episode_search.cross_encoder_rank',
-                    {'candidate_count': len(content_to_uuid_map)},
+                    {'candidate_count': len(content_to_uuids)},
                 ):
                     reranked_contents = await cross_encoder.rank(
-                        query, list(content_to_uuid_map.keys())
+                        query, list(content_to_uuids.keys())
                     )
-                reranked_uuids = [
-                    content_to_uuid_map[content]
-                    for content, score in reranked_contents
-                    if score >= reranker_min_score
-                ]
-                episode_scores = [
-                    score for _, score in reranked_contents if score >= reranker_min_score
-                ]
+                reranked_uuids, episode_scores = _expand_ranked_passages(
+                    reranked_contents, content_to_uuids, reranker_min_score
+                )
 
         reranked_episodes = [episode_uuid_map[uuid] for uuid in reranked_uuids]
         span.add_attributes(
@@ -869,23 +890,18 @@ async def community_search(
                         reranker_min_score,
                     )
             elif config.reranker == Reranker.cross_encoder:
-                name_to_uuid_map = {
-                    node.name: node.uuid for result in search_results for node in result
-                }
+                name_to_uuids = _passages_to_uuids(
+                    (community.name, community.uuid) for community in community_uuid_map.values()
+                )
                 with _trace_phase(
                     search_tracer,
                     'search.community_search.cross_encoder_rank',
-                    {'candidate_count': len(name_to_uuid_map)},
+                    {'candidate_count': len(name_to_uuids)},
                 ):
-                    reranked_nodes = await cross_encoder.rank(query, list(name_to_uuid_map.keys()))
-                reranked_uuids = [
-                    name_to_uuid_map[name]
-                    for name, score in reranked_nodes
-                    if score >= reranker_min_score
-                ]
-                community_scores = [
-                    score for _, score in reranked_nodes if score >= reranker_min_score
-                ]
+                    reranked_nodes = await cross_encoder.rank(query, list(name_to_uuids.keys()))
+                reranked_uuids, community_scores = _expand_ranked_passages(
+                    reranked_nodes, name_to_uuids, reranker_min_score
+                )
 
         reranked_communities = [community_uuid_map[uuid] for uuid in reranked_uuids]
         span.add_attributes(
