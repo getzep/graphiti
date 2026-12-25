@@ -14,6 +14,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 """
 
+from datetime import UTC, datetime
 from types import SimpleNamespace
 
 import pytest
@@ -137,3 +138,46 @@ async def test_falkor_multi_group_ids_with_positional_group_ids_and_kwarg_driver
     assert host.clients.driver is driver
     assert set(host.seen_drivers) == {'a', 'b'}
     assert sorted(result) == ["q:a:['a']", "q:b:['b']"]
+
+
+class _EpisodeHost:
+    def __init__(self, driver: _FakeDriver, episodes_by_group: dict[str, list[SimpleNamespace]]):
+        self.clients = SimpleNamespace(driver=driver)
+        self.max_coroutines = None
+        self.episodes_by_group = episodes_by_group
+
+    @handle_multiple_group_ids
+    async def retrieve_episodes(
+        self,
+        reference_time: datetime,
+        last_n: int = 3,
+        *,
+        group_ids: list[str],
+        driver=None,
+    ):
+        # Like retrieve_episodes: the last_n most recent episodes, in chronological order.
+        episodes = sorted(self.episodes_by_group[group_ids[0]], key=lambda e: e.valid_at)
+        return [e for e in episodes if e.valid_at <= reference_time][-last_n:]
+
+
+def _episode(name: str, day: int) -> SimpleNamespace:
+    timestamp = datetime(2025, 1, day, tzinfo=UTC)
+    return SimpleNamespace(name=name, valid_at=timestamp, created_at=timestamp)
+
+
+@pytest.mark.asyncio
+async def test_falkor_multi_group_retrieve_episodes_applies_last_n_to_the_merge():
+    host = _EpisodeHost(
+        _FakeDriver('reggraph'),
+        {
+            'a': [_episode('a1', 1), _episode('a2', 2), _episode('a5', 5)],
+            'b': [_episode('b3', 3), _episode('b4', 4), _episode('b6', 6)],
+        },
+    )
+    reference_time = datetime(2025, 2, 1, tzinfo=UTC)
+
+    two = await host.retrieve_episodes(reference_time, last_n=2, group_ids=['a', 'b'])
+    default = await host.retrieve_episodes(reference_time, group_ids=['a', 'b'])
+
+    assert [episode.name for episode in two] == ['a5', 'b6']
+    assert [episode.name for episode in default] == ['b4', 'a5', 'b6']

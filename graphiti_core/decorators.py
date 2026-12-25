@@ -22,6 +22,7 @@ from typing import Any, TypeVar
 from graphiti_core.driver.driver import GraphProvider
 from graphiti_core.helpers import semaphore_gather
 from graphiti_core.search.search_config import SearchResults
+from graphiti_core.utils.datetime_utils import ensure_utc
 
 F = TypeVar('F', bound=Callable[..., Awaitable[Any]])
 
@@ -99,7 +100,21 @@ def handle_multiple_group_ids(func: F) -> F:
             if isinstance(results[0], SearchResults):
                 return SearchResults.merge(results)
             elif isinstance(results[0], list):
-                return [item for result in results for item in result]
+                merged = [item for result in results for item in result]
+                # retrieve_episodes returns the last_n most recent episodes in chronological
+                # order. Each graph applied last_n on its own, so apply it again to the merge.
+                bound = inspect.signature(func).bind(self, *args, **kwargs)
+                bound.apply_defaults()
+                last_n = bound.arguments.get('last_n')
+                if isinstance(last_n, int):
+                    merged.sort(
+                        key=lambda episode: (
+                            ensure_utc(episode.valid_at),
+                            ensure_utc(episode.created_at),
+                        )
+                    )
+                    merged = merged[max(len(merged) - last_n, 0) :]
+                return merged
             elif isinstance(results[0], tuple):
                 # Handle tuple outputs (like build_communities returning (nodes, edges))
                 merged_tuple = []
