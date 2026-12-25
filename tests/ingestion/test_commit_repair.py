@@ -20,6 +20,7 @@ limitations under the License.
 # in-memory graph, and checks the repair. The model client raises an error on a call
 # that a test does not expect.
 
+from datetime import UTC, datetime
 from unittest.mock import AsyncMock
 
 import pytest
@@ -32,7 +33,7 @@ from graphiti_core.ingestion.change_set import (
     PatchNode,
     SetEdgeAttributes,
 )
-from graphiti_core.ingestion.phases import UnitLease
+from graphiti_core.ingestion.phases import AdmittedUnit, UnitLease
 from graphiti_core.ingestion.state_store import STATUS_APPLYING, STATUS_FAILED
 from graphiti_core.nodes import SagaNode
 from tests.ingestion.ingestion_fixtures import (
@@ -46,6 +47,7 @@ from tests.ingestion.ingestion_fixtures import (
     Y,
     Z,
     make_edge,
+    make_episode,
     make_node,
     slow_reader,
 )
@@ -692,6 +694,34 @@ async def test_c7a_saga_links_are_in_the_final_change_set(monkeypatch):
         ('HasEpisodeEdge', link.has_episode_edge_uuid),
         ('SagaNode', 'ep-u1'),
     ]
+
+
+async def test_c7a_bulk_saga_orders_mixed_timezone_episodes_by_utc(monkeypatch):
+    h = Harness(monkeypatch)
+    h.graphiti._find_saga = AsyncMock(return_value=None)
+    record_saga_writes(monkeypatch, h)
+    admission = await h.store.begin_admit(GROUP, 'bulk', h.config.lease_seconds)
+    await h.store.end_admit(GROUP, admission.seq)
+    later_aware = make_episode('ep-later', datetime(2024, 1, 2, tzinfo=UTC))
+    earlier_naive = make_episode('ep-earlier', datetime(2024, 1, 1))
+    unit = AdmittedUnit(
+        group_id=GROUP,
+        unit_id='bulk',
+        seq=admission.seq,
+        created_at=T0,
+        bulk=True,
+        episodes=[later_aware, earlier_naive],
+        previous_episodes=[[], []],
+    )
+    change_set = await h.analyze(unit)
+
+    result = await h.commit(unit, change_set, saga='thread')
+
+    final = result.change_set
+    assert [link.episode_uuid for link in final.saga_links] == ['ep-earlier', 'ep-later']
+    assert [link.previous_episode_uuid for link in final.saga_links] == [None, 'ep-earlier']
+    assert final.saga_node is not None
+    assert final.saga_node.created_at == earlier_naive.valid_at
 
 
 async def test_c7a_new_saga_is_written_in_the_apply_and_not_before(monkeypatch):

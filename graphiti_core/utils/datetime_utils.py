@@ -15,11 +15,24 @@ limitations under the License.
 """
 
 from datetime import UTC, datetime
+from typing import overload
 
 
 def utc_now() -> datetime:
     """Returns the current UTC datetime with timezone information."""
     return datetime.now(UTC)
+
+
+@overload
+def ensure_utc(dt: datetime) -> datetime: ...
+
+
+@overload
+def ensure_utc(dt: None) -> None: ...
+
+
+@overload
+def ensure_utc(dt: datetime | None) -> datetime | None: ...
 
 
 def ensure_utc(dt: datetime | None) -> datetime | None:
