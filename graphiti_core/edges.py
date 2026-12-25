@@ -25,7 +25,6 @@ from pydantic import BaseModel, Field
 
 from graphiti_core.embedder import EmbedderClient
 from graphiti_core.helpers import graph_safe_attribute_values, parse_db_date
-from graphiti_core.nodes import Node
 
 logger = logging.getLogger(__name__)
 
@@ -64,7 +63,7 @@ class Edge(BaseModel, ABC):
         return hash(self.uuid)
 
     def __eq__(self, other):
-        if isinstance(other, Node):
+        if isinstance(other, Edge):
             return self.uuid == other.uuid
         return False
 
