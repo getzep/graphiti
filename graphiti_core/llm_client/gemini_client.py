@@ -16,7 +16,6 @@ limitations under the License.
 
 import json
 import logging
-import re
 import typing
 from typing import TYPE_CHECKING, ClassVar
 
@@ -194,37 +193,14 @@ class GeminiClient(LLMClient):
         return self._get_max_tokens_for_model(model)
 
     def salvage_json(self, raw_output: str) -> dict[str, typing.Any] | None:
-        """
-        Attempt to salvage a JSON object if the raw output is truncated.
-
-        This is accomplished by looking for the last closing bracket for an array or object.
-        If found, it will try to load the JSON object from the raw output.
-        If the JSON object is not valid, it will return None.
-
-        Args:
-            raw_output (str): The raw output from the LLM.
-
-        Returns:
-            dict[str, typing.Any]: The salvaged JSON object.
-            None: If no salvage is possible.
-        """
+        """Recover a complete leading JSON object followed by extra text."""
         if not raw_output:
             return None
-        # Try to salvage a JSON array
-        array_match = re.search(r'\]\s*$', raw_output)
-        if array_match:
-            try:
-                return json.loads(raw_output[: array_match.end()])
-            except Exception:
-                pass
-        # Try to salvage a JSON object
-        obj_match = re.search(r'\}\s*$', raw_output)
-        if obj_match:
-            try:
-                return json.loads(raw_output[: obj_match.end()])
-            except Exception:
-                pass
-        return None
+        try:
+            parsed, _ = json.JSONDecoder().raw_decode(raw_output.lstrip())
+        except json.JSONDecodeError:
+            return None
+        return parsed if isinstance(parsed, dict) else None
 
     async def _generate_response(
         self,
