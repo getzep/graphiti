@@ -22,13 +22,14 @@ from abc import abstractmethod
 from typing import Any, ClassVar
 
 import openai
+from openai.lib._parsing._responses import type_to_text_format_param
 from openai.types.chat import ChatCompletionMessageParam
 from pydantic import BaseModel
 
 from ..prompts.models import Message
 from .client import LLMClient, get_extraction_language_instruction
 from .config import DEFAULT_MAX_TOKENS, LLMConfig, ModelSize
-from .errors import RateLimitError, RefusalError
+from .errors import OutputTruncatedError, RateLimitError, RefusalError
 
 logger = logging.getLogger(__name__)
 
@@ -150,20 +151,69 @@ class BaseOpenAIClient(LLMClient):
                 return 'none'
         return 'minimal'
 
+    def _extract_usage_tokens(self, response: Any) -> tuple[int, int]:
+        """Extract (input_tokens, output_tokens) from Responses or Chat Completions usage."""
+        usage = getattr(response, 'usage', None)
+        if not usage:
+            return 0, 0
+        if (
+            getattr(usage, 'input_tokens', None) is not None
+            or getattr(usage, 'output_tokens', None) is not None
+        ):
+            return (
+                self._coerce_token_count(getattr(usage, 'input_tokens', 0)),
+                self._coerce_token_count(getattr(usage, 'output_tokens', 0)),
+            )
+        return (
+            self._coerce_token_count(getattr(usage, 'prompt_tokens', 0)),
+            self._coerce_token_count(getattr(usage, 'completion_tokens', 0)),
+        )
+
+    @staticmethod
+    def _structured_text_param(
+        response_model: type[BaseModel], verbosity: str | None = None
+    ) -> dict[str, Any]:
+        """The ``text`` request param for a strict JSON-schema response.
+
+        Sent through ``responses.create`` rather than ``responses.parse(text_format=...)``:
+        the request is the same, but ``parse`` validates the output text before returning,
+        so a reply cut off at ``max_output_tokens`` mid-JSON raised a pydantic error before
+        ``_check_truncation`` and usage recording could see the response.
+        """
+        text: dict[str, Any] = {'format': type_to_text_format_param(response_model)}
+        if verbosity is not None:
+            text['verbosity'] = verbosity
+        return text
+
+    def _check_truncation(self, response: Any, max_tokens: int | None = None) -> None:
+        """Raise OutputTruncatedError if an OpenAI/Azure response stopped at the token limit."""
+        if getattr(response, 'status', None) == 'incomplete':
+            reason = getattr(getattr(response, 'incomplete_details', None), 'reason', None)
+            if reason == 'content_filter':
+                raise RefusalError('Response incomplete due to content_filter')
+            limit_text = f' ({max_tokens})' if max_tokens is not None else ''
+            raise OutputTruncatedError(
+                f'Output length exceeded max tokens{limit_text}',
+                max_tokens=max_tokens,
+            )
+        choices = getattr(response, 'choices', None)
+        if choices and getattr(choices[0], 'finish_reason', None) == 'length':
+            limit_text = f' ({max_tokens})' if max_tokens is not None else ''
+            raise OutputTruncatedError(
+                f'Output length exceeded max tokens{limit_text}',
+                max_tokens=max_tokens,
+            )
+
     def _handle_structured_response(self, response: Any) -> tuple[dict[str, Any], int, int]:
         """Handle structured response parsing and validation.
 
         Returns:
             tuple: (parsed_response, input_tokens, output_tokens)
         """
+        self._check_truncation(response)
         response_object = response.output_text
 
-        # Extract token usage
-        input_tokens = 0
-        output_tokens = 0
-        if hasattr(response, 'usage') and response.usage:
-            input_tokens = getattr(response.usage, 'input_tokens', 0) or 0
-            output_tokens = getattr(response.usage, 'output_tokens', 0) or 0
+        input_tokens, output_tokens = self._extract_usage_tokens(response)
 
         if response_object:
             return json.loads(response_object), input_tokens, output_tokens
@@ -178,14 +228,10 @@ class BaseOpenAIClient(LLMClient):
         Returns:
             tuple: (parsed_response, input_tokens, output_tokens)
         """
+        self._check_truncation(response)
         result = response.choices[0].message.content or '{}'
 
-        # Extract token usage
-        input_tokens = 0
-        output_tokens = 0
-        if hasattr(response, 'usage') and response.usage:
-            input_tokens = getattr(response.usage, 'prompt_tokens', 0) or 0
-            output_tokens = getattr(response.usage, 'completion_tokens', 0) or 0
+        input_tokens, output_tokens = self._extract_usage_tokens(response)
 
         return json.loads(result), input_tokens, output_tokens
 
@@ -205,6 +251,7 @@ class BaseOpenAIClient(LLMClient):
         """
         openai_messages = self._convert_messages_to_openai_format(messages)
         resolved_model = self._get_model_for_size(model_size, model=model)
+        resolved_max_tokens = max_tokens or self.max_tokens
 
         try:
             if response_model:
@@ -212,23 +259,39 @@ class BaseOpenAIClient(LLMClient):
                     model=resolved_model,
                     messages=openai_messages,
                     temperature=self.temperature,
-                    max_tokens=max_tokens or self.max_tokens,
+                    max_tokens=resolved_max_tokens,
                     response_model=response_model,
                     reasoning=self.reasoning,
                     verbosity=self.verbosity,
                 )
-                return self._handle_structured_response(response)
+                input_tokens, output_tokens = self._extract_usage_tokens(response)
+                self._record_attempt_usage(input_tokens, output_tokens)
+                self._check_truncation(response, resolved_max_tokens)
+                handled = self._handle_structured_response(response)
+                if isinstance(handled, tuple):
+                    return handled
+                return handled, input_tokens, output_tokens
             else:
                 response = await self._create_completion(
                     model=resolved_model,
                     messages=openai_messages,
                     temperature=self.temperature,
-                    max_tokens=max_tokens or self.max_tokens,
+                    max_tokens=resolved_max_tokens,
                 )
+                input_tokens, output_tokens = self._extract_usage_tokens(response)
+                self._record_attempt_usage(input_tokens, output_tokens)
+                self._check_truncation(response, resolved_max_tokens)
                 return self._handle_json_response(response)
 
         except openai.LengthFinishReasonError as e:
-            raise Exception(f'Output length exceeded max tokens {self.max_tokens}: {e}') from e
+            completion = getattr(e, 'completion', None)
+            if completion is not None:
+                input_tokens, output_tokens = self._extract_usage_tokens(completion)
+                self._record_attempt_usage(input_tokens, output_tokens)
+            raise OutputTruncatedError(
+                f'Output length exceeded max tokens ({resolved_max_tokens}): {e}',
+                max_tokens=resolved_max_tokens,
+            ) from e
         except openai.RateLimitError as e:
             raise RateLimitError from e
         except openai.AuthenticationError as e:
@@ -284,28 +347,24 @@ class BaseOpenAIClient(LLMClient):
 
             retry_count = 0
             last_error = None
-            total_input_tokens = 0
-            total_output_tokens = 0
 
             while retry_count <= self.MAX_RETRIES:
                 try:
-                    response, input_tokens, output_tokens = await self._generate_response(
-                        messages,
-                        response_model,
-                        max_tokens,
-                        model_size,
-                        model=model,
-                    )
-                    total_input_tokens += input_tokens
-                    total_output_tokens += output_tokens
-
-                    # Record token usage
-                    self.token_tracker.record(prompt_name, total_input_tokens, total_output_tokens)
+                    with self._track_attempt_usage(prompt_name) as recorded:
+                        response, input_tokens, output_tokens = await self._generate_response(
+                            messages,
+                            response_model,
+                            max_tokens,
+                            model_size,
+                            model=model,
+                        )
+                    if not recorded[0]:
+                        self.token_tracker.record(prompt_name, input_tokens, output_tokens)
 
                     return response
-                except (RateLimitError, RefusalError):
+                except (RateLimitError, RefusalError, OutputTruncatedError) as e:
                     # These errors should not trigger retries
-                    span.set_status('error', str(last_error))
+                    span.set_status('error', str(e))
                     raise
                 except (
                     openai.APITimeoutError,

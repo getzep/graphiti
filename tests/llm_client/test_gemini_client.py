@@ -19,10 +19,11 @@ limitations under the License.
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
+from google.genai import types
 from pydantic import BaseModel
 
 from graphiti_core.llm_client.config import LLMConfig, ModelSize
-from graphiti_core.llm_client.errors import RateLimitError
+from graphiti_core.llm_client.errors import OutputTruncatedError, RateLimitError
 from graphiti_core.llm_client.gemini_client import DEFAULT_MODEL, DEFAULT_SMALL_MODEL, GeminiClient
 from graphiti_core.prompts.models import Message
 
@@ -478,6 +479,73 @@ class TestGeminiClientGenerateResponse:
             assert config.max_output_tokens == expected_max_tokens, (
                 f'Model {model_name} should use {expected_max_tokens} tokens'
             )
+
+    @pytest.mark.asyncio
+    async def test_max_tokens_finish_reason_raises_without_retry_and_records_tokens(
+        self, gemini_client, mock_gemini_client
+    ):
+        """A MAX_TOKENS finish_reason must fail fast instead of retrying unchanged."""
+        mock_candidate = MagicMock()
+        mock_candidate.finish_reason = types.FinishReason.MAX_TOKENS
+
+        mock_response = MagicMock()
+        mock_response.candidates = [mock_candidate]
+        mock_response.prompt_feedback = None
+        mock_response.text = '{"test_field": "trunc'
+        mock_response.usage_metadata = MagicMock(prompt_token_count=16, candidates_token_count=64)
+        mock_gemini_client.aio.models.generate_content.return_value = mock_response
+
+        messages = [Message(role='user', content='Test message')]
+        with pytest.raises(OutputTruncatedError) as exc_info:
+            await gemini_client.generate_response(
+                messages,
+                response_model=ResponseModel,
+                max_tokens=64,
+                prompt_name='gemini_prompt',
+            )
+
+        assert exc_info.value.max_tokens == 64
+        mock_gemini_client.aio.models.generate_content.assert_called_once()
+        usage = gemini_client.token_tracker.get_usage()['gemini_prompt']
+        assert usage.call_count == 1
+        assert usage.total_input_tokens == 16
+        assert usage.total_output_tokens == 64
+
+    @pytest.mark.asyncio
+    async def test_retry_after_parse_failure_records_all_attempt_tokens(
+        self, gemini_client, mock_gemini_client
+    ):
+        """Failed parse retries must still record usage from the billed failed attempt."""
+        mock_response1 = MagicMock()
+        mock_response1.text = 'Invalid JSON'
+        mock_response1.candidates = []
+        mock_response1.prompt_feedback = None
+        mock_response1.usage_metadata = MagicMock(prompt_token_count=11, candidates_token_count=2)
+
+        mock_response2 = MagicMock()
+        mock_response2.text = '{"test_field": "correct_value"}'
+        mock_response2.candidates = []
+        mock_response2.prompt_feedback = None
+        mock_response2.usage_metadata = MagicMock(prompt_token_count=20, candidates_token_count=3)
+
+        mock_gemini_client.aio.models.generate_content.side_effect = [
+            mock_response1,
+            mock_response2,
+        ]
+
+        messages = [Message(role='user', content='Test message')]
+        result = await gemini_client.generate_response(
+            messages,
+            response_model=ResponseModel,
+            prompt_name='gemini_prompt',
+        )
+
+        assert result['test_field'] == 'correct_value'
+        assert mock_gemini_client.aio.models.generate_content.call_count == 2
+        usage = gemini_client.token_tracker.get_usage()['gemini_prompt']
+        assert usage.call_count == 2
+        assert usage.total_input_tokens == 31
+        assert usage.total_output_tokens == 5
 
 
 if __name__ == '__main__':

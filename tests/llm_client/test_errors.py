@@ -18,7 +18,12 @@ limitations under the License.
 
 import pytest
 
-from graphiti_core.llm_client.errors import EmptyResponseError, RateLimitError, RefusalError
+from graphiti_core.llm_client.errors import (
+    EmptyResponseError,
+    OutputTruncatedError,
+    RateLimitError,
+    RefusalError,
+)
 
 
 class TestRateLimitError:
@@ -70,6 +75,16 @@ class TestEmptyResponseError:
         error = EmptyResponseError(message=message)  # Add explicit keyword argument
         assert error.message == message
         assert str(error) == message
+
+
+class TestOutputTruncatedError:
+    """Tests for the OutputTruncatedError class."""
+
+    def test_message_and_max_tokens(self):
+        error = OutputTruncatedError('Truncated', max_tokens=256)
+        assert error.message == 'Truncated'
+        assert error.max_tokens == 256
+        assert str(error) == 'Truncated'
 
 
 if __name__ == '__main__':

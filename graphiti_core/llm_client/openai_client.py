@@ -67,7 +67,7 @@ class OpenAIClient(BaseOpenAIClient):
         reasoning: str | None = None,
         verbosity: str | None = None,
     ):
-        """Create a structured completion using OpenAI's beta parse API."""
+        """Create a structured completion with a strict JSON-schema text format."""
         # Reasoning models (GPT-5+ and o3) don't support temperature.
         is_reasoning_model = self._is_reasoning_model(model)
 
@@ -75,7 +75,9 @@ class OpenAIClient(BaseOpenAIClient):
             'model': model,
             'input': messages,  # type: ignore
             'max_output_tokens': max_tokens,
-            'text_format': response_model,  # type: ignore
+            'text': self._structured_text_param(
+                response_model, verbosity if is_reasoning_model else None
+            ),
         }
 
         temperature_value = temperature if not is_reasoning_model else None
@@ -90,14 +92,11 @@ class OpenAIClient(BaseOpenAIClient):
         if is_reasoning_model and effort:
             request_kwargs['reasoning'] = {'effort': effort}  # type: ignore
 
-        if is_reasoning_model and verbosity is not None:
-            request_kwargs['text'] = {'verbosity': verbosity}  # type: ignore
-
         cache_options = self._prompt_cache_options(model)
         if cache_options is not None:
             request_kwargs['extra_body'] = {'prompt_cache_options': cache_options}
 
-        response = await self.client.responses.parse(**request_kwargs)
+        response = await self.client.responses.create(**request_kwargs)
 
         return response
 
