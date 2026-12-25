@@ -350,7 +350,7 @@ class SearchOperations:
             filter_query = ' WHERE ' + (' AND '.join(filter_queries))
 
         if driver.provider == GraphProvider.NEPTUNE:
-            res = driver.run_aoss_query('edge_name_and_fact', query)  # pyright: ignore reportAttributeAccessIssue
+            res = driver.run_aoss_query('edge_name_and_fact', query, limit=limit)  # pyright: ignore reportAttributeAccessIssue
             if res['hits']['total']['value'] > 0:
                 input_ids = []
                 for r in res['hits']['hits']:
