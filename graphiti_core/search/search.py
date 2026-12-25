@@ -453,7 +453,14 @@ async def edge_search(
         reranked_edges = [edge_uuid_map[uuid] for uuid in reranked_uuids]
 
         if config.reranker == Reranker.episode_mentions:
-            reranked_edges.sort(reverse=True, key=lambda edge: len(edge.episodes))
+            # Sort the scores with their edges so each score stays with its own edge.
+            ranked = sorted(
+                zip(reranked_edges, edge_scores, strict=True),
+                key=lambda pair: len(pair[0].episodes),
+                reverse=True,
+            )
+            reranked_edges = [edge for edge, _ in ranked]
+            edge_scores = [score for _, score in ranked]
 
         span.add_attributes(
             {
