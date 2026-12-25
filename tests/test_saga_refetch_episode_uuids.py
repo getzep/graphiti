@@ -20,6 +20,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 
+from graphiti_core.driver.neo4j.operations.saga_node_ops import Neo4jSagaNodeOperations
 from graphiti_core.nodes import SagaNode
 from tests.graphiti_test_helpers import make_bare_graphiti
 
@@ -78,3 +79,31 @@ async def test_get_or_create_saga_creates_when_absent():
     assert saga.last_episode_uuid is None
     saga_node_ops.get_by_name.assert_awaited_once_with(driver, 'new-saga', 'g1')
     saga_node_ops.save.assert_awaited_once_with(driver, saga)
+
+
+@pytest.mark.asyncio
+async def test_get_by_name_returns_summary_and_watermarks():
+    """get_by_name must read every saga field. add_episode saves the saga it returns, so a
+    missing field is written back as empty and wipes the stored summary.
+    """
+    record = {
+        'uuid': 'saga-1',
+        'name': 'my-saga',
+        'group_id': 'g1',
+        'created_at': datetime(2026, 8, 13),
+        'summary': 'Alice and Bob planned a trip.',
+        'first_episode_uuid': 'ep-1',
+        'last_episode_uuid': 'ep-2',
+        'last_summarized_at': datetime(2026, 8, 14),
+        'last_summarized_episode_valid_at': datetime(2026, 8, 13, 12),
+    }
+    executor = SimpleNamespace(execute_query=AsyncMock(return_value=([record], None, None)))
+
+    saga = await Neo4jSagaNodeOperations().get_by_name(executor, 'my-saga', 'g1')
+
+    assert saga is not None
+    assert saga.summary == 'Alice and Bob planned a trip.'
+    assert saga.first_episode_uuid == 'ep-1'
+    assert saga.last_episode_uuid == 'ep-2'
+    assert saga.last_summarized_at == datetime(2026, 8, 14)
+    assert saga.last_summarized_episode_valid_at == datetime(2026, 8, 13, 12)
