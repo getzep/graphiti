@@ -102,7 +102,10 @@ class SagaNodeOperations(ABC):
             """
             MATCH (s:Saga {name: $name, group_id: $group_id})
             RETURN s.uuid AS uuid, s.name AS name, s.group_id AS group_id, s.created_at AS created_at,
-                   s.first_episode_uuid AS first_episode_uuid, s.last_episode_uuid AS last_episode_uuid
+                   s.summary AS summary,
+                   s.first_episode_uuid AS first_episode_uuid, s.last_episode_uuid AS last_episode_uuid,
+                   s.last_summarized_at AS last_summarized_at,
+                   s.last_summarized_episode_valid_at AS last_summarized_episode_valid_at
             """,
             name=name,
             group_id=group_id,
@@ -111,13 +114,22 @@ class SagaNodeOperations(ABC):
 
         if records:
             record = records[0]
+            last_summarized_at = record.get('last_summarized_at')
+            last_summarized_episode_valid_at = record.get('last_summarized_episode_valid_at')
             return SagaNode(
                 uuid=record['uuid'],
                 name=record['name'],
                 group_id=record['group_id'],
                 created_at=parse_db_date(record['created_at']),  # type: ignore
+                summary=record.get('summary', '') or '',
                 first_episode_uuid=record['first_episode_uuid'],
                 last_episode_uuid=record['last_episode_uuid'],
+                last_summarized_at=parse_db_date(last_summarized_at) if last_summarized_at else None,  # type: ignore
+                last_summarized_episode_valid_at=(
+                    parse_db_date(last_summarized_episode_valid_at)  # type: ignore
+                    if last_summarized_episode_valid_at
+                    else None
+                ),
             )
 
         return None
