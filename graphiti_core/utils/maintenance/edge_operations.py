@@ -396,6 +396,24 @@ def same_pair_edges(extracted_edge: EntityEdge, candidates: list[EntityEdge]) ->
     return [edge for edge in candidates if (edge.source_node_uuid, edge.target_node_uuid) in pair]
 
 
+def touching_search_filter(edge: EntityEdge) -> SearchFilters:
+    """Filter restricting an edge search to edges that touch either endpoint.
+
+    An invalidation candidate shares at least one entity with the new edge:
+    'Ana works at Acme' is ended by 'Ana works at Bolt'. An edge that shares no
+    endpoint belongs to another entity boundary and cannot contradict this edge.
+    """
+    return SearchFilters(
+        edge_node_uuids=list(dict.fromkeys([edge.source_node_uuid, edge.target_node_uuid]))
+    )
+
+
+def shares_endpoint(edge: EntityEdge, candidate: EntityEdge) -> bool:
+    """Return True when the two edges have at least one entity node in common."""
+    endpoints = {edge.source_node_uuid, edge.target_node_uuid}
+    return candidate.source_node_uuid in endpoints or candidate.target_node_uuid in endpoints
+
+
 async def gather_edge_candidates(
     clients: GraphitiClients,
     edges: list[EntityEdge],
@@ -442,7 +460,7 @@ async def gather_edge_candidates(
                 edge.fact,
                 group_ids=[edge.group_id],
                 config=EDGE_HYBRID_SEARCH_RRF,
-                search_filter=SearchFilters(),
+                search_filter=touching_search_filter(edge),
                 query_vector=edge.fact_embedding,
             )
             for edge in edges
@@ -459,7 +477,11 @@ async def gather_edge_candidates(
             edges, related_edges_lists, invalidation_search_results, strict=True
         ):
             related_uuids = {edge.uuid for edge in related_edges}
-            invalidation_edges = [edge for edge in result.edges if edge.uuid not in related_uuids]
+            invalidation_edges = [
+                edge
+                for edge in result.edges
+                if edge.uuid not in related_uuids and shares_endpoint(extracted_edge, edge)
+            ]
             if group_id_filter:
                 invalidation_edges = [
                     edge for edge in invalidation_edges if edge.group_id == extracted_edge.group_id

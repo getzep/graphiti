@@ -88,7 +88,7 @@ async def run_edge_resolution(monkeypatch, trace: ResolutionTrace | None):
     monkeypatch.setattr(edge_ops, 'create_entity_edge_embeddings', AsyncMock(return_value=None))
     monkeypatch.setattr(edge_ops, 'semaphore_gather', immediate_gather)
     monkeypatch.setattr(edge_ops, '_extract_edge_timestamps', AsyncMock(return_value=None))
-    # The first search is the duplicate search. The second search is graph-wide.
+    # The first search is the duplicate search. The second is the invalidation search.
     monkeypatch.setattr(
         edge_ops,
         'search',

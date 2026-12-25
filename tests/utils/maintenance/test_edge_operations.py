@@ -25,6 +25,8 @@ from graphiti_core.utils.maintenance.edge_operations import (
     resolve_extracted_edge,
     resolve_extracted_edges,
     same_pair_edges,
+    shares_endpoint,
+    touching_search_filter,
 )
 from tests.llm_runtime_helpers import make_clients_for
 
@@ -1793,10 +1795,36 @@ def test_pair_search_filter_sets_both_endpoint_lists(mock_extracted_edge):
     assert search_filter.edge_uuids is None
 
 
+def test_touching_search_filter_sets_any_endpoint_list(mock_extracted_edge):
+    search_filter = touching_search_filter(mock_extracted_edge)
+
+    assert search_filter.edge_node_uuids == ['source_uuid', 'target_uuid']
+    assert search_filter.edge_source_node_uuids is None
+    assert search_filter.edge_target_node_uuids is None
+
+
+def test_shares_endpoint_accepts_either_orientation():
+    edge = _candidate_edge(0, 'fact', None)
+    edge.source_node_uuid, edge.target_node_uuid = 'a', 'b'
+
+    same_source = _candidate_edge(1, 'same source', None)
+    same_source.source_node_uuid, same_source.target_node_uuid = 'a', 'c'
+    same_target = _candidate_edge(2, 'same target', None)
+    same_target.source_node_uuid, same_target.target_node_uuid = 'c', 'b'
+    reverse = _candidate_edge(3, 'reverse', None)
+    reverse.source_node_uuid, reverse.target_node_uuid = 'b', 'a'
+    disjoint = _candidate_edge(4, 'disjoint', None)
+    disjoint.source_node_uuid, disjoint.target_node_uuid = 'c', 'd'
+
+    assert shares_endpoint(edge, same_source)
+    assert shares_endpoint(edge, same_target)
+    assert shares_endpoint(edge, reverse)
+    assert not shares_endpoint(edge, disjoint)
+
+
 @pytest.mark.asyncio
 async def test_resolve_extracted_edges_pair_scopes_duplicate_search(monkeypatch):
-    """The duplicate-candidate search must be endpoint-pre-filtered (never a
-    graph-wide retrieval); the invalidation search stays unfiltered."""
+    """The duplicate search is pair-scoped; the invalidation search touches an endpoint."""
     existing = _candidate_edge(0, 'User likes yoga', None)
     existing.source_node_uuid = 'source_uuid'
     existing.target_node_uuid = 'target_uuid'
@@ -1858,11 +1886,12 @@ async def test_resolve_extracted_edges_pair_scopes_duplicate_search(monkeypatch)
     )
 
     # Exactly two searches: the pair-scoped duplicate search, then the
-    # graph-wide invalidation search.
+    # entity-boundary invalidation search.
     assert len(captured_filters) == 2
     pair_filter, invalidation_filter = captured_filters
     assert pair_filter.edge_source_node_uuids == ['source_uuid', 'target_uuid']
     assert pair_filter.edge_target_node_uuids == ['source_uuid', 'target_uuid']
+    assert invalidation_filter.edge_node_uuids == ['source_uuid', 'target_uuid']
     assert invalidation_filter.edge_source_node_uuids is None
     assert invalidation_filter.edge_uuids is None
     # The pair edge resolved via the exact-fact fast path.
