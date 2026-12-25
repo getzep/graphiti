@@ -314,6 +314,49 @@ async def test_indices_build_and_delete(driver: RelateDriver):
     assert any(r['name'] == 'entity_uuid' for r in rebuilt_records)
 
 
+_DEFAULT_INDEX_NAMES = {
+    'entity_uuid',
+    'node_name_and_summary',
+    'edge_name_and_fact',
+    'episode_content',
+    'community_name',
+}
+
+
+async def _user_index_names(driver: RelateDriver) -> set[str]:
+    records, _, _ = await driver.execute_query('SHOW INDEXES')
+    return {r['name'] for r in records if r.get('type') != 'LOOKUP'}
+
+
+@pytest.mark.parametrize('use_open', [False, True])
+async def test_new_driver_builds_indices_without_explicit_call(use_open: bool):
+    driver = await RelateDriver.open(':memory:') if use_open else RelateDriver(':memory:')
+    try:
+        # A fulltext search must work on a new graph without calling
+        # build_indices_and_constraints() first, as with the other drivers.
+        assert await utils_edge_fulltext_search(driver, 'governor', SearchFilters()) == []
+        assert await _user_index_names(driver) >= _DEFAULT_INDEX_NAMES
+    finally:
+        await driver.close()
+
+
+async def test_indices_build_on_reopened_file_store(tmp_path: Path):
+    db_path = tmp_path / 'graphiti_relate_indices'
+    driver = RelateDriver(db_path)
+    try:
+        await driver.health_check()
+        await driver.build_indices_and_constraints()
+    finally:
+        await driver.close()
+
+    reopened = RelateDriver(db_path)
+    try:
+        assert await utils_edge_fulltext_search(reopened, 'governor', SearchFilters()) == []
+        assert await _user_index_names(reopened) >= _DEFAULT_INDEX_NAMES
+    finally:
+        await reopened.close()
+
+
 async def test_node_crud_and_attribute_lookup(driver: RelateDriver):
     await driver.build_indices_and_constraints()
     now = datetime(2026, 1, 1, 12, 0, tzinfo=UTC)
