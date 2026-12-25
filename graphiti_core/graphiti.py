@@ -556,6 +556,10 @@ class Graphiti:
 
         On the first call (no prior summary), all episodes are included.
 
+        If the summary is blank (empty or whitespace-only), including after
+        truncation, nothing is saved: the previous summary and both watermarks
+        stay as they were, so the same episodes are retried on the next run.
+
         Parameters
         ----------
         saga_id : str
@@ -692,8 +696,13 @@ class Graphiti:
         )
 
         summary = llm_response.get('summary', '')
-        if len(summary) > SAGA_SUMMARY_MAX_CHARS:
+        if summary and len(summary) > SAGA_SUMMARY_MAX_CHARS:
             summary = truncate_at_sentence(summary, SAGA_SUMMARY_MAX_CHARS)
+        if not summary or not summary.strip():
+            logger.info(
+                f'LLM returned a blank summary for saga {saga_id}; keeping the existing summary and watermarks'
+            )
+            return saga
 
         saga.summary = summary
         # Ingestion-time watermark for the next-run filter. Advance only
