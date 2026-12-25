@@ -300,6 +300,22 @@ class LLMClientFactory:
                 raise ValueError(f'Unsupported LLM provider: {provider}')
 
 
+class ChunkedOpenAIEmbedder(OpenAIEmbedder):
+    """OpenAI-compatible embedder that caps each API request to a configured size."""
+
+    def __init__(self, *args, batch_size: int = 32, **kwargs):
+        if batch_size < 1:
+            raise ValueError('Embedding batch_size must be greater than zero')
+        super().__init__(*args, **kwargs)
+        self.batch_size = batch_size
+
+    async def create_batch(self, input_data_list: list[str]) -> list[list[float]]:
+        embeddings: list[list[float]] = []
+        for start in range(0, len(input_data_list), self.batch_size):
+            batch = input_data_list[start : start + self.batch_size]
+            embeddings.extend(await super().create_batch(batch))
+        return embeddings
+
 class EmbedderFactory:
     """Factory for creating Embedder clients based on configuration."""
 
@@ -328,7 +344,7 @@ class EmbedderFactory:
                     base_url=config.providers.openai.api_url,  # Support custom endpoints like Ollama
                     embedding_dim=config.dimensions,  # Support custom embedding dimensions
                 )
-                return OpenAIEmbedder(config=embedder_config)
+                return ChunkedOpenAIEmbedder(config=embedder_config, batch_size=config.batch_size)
 
             case 'azure_openai':
                 if not HAS_AZURE_EMBEDDER:

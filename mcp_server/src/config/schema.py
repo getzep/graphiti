@@ -170,6 +170,7 @@ class EmbedderConfig(BaseModel):
     provider: str = Field(default='openai', description='Embedder provider')
     model: str = Field(default='text-embedding-3-small', description='Model name')
     dimensions: int = Field(default=1536, description='Embedding dimensions')
+    batch_size: int = Field(default=32, gt=0, description='Maximum number of texts per embedding API request')
     providers: EmbedderProvidersConfig = Field(default_factory=EmbedderProvidersConfig)
 
 
