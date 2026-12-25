@@ -173,6 +173,18 @@ class EmbedderConfig(BaseModel):
     providers: EmbedderProvidersConfig = Field(default_factory=EmbedderProvidersConfig)
 
 
+class RerankerConfig(BaseModel):
+    """Cross-encoder reranker configuration."""
+
+    provider: Literal['auto', 'openai', 'azure_openai', 'gemini', 'bge'] = Field(
+        default='auto', description='Reranker provider'
+    )
+    model: str | None = Field(
+        default=None,
+        description='Optional model override for API-backed rerankers',
+    )
+
+
 class Neo4jProviderConfig(BaseModel):
     """Neo4j provider configuration."""
 
@@ -260,6 +272,7 @@ class GraphitiConfig(BaseSettings):
     server: ServerConfig = Field(default_factory=ServerConfig)
     llm: LLMConfig = Field(default_factory=LLMConfig)
     embedder: EmbedderConfig = Field(default_factory=EmbedderConfig)
+    reranker: RerankerConfig = Field(default_factory=RerankerConfig)
     database: DatabaseConfig = Field(default_factory=DatabaseConfig)
     graphiti: GraphitiAppConfig = Field(default_factory=GraphitiAppConfig)
 
