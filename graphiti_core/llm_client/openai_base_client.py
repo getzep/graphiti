@@ -51,6 +51,12 @@ class BaseOpenAIClient(LLMClient):
     # Class-level constants
     MAX_RETRIES: ClassVar[int] = 2
 
+    # Whether this client sends `prompt_cache_options` (gpt-6 explicit mode)
+    # and can therefore carry explicit cache breakpoints in message content.
+    # The Azure client never sends `prompt_cache_options`, so it stays False
+    # there and its messages keep plain string content.
+    _sends_prompt_cache_options: ClassVar[bool] = False
+
     def __init__(
         self,
         config: LLMConfig | None = None,
@@ -89,17 +95,84 @@ class BaseOpenAIClient(LLMClient):
         pass
 
     def _convert_messages_to_openai_format(
-        self, messages: list[Message]
+        self,
+        messages: list[Message],
+        *,
+        model: str | None = None,
+        structured: bool = False,
     ) -> list[ChatCompletionMessageParam]:
-        """Convert internal Message format to OpenAI ChatCompletionMessageParam format."""
+        """Convert internal Message format to OpenAI ChatCompletionMessageParam format.
+
+        When the model takes `prompt_cache_options` and a message carries
+        `cache_breakpoints`, the message is sent as content parts
+        (`input_text` for the Responses API, `text` for Chat Completions) with
+        an explicit cache breakpoint on the part ending at each offset.
+        Otherwise the content stays a plain string, exactly as today.
+        """
         openai_messages: list[ChatCompletionMessageParam] = []
         for m in messages:
-            m.content = self._clean_input(m.content)
+            content = self._split_content_at_breakpoints(m, model=model, structured=structured)
             if m.role == 'user':
-                openai_messages.append({'role': 'user', 'content': m.content})
+                # The content may be a list of `input_text` parts for the
+                # Responses API, which ChatCompletionMessageParam does not
+                # model; the structured call site already ignores that
+                # mismatch, as it does for the messages list itself.
+                openai_messages.append({'role': 'user', 'content': content})  # type: ignore[arg-type]
             elif m.role == 'system':
-                openai_messages.append({'role': 'system', 'content': m.content})
+                openai_messages.append({'role': 'system', 'content': content})  # type: ignore[arg-type]
         return openai_messages
+
+    def _split_content_at_breakpoints(
+        self,
+        message: Message,
+        *,
+        model: str | None,
+        structured: bool,
+    ) -> str | list[dict[str, Any]]:
+        """Split a message into cache-breakpoint content parts, or return it unchanged.
+
+        Breakpoints are character offsets into the message content; the part
+        ending at each offset carries the explicit breakpoint. The content is
+        split before cleaning, and each segment is cleaned separately, so a
+        removed character before a breakpoint cannot shift the boundary.
+        Offsets past the end of the content are clamped and empty segments are
+        skipped, so the joined parts always equal the cleaned message text.
+        """
+        breakpoints = message.cache_breakpoints
+        if (
+            not breakpoints
+            or model is None
+            or not self._sends_prompt_cache_options
+            or self._prompt_cache_options(model) is None
+        ):
+            message.content = self._clean_input(message.content)
+            return message.content
+
+        part_type = 'input_text' if structured else 'text'
+        raw = message.content
+        segments: list[tuple[str, bool]] = []
+        start = 0
+        for offset in breakpoints:
+            end = min(offset, len(raw))
+            if end > start:
+                segments.append((raw[start:end], True))
+            start = end
+        if start < len(raw):
+            segments.append((raw[start:], False))
+
+        parts: list[dict[str, Any]] = []
+        cleaned_texts: list[str] = []
+        for text, marked in segments:
+            cleaned = self._clean_input(text)
+            cleaned_texts.append(cleaned)
+            if not cleaned:
+                continue
+            part: dict[str, Any] = {'type': part_type, 'text': cleaned}
+            if marked:
+                part['prompt_cache_breakpoint'] = {'mode': 'explicit'}
+            parts.append(part)
+        message.content = ''.join(cleaned_texts)
+        return parts
 
     def _get_model_for_size(
         self,
@@ -203,8 +276,10 @@ class BaseOpenAIClient(LLMClient):
         Returns:
             tuple: (response_dict, input_tokens, output_tokens)
         """
-        openai_messages = self._convert_messages_to_openai_format(messages)
         resolved_model = self._get_model_for_size(model_size, model=model)
+        openai_messages = self._convert_messages_to_openai_format(
+            messages, model=resolved_model, structured=response_model is not None
+        )
 
         try:
             if response_model:
