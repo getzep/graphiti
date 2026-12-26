@@ -125,6 +125,24 @@ def get_vector_cosine_func_query(vec1, vec2, provider: GraphProvider) -> str:
     return f'vector.similarity.cosine({vec1}, {vec2})'
 
 
+def get_vector_valid_filter_query(
+    vec_prop: str,
+    search_vec_var: str,
+    provider: GraphProvider,
+) -> str:
+    """Build a provider-appropriate WHERE predicate that skips null/invalid embeddings."""
+    if provider == GraphProvider.FALKORDB:
+        # FalkorDB stores embeddings as native vecf32 values rather than Cypher lists,
+        # so list functions such as size() are not applicable.
+        return f'{vec_prop} IS NOT NULL'
+
+    return (
+        f'{vec_prop} IS NOT NULL '
+        f'AND size({vec_prop}) > 0 '
+        f'AND size({vec_prop}) = size({search_vec_var})'
+    )
+
+
 def get_relationships_query(name: str, provider: GraphProvider) -> str:
     if provider == GraphProvider.FALKORDB:
         label = NEO4J_TO_FALKORDB_MAPPING[name]
