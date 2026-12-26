@@ -28,14 +28,17 @@ def calculate_cosine_similarity(vector1: list[float], vector2: list[float]) -> f
     """
     Calculates the cosine similarity between two vectors using NumPy.
     """
+    if not vector1 or not vector2 or len(vector1) != len(vector2):
+        return 0.0
+
     dot_product = np.dot(vector1, vector2)
     norm_vector1 = np.linalg.norm(vector1)
     norm_vector2 = np.linalg.norm(vector2)
 
     if norm_vector1 == 0 or norm_vector2 == 0:
-        return 0  # Handle cases where one or both vectors are zero vectors
+        return 0.0  # Handle cases where one or both vectors are zero vectors
 
-    return dot_product / (norm_vector1 * norm_vector2)
+    return float(dot_product / (norm_vector1 * norm_vector2))
 
 
 def fulltext_query(query: str, group_ids: list[str] | None, driver: GraphDriver):
