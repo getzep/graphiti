@@ -31,6 +31,7 @@ from graphiti_core.graph_queries import (
     get_nodes_query,
     get_relationships_query,
     get_vector_cosine_func_query,
+    get_vector_valid_filter_query,
 )
 from graphiti_core.helpers import lucene_sanitize, validate_group_ids
 from graphiti_core.models.edges.edge_db_queries import get_entity_edge_return_query
@@ -154,6 +155,9 @@ class RelateSearchOperations(SearchOperations):
         limit: int = 10,
         min_score: float = 0.6,
     ) -> list[EntityNode]:
+        if not search_vector:
+            return []
+
         filter_queries, filter_params = node_search_filter_query_constructor(
             search_filter,
         )
@@ -162,9 +166,12 @@ class RelateSearchOperations(SearchOperations):
             filter_queries.append('n.group_id IN $group_ids')
             filter_params['group_ids'] = group_ids
 
-        filter_query = ''
-        if filter_queries:
-            filter_query = ' WHERE ' + (' AND '.join(filter_queries))
+        filter_queries.append(
+            get_vector_valid_filter_query(
+                'n.name_embedding', '$search_vector', GraphProvider.RELATE
+            )
+        )
+        filter_query = ' WHERE ' + (' AND '.join(filter_queries))
 
         cypher = (
             'MATCH (n:Entity)'
@@ -310,6 +317,9 @@ class RelateSearchOperations(SearchOperations):
         limit: int = 10,
         min_score: float = 0.6,
     ) -> list[EntityEdge]:
+        if not search_vector:
+            return []
+
         filter_queries, filter_params = edge_search_filter_query_constructor(
             search_filter,
         )
@@ -318,9 +328,12 @@ class RelateSearchOperations(SearchOperations):
             filter_queries.append('e.group_id IN $group_ids')
             filter_params['group_ids'] = group_ids
 
-        filter_query = ''
-        if filter_queries:
-            filter_query = ' WHERE ' + (' AND '.join(filter_queries))
+        filter_queries.append(
+            get_vector_valid_filter_query(
+                'e.fact_embedding', '$search_vector', GraphProvider.RELATE
+            )
+        )
+        filter_query = ' WHERE ' + (' AND '.join(filter_queries))
 
         cypher = (
             'MATCH (n:Entity)-[e:RELATES_TO]->(m:Entity)'
@@ -499,16 +512,25 @@ class RelateSearchOperations(SearchOperations):
         limit: int = 10,
         min_score: float = 0.6,
     ) -> list[CommunityNode]:
-        query_params: dict[str, Any] = {}
+        if not search_vector:
+            return []
 
-        group_filter_query = ''
+        query_params: dict[str, Any] = {}
+        filter_queries: list[str] = []
         if group_ids is not None:
-            group_filter_query += ' WHERE c.group_id IN $group_ids'
+            filter_queries.append('c.group_id IN $group_ids')
             query_params['group_ids'] = group_ids
+
+        filter_queries.append(
+            get_vector_valid_filter_query(
+                'c.name_embedding', '$search_vector', GraphProvider.RELATE
+            )
+        )
+        filter_query = ' WHERE ' + (' AND '.join(filter_queries))
 
         cypher = (
             'MATCH (c:Community)'
-            + group_filter_query
+            + filter_query
             + """
             WITH c,
             """
