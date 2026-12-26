@@ -48,6 +48,9 @@ from graphiti_core.search.search_utils_helpers import (
 logger = logging.getLogger(__name__)
 
 DEFAULT_MMR_LAMBDA = 0.5
+# Standard RRF smoothing constant (Cormack et al. 2009). A small value such as 1
+# makes a single list's rank-1 outweigh agreement across lists.
+DEFAULT_RRF_RANK_CONST = 60
 MAX_SEARCH_DEPTH = 3
 
 
@@ -212,7 +215,7 @@ async def community_similarity_search(
 
 
 def rrf(
-    results: list[list[str]], rank_const=1, min_score: float = 0
+    results: list[list[str]], rank_const: int = DEFAULT_RRF_RANK_CONST, min_score: float = 0
 ) -> tuple[list[str], list[float]]:
     """Combine ranked UUID lists with reciprocal rank fusion.
 
