@@ -1027,9 +1027,7 @@ async def decide_edge_against_candidates(
     # it. When the model lists the same related edge in both, contradiction
     # wins: treating it as a duplicate would resolve to the old edge and then
     # invalidate it, silently dropping the new fact.
-    contradicted_related = {
-        idx for idx in contradicted_facts if 0 <= idx < len(related_edges)
-    }
+    contradicted_related = {idx for idx in contradicted_facts if 0 <= idx < len(related_edges)}
     overlap = [idx for idx in duplicate_fact_ids if idx in contradicted_related]
     if overlap:
         logger.warning(
