@@ -546,6 +546,8 @@ def test_normalize_helpers():
     assert (
         normalize_name_for_fuzzy('Universite\u0301 de Montre\u0301al') == 'université de montréal'
     )
+    assert normalize_name_for_fuzzy('कृष्ण') == 'कृष्ण'
+    assert normalize_name_for_fuzzy('हिन्दी-भाषा!') == 'हिन्दी भाषा'
 
 
 def test_resolve_with_similarity_fuzzy_matches_non_ascii_names():
@@ -561,16 +563,24 @@ def test_resolve_with_similarity_fuzzy_matches_non_ascii_names():
     french_extracted = EntityNode(
         name='Universite\u0301 de Montre\u0301al!', group_id='group', labels=['Entity']
     )
+    devanagari_candidate = EntityNode(name='कृष्ण कुमार', group_id='group', labels=['Entity'])
+    devanagari_extracted = EntityNode(name='कृष्ण-कुमार!', group_id='group', labels=['Entity'])
 
-    indexes = build_candidate_indexes([chinese_candidate, french_candidate])
-    state = DedupResolutionState(resolved_nodes=[None, None], uuid_map={}, unresolved_indices=[])
+    indexes = build_candidate_indexes([chinese_candidate, french_candidate, devanagari_candidate])
+    state = DedupResolutionState(
+        resolved_nodes=[None, None, None], uuid_map={}, unresolved_indices=[]
+    )
 
-    _resolve_with_similarity([chinese_extracted, french_extracted], indexes, state)
+    _resolve_with_similarity(
+        [chinese_extracted, french_extracted, devanagari_extracted], indexes, state
+    )
 
     assert state.resolved_nodes[0] is not None
     assert state.resolved_nodes[0].uuid == chinese_candidate.uuid
     assert state.resolved_nodes[1] is not None
     assert state.resolved_nodes[1].uuid == french_candidate.uuid
+    assert state.resolved_nodes[2] is not None
+    assert state.resolved_nodes[2].uuid == devanagari_candidate.uuid
     assert state.unresolved_indices == []
 
 
