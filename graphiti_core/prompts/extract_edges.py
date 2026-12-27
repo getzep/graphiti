@@ -17,7 +17,7 @@ limitations under the License.
 from abc import ABC, abstractmethod
 from typing import Any
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field, StrictInt
 
 from .models import ChatPrompt, Message
 from .prompt_helpers import to_prompt_json
@@ -70,10 +70,19 @@ class EdgeTimestamps(BaseModel):
     )
 
 
+class IndexedEdgeTimestamps(EdgeTimestamps):
+    # Custom clients may pass already parsed EdgeTimestamps objects.
+    model_config = ConfigDict(from_attributes=True)
+
+    fact_index: StrictInt | None = Field(
+        None, description='Copy the zero-based fact_index from the input fact.'
+    )
+
+
 class BatchEdgeTimestamps(BaseModel):
     """Temporal bounds for a batch of facts."""
 
-    timestamps: list[EdgeTimestamps] = Field(
+    timestamps: list[IndexedEdgeTimestamps] = Field(
         ..., description='Timestamps for each fact, in the same order as the input facts'
     )
 
@@ -302,7 +311,8 @@ Rules:
 {_COMMON_TIMESTAMP_RULES}
   - "The team will ship version 2.0 by the end of Q3 2025" -> valid_at 2020-01-01T00:00:00Z, invalid_at null.
 
-Return one timestamps entry per fact, in the same order.
+Return one timestamps entry per fact, in the same order. Copy each fact_index unchanged,
+even when both dates are null.
 
 <FACTS>
 {to_prompt_json(context['facts'])}
