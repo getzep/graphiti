@@ -57,6 +57,7 @@ select = [
 ignore = ["E501"]
 
 [tool.ruff.format]
+exclude = ["*.md"]
 quote-style = "single"
 indent-style = "space"
 docstring-code-format = true
