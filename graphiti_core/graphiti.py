@@ -91,6 +91,7 @@ from graphiti_core.tracer import Tracer, create_tracer
 from graphiti_core.utils.bulk_utils import (
     RawEpisode,
     add_nodes_and_edges_bulk,
+    coalesce_bulk_edge_updates,
     dedupe_edges_bulk,
     dedupe_nodes_bulk,
     extract_nodes_and_edges_bulk,
@@ -1904,13 +1905,11 @@ class Graphiti:
                 # Resolved pointers for episodic edges
                 resolved_episodic_edges = resolve_edge_pointers(episodic_edges, final_uuid_map)
 
-                edges_to_save = resolved_edges + invalidated_edges
+                edges_to_save = coalesce_bulk_edge_updates(resolved_edges, invalidated_edges)
                 for episode in episodes:
-                    episode.entity_edges = list(
-                        dict.fromkeys(
-                            edge.uuid for edge in edges_to_save if episode.uuid in edge.episodes
-                        )
-                    )
+                    episode.entity_edges = [
+                        edge.uuid for edge in edges_to_save if episode.uuid in edge.episodes
+                    ]
 
                 # save data to KG
                 await add_nodes_and_edges_bulk(
@@ -1982,7 +1981,7 @@ class Graphiti:
                     {
                         'group_id': group_id,
                         'node.count': len(final_hydrated_nodes),
-                        'edge.count': len(resolved_edges + invalidated_edges),
+                        'edge.count': len(edges_to_save),
                         'duration_ms': (end - start) * 1000,
                     }
                 )
@@ -1993,7 +1992,7 @@ class Graphiti:
                     episodes=episodes,
                     episodic_edges=resolved_episodic_edges,
                     nodes=final_hydrated_nodes,
-                    edges=resolved_edges + invalidated_edges,
+                    edges=edges_to_save,
                     communities=[],
                     community_edges=[],
                 )
