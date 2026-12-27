@@ -807,14 +807,28 @@ def resolve_edge_contradictions(
     if len(invalidation_candidates) == 0:
         return []
 
+    resolved_edge_valid_at_utc = ensure_utc(resolved_edge.valid_at)
+    resolved_edge_invalid_at_utc = ensure_utc(resolved_edge.invalid_at)
+    resolved_edge_reference_time_utc = ensure_utc(resolved_edge.reference_time)
+
+    # A temporary fact ends after it starts and after it was stated, so the
+    # older fact applies again once it ends and must stay open. A withdrawal
+    # carries invalid_at at the reference time, so it still closes the older
+    # fact below.
+    resolved_edge_is_temporary = (
+        resolved_edge_invalid_at_utc is not None
+        and resolved_edge_valid_at_utc is not None
+        and resolved_edge_invalid_at_utc > resolved_edge_valid_at_utc
+        and resolved_edge_reference_time_utc is not None
+        and resolved_edge_invalid_at_utc > resolved_edge_reference_time_utc
+    )
+
     # Determine which contradictory edges need to be expired
     invalidated_edges: list[EntityEdge] = []
     for edge in invalidation_candidates:
         # (Edge invalid before new edge becomes valid) or (new edge invalid before edge becomes valid)
         edge_invalid_at_utc = ensure_utc(edge.invalid_at)
-        resolved_edge_valid_at_utc = ensure_utc(resolved_edge.valid_at)
         edge_valid_at_utc = ensure_utc(edge.valid_at)
-        resolved_edge_invalid_at_utc = ensure_utc(resolved_edge.invalid_at)
 
         if (
             edge_invalid_at_utc is not None
@@ -828,7 +842,8 @@ def resolve_edge_contradictions(
             continue
         # New edge invalidates edge
         elif (
-            edge_valid_at_utc is not None
+            not resolved_edge_is_temporary
+            and edge_valid_at_utc is not None
             and resolved_edge_valid_at_utc is not None
             and edge_valid_at_utc < resolved_edge_valid_at_utc
         ):
