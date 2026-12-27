@@ -102,9 +102,12 @@ select = [
 ignore = ["E501"]
 
 [tool.ruff.lint.per-file-ignores]
+# StrEnum would change str(SearchScope.edges) from "SearchScope.edges" to "edges".
+"graphiti_core/search/search_config.py" = ["UP042"]
 "graphiti_core/driver/relate/_session/*.py" = ["SIM"]
 
 [tool.ruff.format]
+exclude = ["*.md"]
 quote-style = "single"
 indent-style = "space"
 docstring-code-format = true
