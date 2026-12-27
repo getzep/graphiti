@@ -139,7 +139,8 @@ def get_vector_valid_filter_query(
     return (
         f'{vec_prop} IS NOT NULL '
         f'AND size({vec_prop}) > 0 '
-        f'AND size({vec_prop}) = size({search_vec_var})'
+        f'AND size({vec_prop}) = size({search_vec_var}) '
+        f'AND ALL(x IN {vec_prop} WHERE x IS NOT NULL AND x - x = 0)'
     )
 
 

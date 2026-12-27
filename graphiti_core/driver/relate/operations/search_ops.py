@@ -15,6 +15,7 @@ limitations under the License.
 """
 
 import logging
+import math
 from typing import Any
 
 from graphiti_core.driver.driver import GraphDriver, GraphProvider
@@ -155,7 +156,7 @@ class RelateSearchOperations(SearchOperations):
         limit: int = 10,
         min_score: float = 0.6,
     ) -> list[EntityNode]:
-        if not search_vector:
+        if not search_vector or not all(math.isfinite(x) for x in search_vector):
             return []
 
         filter_queries, filter_params = node_search_filter_query_constructor(
@@ -318,7 +319,7 @@ class RelateSearchOperations(SearchOperations):
         limit: int = 10,
         min_score: float = 0.6,
     ) -> list[EntityEdge]:
-        if not search_vector:
+        if not search_vector or not all(math.isfinite(x) for x in search_vector):
             return []
 
         filter_queries, filter_params = edge_search_filter_query_constructor(
@@ -513,7 +514,7 @@ class RelateSearchOperations(SearchOperations):
         limit: int = 10,
         min_score: float = 0.6,
     ) -> list[CommunityNode]:
-        if not search_vector:
+        if not search_vector or not all(math.isfinite(x) for x in search_vector):
             return []
 
         query_params: dict[str, Any] = {}

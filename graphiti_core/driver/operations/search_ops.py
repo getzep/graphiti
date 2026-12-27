@@ -16,6 +16,7 @@ limitations under the License.
 
 from __future__ import annotations
 
+import math
 from typing import TYPE_CHECKING, Any, LiteralString
 
 from graphiti_core.driver.driver import GraphProvider
@@ -57,16 +58,20 @@ if TYPE_CHECKING:
 
 
 def _parse_neptune_embedding(raw_embedding: Any, expected_dim: int) -> list[float] | None:
-    """Parse a Neptune comma-separated embedding string, skipping null/malformed/mismatched vectors."""
+    """Parse a Neptune comma-separated embedding string, skipping null/malformed/non-finite/mismatched vectors."""
     if not raw_embedding or not isinstance(raw_embedding, str):
         return None
     try:
         vec = [float(x) for x in raw_embedding.split(',')]
     except ValueError:
         return None
-    if len(vec) != expected_dim:
+    if len(vec) != expected_dim or not all(math.isfinite(x) for x in vec):
         return None
     return vec
+
+
+def _is_valid_search_vector(search_vector: list[float]) -> bool:
+    return bool(search_vector) and all(math.isfinite(x) for x in search_vector)
 
 
 class SearchOperations:
@@ -163,7 +168,7 @@ class SearchOperations:
         limit=RELEVANT_SCHEMA_LIMIT,
         min_score: float = DEFAULT_MIN_SCORE,
     ) -> list[EntityNode]:
-        if not search_vector:
+        if not _is_valid_search_vector(search_vector):
             return []
 
         filter_queries, filter_params = node_search_filter_query_constructor(
@@ -445,7 +450,7 @@ class SearchOperations:
         limit: int = RELEVANT_SCHEMA_LIMIT,
         min_score: float = DEFAULT_MIN_SCORE,
     ) -> list[EntityEdge]:
-        if not search_vector:
+        if not _is_valid_search_vector(search_vector):
             return []
 
         match_query = """
@@ -810,7 +815,7 @@ class SearchOperations:
         limit=RELEVANT_SCHEMA_LIMIT,
         min_score=DEFAULT_MIN_SCORE,
     ) -> list[CommunityNode]:
-        if not search_vector:
+        if not _is_valid_search_vector(search_vector):
             return []
 
         query_params: dict[str, Any] = {}

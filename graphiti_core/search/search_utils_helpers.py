@@ -14,6 +14,8 @@ See the License for the specific language governing permissions and
 limitations under the License.
 """
 
+import math
+
 import numpy as np
 
 from graphiti_core.driver.driver import GraphDriver, GraphProvider
@@ -28,7 +30,13 @@ def calculate_cosine_similarity(vector1: list[float], vector2: list[float]) -> f
     """
     Calculates the cosine similarity between two vectors using NumPy.
     """
-    if not vector1 or not vector2 or len(vector1) != len(vector2):
+    if (
+        not vector1
+        or not vector2
+        or len(vector1) != len(vector2)
+        or not np.all(np.isfinite(vector1))
+        or not np.all(np.isfinite(vector2))
+    ):
         return 0.0
 
     dot_product = np.dot(vector1, vector2)
@@ -38,7 +46,8 @@ def calculate_cosine_similarity(vector1: list[float], vector2: list[float]) -> f
     if norm_vector1 == 0 or norm_vector2 == 0:
         return 0.0  # Handle cases where one or both vectors are zero vectors
 
-    return float(dot_product / (norm_vector1 * norm_vector2))
+    score = float(dot_product / (norm_vector1 * norm_vector2))
+    return score if math.isfinite(score) else 0.0
 
 
 def fulltext_query(query: str, group_ids: list[str] | None, driver: GraphDriver):

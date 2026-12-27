@@ -31,6 +31,7 @@ class TestVectorValidFilterQuery:
             assert 'e.fact_embedding IS NOT NULL' in clause
             assert 'size(e.fact_embedding) > 0' in clause
             assert 'size(e.fact_embedding) = size($search_vector)' in clause
+            assert 'ALL(x IN e.fact_embedding WHERE x IS NOT NULL AND x - x = 0)' in clause
 
     def test_falkordb_uses_is_not_null_without_list_size(self):
         clause = get_vector_valid_filter_query(
@@ -46,6 +47,10 @@ class TestCalculateCosineSimilarityGuards:
         assert calculate_cosine_similarity([1.0, 0.0], []) == 0.0
         assert calculate_cosine_similarity([1.0, 0.0], [1.0, 0.0, 0.0, 0.0]) == 0.0
         assert calculate_cosine_similarity([0.0, 0.0], [1.0, 0.0]) == 0.0
+        assert calculate_cosine_similarity([float('nan'), 1.0], [1.0, 0.0]) == 0.0
+        assert calculate_cosine_similarity([1.0, 0.0], [float('nan'), 1.0]) == 0.0
+        assert calculate_cosine_similarity([float('inf'), 1.0], [1.0, 0.0]) == 0.0
+        assert calculate_cosine_similarity([float('-inf'), 1.0], [1.0, 0.0]) == 0.0
         assert calculate_cosine_similarity([1.0, 0.0], [1.0, 0.0]) == pytest.approx(1.0)
 
 
@@ -106,13 +111,25 @@ class TestSimilaritySearchCypherGuards:
         assert query.index(expected_guard) < query.index('AS score')
 
     @pytest.mark.asyncio
-    async def test_empty_search_vector_returns_empty_without_querying(self):
+    @pytest.mark.parametrize(
+        'bad_vector',
+        [[], [float('nan'), 0.0], [float('inf'), 0.0], [float('-inf'), 0.0]],
+    )
+    async def test_empty_or_non_finite_search_vector_returns_empty_without_querying(
+        self, bad_vector: list[float]
+    ):
         ops = SearchOperations()
         driver = _mock_driver(GraphProvider.NEO4J)
 
-        assert await ops.edge_similarity_search(driver, [], SearchFilters(), group_ids=['g1']) == []
-        assert await ops.node_similarity_search(driver, [], SearchFilters(), group_ids=['g1']) == []
-        assert await ops.community_similarity_search(driver, [], group_ids=['g1']) == []
+        assert (
+            await ops.edge_similarity_search(driver, bad_vector, SearchFilters(), group_ids=['g1'])
+            == []
+        )
+        assert (
+            await ops.node_similarity_search(driver, bad_vector, SearchFilters(), group_ids=['g1'])
+            == []
+        )
+        assert await ops.community_similarity_search(driver, bad_vector, group_ids=['g1']) == []
         driver.execute_query.assert_not_called()
 
 
@@ -128,6 +145,9 @@ class TestNeptuneSimilaritySearchGuards:
                     {'id': 2, 'embedding': ''},
                     {'id': 3, 'embedding': '1.0,0.0'},  # wrong dimension
                     {'id': 4, 'embedding': 'not,a,float,vec'},  # malformed
+                    {'id': 5, 'embedding': 'nan,1.0,0.0,0.0'},  # NaN
+                    {'id': 6, 'embedding': 'inf,1.0,0.0,0.0'},  # +Inf
+                    {'id': 7, 'embedding': '-inf,1.0,0.0,0.0'},  # -Inf
                 ],
                 None,
                 None,
@@ -208,7 +228,23 @@ class TestRelateSimilaritySearchIntegration:
                 created_at=now,
                 name_embedding=[1.0, 0.0],
             )
-            for node in (n_valid, n_null, n_empty, n_bad_dim):
+            n_nan = EntityNode(
+                uuid=str(uuid4()),
+                name='NaNNode',
+                group_id=gid,
+                summary='nan',
+                created_at=now,
+                name_embedding=[float('nan'), 1.0, 0.0, 0.0],
+            )
+            n_inf = EntityNode(
+                uuid=str(uuid4()),
+                name='InfNode',
+                group_id=gid,
+                summary='inf',
+                created_at=now,
+                name_embedding=[float('inf'), 1.0, 0.0, 0.0],
+            )
+            for node in (n_valid, n_null, n_empty, n_bad_dim, n_nan, n_inf):
                 await driver.entity_node_ops.save(driver, node)
 
             e_valid = EntityEdge(
@@ -241,7 +277,27 @@ class TestRelateSimilaritySearchIntegration:
                 created_at=now,
                 fact_embedding=[1.0, 0.0],
             )
-            for edge in (e_valid, e_null, e_bad_dim):
+            e_nan = EntityEdge(
+                uuid=str(uuid4()),
+                group_id=gid,
+                source_node_uuid=n_valid.uuid,
+                target_node_uuid=n_nan.uuid,
+                name='RELATES_TO',
+                fact='nan fact',
+                created_at=now,
+                fact_embedding=[float('nan'), 1.0, 0.0, 0.0],
+            )
+            e_inf = EntityEdge(
+                uuid=str(uuid4()),
+                group_id=gid,
+                source_node_uuid=n_valid.uuid,
+                target_node_uuid=n_inf.uuid,
+                name='RELATES_TO',
+                fact='inf fact',
+                created_at=now,
+                fact_embedding=[float('-inf'), 1.0, 0.0, 0.0],
+            )
+            for edge in (e_valid, e_null, e_bad_dim, e_nan, e_inf):
                 await driver.entity_edge_ops.save(driver, edge)
 
             c_valid = CommunityNode(
@@ -268,7 +324,23 @@ class TestRelateSimilaritySearchIntegration:
                 created_at=now,
                 name_embedding=[1.0, 0.0],
             )
-            for comm in (c_valid, c_null, c_bad_dim):
+            c_nan = CommunityNode(
+                uuid=str(uuid4()),
+                name='NaNCommunity',
+                group_id=gid,
+                summary='nan',
+                created_at=now,
+                name_embedding=[float('nan'), 1.0, 0.0, 0.0],
+            )
+            c_inf = CommunityNode(
+                uuid=str(uuid4()),
+                name='InfCommunity',
+                group_id=gid,
+                summary='inf',
+                created_at=now,
+                name_embedding=[float('inf'), 1.0, 0.0, 0.0],
+            )
+            for comm in (c_valid, c_null, c_bad_dim, c_nan, c_inf):
                 await driver.community_node_ops.save(driver, comm)
 
             qvec = [1.0, 0.0, 0.0, 0.0]
@@ -288,22 +360,25 @@ class TestRelateSimilaritySearchIntegration:
             )
             assert [c.uuid for c in communities] == [c_valid.uuid]
 
-            # Empty search vector short-circuits cleanly
-            assert (
-                await driver.search_ops.edge_similarity_search(
-                    driver, [], SearchFilters(), group_ids=[gid]
+            # Empty and non-finite search vectors short-circuit cleanly
+            for bad_vec in ([], [float('nan'), 0.0, 0.0, 0.0], [float('inf'), 0.0, 0.0, 0.0]):
+                assert (
+                    await driver.search_ops.edge_similarity_search(
+                        driver, bad_vec, SearchFilters(), group_ids=[gid]
+                    )
+                    == []
                 )
-                == []
-            )
-            assert (
-                await driver.search_ops.node_similarity_search(
-                    driver, [], SearchFilters(), group_ids=[gid]
+                assert (
+                    await driver.search_ops.node_similarity_search(
+                        driver, bad_vec, SearchFilters(), group_ids=[gid]
+                    )
+                    == []
                 )
-                == []
-            )
-            assert (
-                await driver.search_ops.community_similarity_search(driver, [], group_ids=[gid])
-                == []
-            )
+                assert (
+                    await driver.search_ops.community_similarity_search(
+                        driver, bad_vec, group_ids=[gid]
+                    )
+                    == []
+                )
         finally:
             await driver.close()
