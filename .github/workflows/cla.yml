@@ -31,7 +31,7 @@ jobs:
         if: (github.event.comment.body == 'recheck' || startsWith(github.event.comment.body, 'I have read the CLA Document and I hereby sign the CLA')) || github.event_name == 'pull_request_target'
         # Maintained node24 fork of the (archived) contributor-assistant/github-action.
         # Pinned to a commit SHA because the fork publishes no semver tags.
-        uses: SiliconLabsSoftware/action-cla-assistant@ffcee068c856af16a5d09fe1a102888bfa5234ad # silabs_flavour_v2 (node24)
+        uses: SiliconLabsSoftware/action-cla-assistant@c3b3c230fd649edccd32b264f9bc2d9a5fc95372 # silabs_flavour_v2 (node24)
         env:
           GITHUB_TOKEN: ${{ steps.app-token.outputs.token }}
         with:
