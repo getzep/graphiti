@@ -2107,3 +2107,115 @@ async def test_extract_edge_timestamps_prefers_edge_reference_time(monkeypatch):
         None,
         edge_reference_time,
     )
+
+
+@pytest.mark.asyncio
+async def test_extract_edge_timestamps_falls_back_to_reference_time_when_valid_at_missing(
+    monkeypatch,
+):
+    reference_time = datetime(2026, 3, 2, tzinfo=UTC)
+    edge = EntityEdge(
+        source_node_uuid='source_uuid',
+        target_node_uuid='target_uuid',
+        name='WORKS_ON',
+        group_id='group_1',
+        fact='Alice works on the Search team.',
+        episodes=['episode_1'],
+        created_at=datetime.now(UTC),
+        reference_time=reference_time,
+    )
+    prompt = MagicMock(
+        return_value=ChatPrompt(system=SystemMessage(content='s'), user=UserMessage(content='u'))
+    )
+    monkeypatch.setattr(default_chat_prompt_library.extract_edges, 'extract_timestamps', prompt)
+    llm_client = MagicMock()
+    llm_client.generate_response = AsyncMock(return_value={'valid_at': None, 'invalid_at': None})
+
+    await edge_ops._extract_edge_timestamps(edge, episode=None, clients=_clients_for(llm_client))
+
+    assert edge.valid_at == reference_time
+
+
+@pytest.mark.asyncio
+async def test_extract_edge_timestamps_skips_valid_at_fallback_when_invalid_at_precedes_reference(
+    monkeypatch,
+):
+    reference_time = datetime(2026, 3, 2, tzinfo=UTC)
+    invalid_at = datetime(2026, 1, 10, tzinfo=UTC)
+    edge = EntityEdge(
+        source_node_uuid='source_uuid',
+        target_node_uuid='target_uuid',
+        name='WORKS_ON',
+        group_id='group_1',
+        fact='Alice left the Payments team.',
+        episodes=['episode_1'],
+        created_at=datetime.now(UTC),
+        reference_time=reference_time,
+    )
+    prompt = MagicMock(
+        return_value=ChatPrompt(system=SystemMessage(content='s'), user=UserMessage(content='u'))
+    )
+    monkeypatch.setattr(default_chat_prompt_library.extract_edges, 'extract_timestamps', prompt)
+    llm_client = MagicMock()
+    llm_client.generate_response = AsyncMock(
+        return_value={'valid_at': None, 'invalid_at': invalid_at.isoformat()}
+    )
+
+    await edge_ops._extract_edge_timestamps(edge, episode=None, clients=_clients_for(llm_client))
+
+    assert edge.valid_at is None
+    assert edge.invalid_at == invalid_at
+
+
+def test_apply_temporal_invalidation_uses_reference_time_when_valid_at_missing():
+    jan = datetime(2026, 1, 5, tzinfo=UTC)
+    mar = datetime(2026, 3, 2, tzinfo=UTC)
+
+    old_dated = EntityEdge(
+        source_node_uuid='alice',
+        target_node_uuid='team',
+        name='WORKS_ON',
+        fact='Alice works on the Payments team',
+        group_id='demo',
+        episodes=[],
+        created_at=jan,
+        valid_at=jan,
+    )
+    new_undated = EntityEdge(
+        source_node_uuid='alice',
+        target_node_uuid='team',
+        name='WORKS_ON',
+        fact='Alice works on the Search team',
+        group_id='demo',
+        episodes=[],
+        created_at=mar,
+        reference_time=mar,
+    )
+    invalidated = edge_ops.apply_temporal_invalidation(new_undated, [old_dated])
+    assert invalidated == [old_dated]
+    assert old_dated.invalid_at == mar
+
+    old_undated = EntityEdge(
+        source_node_uuid='alice',
+        target_node_uuid='team',
+        name='WORKS_ON',
+        fact='Alice works on the Payments team',
+        group_id='demo',
+        episodes=[],
+        created_at=jan,
+        reference_time=jan,
+    )
+    new_dated = EntityEdge(
+        source_node_uuid='alice',
+        target_node_uuid='team',
+        name='WORKS_ON',
+        fact='Alice works on the Search team',
+        group_id='demo',
+        episodes=[],
+        created_at=mar,
+        valid_at=mar,
+    )
+    invalidated2 = edge_ops.apply_temporal_invalidation(new_dated, [old_undated])
+    assert invalidated2 == [old_undated]
+    assert old_undated.invalid_at == mar
+
