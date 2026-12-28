@@ -20,7 +20,7 @@ from typing import Any
 from pydantic import BaseModel, Field
 
 from .models import ChatPrompt, Message
-from .prompt_helpers import to_prompt_json
+from .prompt_helpers import custom_instructions_section, to_prompt_json
 
 
 class NodeDuplicate(BaseModel):
@@ -64,7 +64,7 @@ def nodes(context: dict[str, Any]) -> list[Message]:
 <EXISTING ENTITIES>
 {to_prompt_json(context['existing_nodes'])}
 </EXISTING ENTITIES>
-
+{custom_instructions_section(context)}
 Each of the above ENTITIES was extracted from the CURRENT MESSAGE.
 For each entity, determine if it is a duplicate of any EXISTING ENTITY.
 Entities should only be considered duplicates if they refer to the *same real-world object or concept*.

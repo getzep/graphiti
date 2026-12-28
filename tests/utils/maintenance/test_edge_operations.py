@@ -824,6 +824,7 @@ async def test_resolve_extracted_edges_fast_path_deduplication(monkeypatch):
         edge_type_candidates=None,
         *,
         clients,
+        custom_extraction_instructions=None,
     ):
         nonlocal resolve_call_count
         resolve_call_count += 1
@@ -948,6 +949,7 @@ async def test_resolve_extracted_edges_fast_path_deduplicates_reverse_direction_
         edge_type_candidates=None,
         *,
         clients,
+        custom_extraction_instructions=None,
     ):
         nonlocal resolve_call_count
         resolve_call_count += 1
@@ -1888,6 +1890,7 @@ async def test_resolve_extracted_edges_uses_search_candidates(monkeypatch):
         edge_type_candidates=None,
         *,
         clients,
+        custom_extraction_instructions=None,
     ):
         seen_related.append(related_edges)
         return extracted_edge, [], None
