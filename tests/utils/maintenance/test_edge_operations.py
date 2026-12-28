@@ -2218,4 +2218,3 @@ def test_apply_temporal_invalidation_uses_reference_time_when_valid_at_missing()
     invalidated2 = edge_ops.apply_temporal_invalidation(new_dated, [old_undated])
     assert invalidated2 == [old_undated]
     assert old_undated.invalid_at == mar
-
