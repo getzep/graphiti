@@ -61,6 +61,12 @@ GEMINI_MODEL_MAX_TOKENS = {
 # Default max tokens for models not in the mapping
 DEFAULT_GEMINI_MAX_TOKENS = 8192
 
+# Finish reasons for a candidate whose output Gemini's filters removed. Like SAFETY, these are
+# raised as blocks and not retried.
+BLOCKED_FINISH_REASONS = frozenset(
+    {'SAFETY', 'RECITATION', 'BLOCKLIST', 'PROHIBITED_CONTENT', 'SPII'}
+)
+
 
 class GeminiClient(LLMClient):
     """
@@ -118,8 +124,12 @@ class GeminiClient(LLMClient):
             return
 
         candidate = response.candidates[0]
-        if not (hasattr(candidate, 'finish_reason') and candidate.finish_reason == 'SAFETY'):
+        finish_reason = getattr(candidate, 'finish_reason', None)
+        finish_reason = getattr(finish_reason, 'value', finish_reason)
+        if finish_reason not in BLOCKED_FINISH_REASONS:
             return
+        if finish_reason != 'SAFETY':
+            raise Exception(f'Response blocked by Gemini: finish_reason {finish_reason}')
 
         # Content was blocked for safety reasons - collect safety details
         safety_info = []
@@ -426,9 +436,9 @@ class GeminiClient(LLMClient):
                     # Check if this is a safety block - these typically shouldn't be retried
                     error_text = str(e) or (str(e.__cause__) if e.__cause__ else '')
                     if 'safety' in error_text.lower() or 'blocked' in error_text.lower():
-                        logger.warning(f'Content blocked by safety filters: {e}')
+                        logger.warning(f'Content blocked by safety filters: {error_text}')
                         span.set_status('error', str(e))
-                        raise Exception(f'Content blocked by safety filters: {e}') from e
+                        raise Exception(f'Content blocked by safety filters: {error_text}') from e
 
                     retry_count += 1
 
