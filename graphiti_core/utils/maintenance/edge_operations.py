@@ -769,8 +769,14 @@ def enforce_edge_type_signatures(
 
 
 def _effective_valid_at(edge: EntityEdge) -> datetime | None:
-    """Return an edge's valid_at timestamp, falling back to reference_time when undated."""
-    return ensure_utc(edge.valid_at or edge.reference_time)
+    """Use reference_time for undated edges only when it does not postdate their end."""
+    if edge.valid_at is not None:
+        return ensure_utc(edge.valid_at)
+    reference_time = ensure_utc(edge.reference_time)
+    invalid_at = ensure_utc(edge.invalid_at)
+    if reference_time is not None and invalid_at is not None and invalid_at < reference_time:
+        return None
+    return reference_time
 
 
 def apply_temporal_invalidation(
