@@ -257,6 +257,7 @@ class Graphiti:
         trace_span_prefix: str = 'graphiti',
         llm_runtime: LLMRuntime | None = None,
         concurrent_ingestion: 'ConcurrentIngestionConfig | None' = None,
+        valid_at_fallback_to_reference_time: bool = False,
     ):
         """
         Initialize a Graphiti instance.
@@ -318,6 +319,13 @@ class Graphiti:
             resolution of many units of one ``group_id`` at the same time, and they
             commit the units in sequence order. With the default ``None``, the two
             methods run serial ingestion.
+        valid_at_fallback_to_reference_time : bool, optional
+            Whether a new fact that still has no ``valid_at`` after timestamp
+            extraction starts at its episode's reference time. Contradiction
+            resolution compares ``valid_at`` values, so an undated fact can neither
+            invalidate an existing fact nor be invalidated by a later one. A fact
+            that ended before the reference time keeps an empty ``valid_at``.
+            Defaults to False.
 
         Returns
         -------
@@ -358,6 +366,7 @@ class Graphiti:
             tracer=self.tracer,
             llm_runtime=self.llm_runtime,
             max_coroutines=self.max_coroutines,
+            valid_at_fallback_to_reference_time=valid_at_fallback_to_reference_time,
         )
 
         # Concurrent ingestion is off when there is no configuration. The scheduler

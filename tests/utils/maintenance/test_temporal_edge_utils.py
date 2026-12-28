@@ -2,7 +2,11 @@ from datetime import UTC, datetime
 
 import pytest
 
-from graphiti_core.utils.maintenance.temporal_edge_utils import normalize_future_temporal_bounds
+from graphiti_core.edges import EntityEdge
+from graphiti_core.utils.maintenance.temporal_edge_utils import (
+    apply_valid_at_fallback,
+    normalize_future_temporal_bounds,
+)
 
 
 def _dt(year: int, month: int, day: int) -> datetime:
@@ -93,3 +97,57 @@ def test_completed_event_date_is_unchanged():
 
     assert normalized_valid_at == valid_at
     assert normalized_invalid_at is None
+
+
+def _edge(valid_at=None, invalid_at=None):
+    return EntityEdge(
+        source_node_uuid='alice',
+        target_node_uuid='team',
+        name='WORKS_ON',
+        fact='Alice works on the Search team',
+        group_id='group_1',
+        episodes=[],
+        created_at=datetime(2026, 1, 1, tzinfo=UTC),
+        valid_at=valid_at,
+        invalid_at=invalid_at,
+    )
+
+
+REFERENCE = datetime(2026, 3, 2, tzinfo=UTC)
+
+
+def test_valid_at_fallback_dates_an_undated_edge():
+    edge = _edge()
+    apply_valid_at_fallback(edge, REFERENCE)
+    assert edge.valid_at == REFERENCE
+
+
+def test_valid_at_fallback_keeps_an_existing_valid_at():
+    start = datetime(2026, 2, 1, tzinfo=UTC)
+    edge = _edge(valid_at=start)
+    apply_valid_at_fallback(edge, REFERENCE)
+    assert edge.valid_at == start
+
+
+def test_valid_at_fallback_never_starts_an_edge_after_its_end():
+    edge = _edge(invalid_at=datetime(2026, 1, 5, tzinfo=UTC))
+    apply_valid_at_fallback(edge, REFERENCE)
+    assert edge.valid_at is None
+
+
+def test_valid_at_fallback_dates_an_edge_that_ends_later():
+    edge = _edge(invalid_at=datetime(2026, 12, 25, tzinfo=UTC))
+    apply_valid_at_fallback(edge, REFERENCE)
+    assert edge.valid_at == REFERENCE
+
+
+def test_valid_at_fallback_does_nothing_without_a_reference_time():
+    edge = _edge()
+    apply_valid_at_fallback(edge, None)
+    assert edge.valid_at is None
+
+
+def test_valid_at_fallback_compares_naive_and_aware_times():
+    edge = _edge(invalid_at=datetime(2026, 1, 5))
+    apply_valid_at_fallback(edge, REFERENCE)
+    assert edge.valid_at is None
