@@ -54,7 +54,7 @@ jobs:
         # Pin to the version locked in uv.lock so this job matches what
         # `make lint` / `make format` produce locally. Bump in lockstep with
         # uv.lock when ruff is upgraded.
-        run: uv tool install "ruff==0.14.11"
+        run: uv tool install "ruff==0.17.8"
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
         with:
           # pull_request_target checks out the base ref by default; explicitly

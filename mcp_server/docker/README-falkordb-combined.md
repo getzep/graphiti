@@ -61,13 +61,13 @@ docker compose -f docker/docker-compose.yml build
 ### Build with Specific Graphiti Version
 
 ```bash
-GRAPHITI_CORE_VERSION=0.32.0 docker compose -f docker/docker-compose.yml build
+GRAPHITI_CORE_VERSION=1.0.1 docker compose -f docker/docker-compose.yml build
 ```
 
 ### Build Arguments
 
-- `GRAPHITI_CORE_VERSION`: Version of graphiti-core package (default: 0.32.0)
-- `MCP_SERVER_VERSION`: MCP server version tag (default: 1.0.0rc0)
+- `GRAPHITI_CORE_VERSION`: Version of graphiti-core package (default: 1.0.1)
+- `MCP_SERVER_VERSION`: MCP server version tag (default: 2.0.0)
 - `BUILD_DATE`: Build timestamp
 - `VCS_REF`: Git commit hash
 
