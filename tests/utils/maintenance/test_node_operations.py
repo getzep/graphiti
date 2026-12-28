@@ -558,6 +558,23 @@ def test_shingles_and_cache():
     assert cached_shingles(raw) is cached_shingles(raw)
 
 
+def test_shingles_short_names():
+    assert _shingles('') == set()
+    assert _shingles('   ') == set()
+    assert _shingles('a') == {'a'}
+    assert _shingles('ai') == {'ai'}
+    assert _shingles('a b') == {'ab'}
+    assert _shingles('abc') == {'abc'}
+    assert jaccard_similarity(_shingles('ai'), _shingles('go')) == 0.0
+    assert jaccard_similarity(_shingles('ai'), _shingles('ai')) == 1.0
+    assert len(minhash_signature(_shingles('ai'))) == 32
+
+    ai_node = EntityNode(name='AI', group_id='group', labels=['Entity'])
+    indexes = build_candidate_indexes([ai_node])
+    assert indexes.shingles_by_candidate[ai_node.uuid] == {'ai'}
+    assert len(indexes.lsh_buckets) > 0
+
+
 def test_hash_minhash_and_lsh():
     shingles = {'abc', 'bcd', 'cde'}
     signature = minhash_signature(shingles)
