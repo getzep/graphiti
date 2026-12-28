@@ -1,6 +1,6 @@
 import os
 import re
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 from pydantic import BaseModel
 
@@ -60,7 +60,7 @@ def parse_conversation_file(file_path: str, speakers: list[Speaker]) -> list[Par
                     break
 
     # Calculate the start time
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     podcast_start_time = now - last_timestamp
 
     for message in messages:

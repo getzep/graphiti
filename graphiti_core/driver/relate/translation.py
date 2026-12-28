@@ -14,8 +14,7 @@
 
 """Narrow Cypher query translations for embedded Relate compatibility.
 
-Relate executes most Graphiti Cypher verbatim, with four targeted incompatibilities
-identified in SPIKE-001 and transaction semantics:
+Relate executes most Graphiti Cypher verbatim. The translator adjusts four unsupported features:
 1. Neo4j vector-property procedures (``db.create.setNodeVectorProperty`` and
    ``db.create.setRelationshipVectorProperty``) do not exist; direct property
    assignment preserves cosine vector similarity searchability.
