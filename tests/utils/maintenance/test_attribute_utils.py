@@ -326,3 +326,11 @@ def test_apply_replace_preserves_prior_non_null_for_extracted_nulls():
     merged, dropped = apply_capped_attributes(llm, _Person, prior, merge_mode='replace')
     assert merged == {'phones': '415-555-0142', 'industry': None}
     assert dropped == set()
+
+
+def test_fixed_tuple_does_not_apply_first_position_limit_to_other_items():
+    class Product(BaseModel):
+        parts: tuple[Annotated[str, Field(max_length=2)], str] | None = None
+
+    response = {'parts': ['id', 'description']}
+    assert cap_string_attributes(response, Product) == (response, set())

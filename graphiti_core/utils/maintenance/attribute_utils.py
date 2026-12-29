@@ -85,6 +85,10 @@ def _metadata_max_length(metadata: list[Any]) -> int | None:
 
 def _item_metadata(collection_annotation: Any) -> list[Any]:
     args = get_args(collection_annotation)
+    # A fixed tuple has separate constraints for each position. Only homogeneous
+    # collections have an item cap that can be applied to every string.
+    if get_origin(collection_annotation) is tuple and args[-1:] != (Ellipsis,):
+        return []
     if args and get_origin(args[0]) is Annotated:
         return list(get_args(args[0])[1:])
     return []
