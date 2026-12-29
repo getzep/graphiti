@@ -25,19 +25,20 @@ from graphiti_core.graphiti_types import GraphitiClients, generate_prompt_respon
 from graphiti_core.helpers import semaphore_gather
 from graphiti_core.llm_client.config import ModelSize
 from graphiti_core.nodes import EntityNode, EpisodicNode
-from graphiti_core.prompts import prompt_library
 from graphiti_core.prompts.extract_edges import BatchEdgeTimestamps
 from graphiti_core.prompts.extract_nodes_and_edges import CombinedExtraction, CombinedFact
 from graphiti_core.utils.datetime_utils import utc_now
-from graphiti_core.utils.maintenance.dangling_endpoints import materialize_dangling_endpoint_node
-from graphiti_core.utils.maintenance.dedup_helpers import _normalize_string_exact
+from graphiti_core.utils.maintenance.dangling_endpoints import resolve_endpoint
+from graphiti_core.utils.maintenance.dedup_helpers import normalize_string_exact
+from graphiti_core.utils.maintenance.edge_type_hierarchy import top_level_edge_types
+from graphiti_core.utils.maintenance.extraction_utils import build_edge_types_context
 from graphiti_core.utils.maintenance.node_operations import (
     _build_entity_types_context,
     _collapse_exact_duplicate_extracted_nodes,
     _filter_entity_types_context,
 )
 from graphiti_core.utils.maintenance.temporal_edge_utils import apply_extracted_timestamps
-from graphiti_core.utils.text_utils import concatenate_episodes, concatenate_timeline
+from graphiti_core.utils.text_utils import concatenate_episodes
 
 logger = logging.getLogger(__name__)
 
@@ -65,7 +66,6 @@ async def extract_nodes_and_edges(
     edge_types: dict[str, type[BaseModel]] | None = None,
     strict_edge_types: bool = False,
     custom_extraction_instructions: str | None = None,
-    timeline: list[EpisodicNode] | None = None,
 ) -> tuple[list[EntityNode], list[EntityEdge], dict[str, list[int]]]:
     """Extract entity nodes and relationship facts in a single LLM call.
 
@@ -93,9 +93,6 @@ async def extract_nodes_and_edges(
         Whether to discard edges that do not use one of the provided edge_types.
     custom_extraction_instructions : str | None
         Additional extraction instructions.
-    timeline : list[EpisodicNode] | None
-        Ordered span containing the episodes plus interleaved context-only turns.
-        When None, the episodes render alone.
 
     Returns
     -------
@@ -107,8 +104,6 @@ async def extract_nodes_and_edges(
     primary_episode = episodes[0]
 
     start = time()
-    llm_client = clients.llm_client
-
     # Build entity types context
     entity_types_context = _filter_entity_types_context(
         _build_entity_types_context(entity_types), excluded_entity_types
@@ -117,38 +112,22 @@ async def extract_nodes_and_edges(
         logger.debug('No entity types available for combined extraction after exclusions')
         return [], [], {}
 
-    # Build edge types context (same format as separate extraction path)
-    edge_types_context: list[dict] = []
-    if edge_types and edge_type_map:
-        edge_type_signatures_map: dict[str, list] = {}
-        for signature, type_names in edge_type_map.items():
-            for type_name in type_names:
-                if type_name not in edge_type_signatures_map:
-                    edge_type_signatures_map[type_name] = []
-                edge_type_signatures_map[type_name].append(signature)
-
-        edge_types_context = [
-            {
-                'fact_type_name': type_name,
-                'fact_type_signatures': edge_type_signatures_map.get(
-                    type_name, [('Entity', 'Entity')]
-                ),
-                'fact_type_description': type_model.__doc__,
-            }
-            for type_name, type_model in edge_types.items()
-        ]
+    prompt_edge_types = top_level_edge_types(edge_types)
+    edge_types_context = build_edge_types_context(
+        prompt_edge_types,
+        edge_type_map,
+        require_edge_type_map=True,
+    )
 
     if strict_edge_types and not edge_types_context:
         logger.debug('No edge types available for strict combined extraction')
         return [], [], {}
 
-    allowed_edge_type_names = set(edge_types or {}) if strict_edge_types else None
+    allowed_edge_type_names = set(prompt_edge_types or {}) if strict_edge_types else None
 
     # Build context for the combined prompt
     context = {
-        'episode_content': (
-            concatenate_timeline(episodes, timeline) if timeline else concatenate_episodes(episodes)
-        ),
+        'episode_content': concatenate_episodes(episodes),
         'previous_episodes': [
             {
                 'content': ep.content,
@@ -164,13 +143,10 @@ async def extract_nodes_and_edges(
 
     # Single LLM call for combined extraction
     llm_response = await generate_prompt_response(
-        llm_client,
+        clients,
         'extract_nodes_and_edges.extract_message',
-        prompt_library.extract_nodes_and_edges.extract_message,
         context,
-        clients=clients,
         response_model=CombinedExtraction,
-        group_id=primary_episode.group_id,
     )
     response_object = CombinedExtraction(**llm_response)
 
@@ -197,7 +173,7 @@ async def extract_nodes_and_edges(
             entity_type_name = 'Entity'
 
         if excluded_entity_types and entity_type_name in excluded_entity_types:
-            excluded_entity_names.add(_normalize_string_exact(entity.name))
+            excluded_entity_names.add(normalize_string_exact(entity.name))
             logger.debug(f'Excluding entity of type "{entity_type_name}"')
             continue
 
@@ -222,7 +198,7 @@ async def extract_nodes_and_edges(
 
     # Build normalized name-to-node map so case/whitespace differences don't drop edges
     name_to_node: dict[str, EntityNode] = {
-        _normalize_string_exact(node.name): node for node in extracted_nodes
+        normalize_string_exact(node.name): node for node in extracted_nodes
     }
 
     extracted_edges: list[EntityEdge] = []
@@ -257,35 +233,29 @@ async def extract_nodes_and_edges(
             )
             continue
 
-        source_key = _normalize_string_exact(source_name)
-        target_key = _normalize_string_exact(target_name)
+        source_key = normalize_string_exact(source_name)
+        target_key = normalize_string_exact(target_name)
         if source_key in excluded_entity_names or target_key in excluded_entity_names:
             logger.debug('Skipping edge with excluded entity endpoint')
             continue
 
-        source_node = name_to_node.get(source_key)
-        if source_node is None:
-            before = len(extracted_nodes)
-            source_node = materialize_dangling_endpoint_node(
-                source_name,
-                group_id=primary_episode.group_id,
-                name_to_node=name_to_node,
-                nodes=extracted_nodes,
-            )
-            if len(extracted_nodes) > before:
-                materialized_endpoint_uuids.add(source_node.uuid)
+        source_node, source_created = resolve_endpoint(
+            source_name,
+            group_id=primary_episode.group_id,
+            name_to_node=name_to_node,
+            nodes=extracted_nodes,
+        )
+        if source_created:
+            materialized_endpoint_uuids.add(source_node.uuid)
 
-        target_node = name_to_node.get(target_key)
-        if target_node is None:
-            before = len(extracted_nodes)
-            target_node = materialize_dangling_endpoint_node(
-                target_name,
-                group_id=primary_episode.group_id,
-                name_to_node=name_to_node,
-                nodes=extracted_nodes,
-            )
-            if len(extracted_nodes) > before:
-                materialized_endpoint_uuids.add(target_node.uuid)
+        target_node, target_created = resolve_endpoint(
+            target_name,
+            group_id=primary_episode.group_id,
+            name_to_node=name_to_node,
+            nodes=extracted_nodes,
+        )
+        if target_created:
+            materialized_endpoint_uuids.add(target_node.uuid)
 
         extracted_edges.append(
             EntityEdge(
@@ -316,11 +286,9 @@ async def extract_nodes_and_edges(
                 try:
                     # Build the prompt again for each attempt because the LLM client edits messages.
                     ts_response = await generate_prompt_response(
-                        llm_client,
+                        clients,
                         'extract_edges.extract_timestamps_batch',
-                        prompt_library.extract_edges.extract_timestamps_batch,
                         {'facts': facts_with_ref},
-                        clients=clients,
                         response_model=BatchEdgeTimestamps,
                         model_size=ModelSize.small,
                     )

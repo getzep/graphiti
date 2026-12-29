@@ -14,7 +14,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 """
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from unittest.mock import AsyncMock
 
 import pytest
@@ -25,7 +25,7 @@ from graphiti_core.graphiti import Graphiti
 from graphiti_core.ingestion import phases, scheduler
 from graphiti_core.ingestion.phases import CommitResult
 from graphiti_core.ingestion.state_store import InMemoryIngestionStateStore
-from graphiti_core.nodes import NODE_DEDUP_CANDIDATE_LIMIT, EntityNode, EpisodeType
+from graphiti_core.nodes import NODE_DEDUP_CANDIDATE_LIMIT, EpisodeType
 from graphiti_core.utils.maintenance import node_operations
 from tests.ingestion.ingestion_fixtures import GROUP, T0, Harness, make_episode, make_node
 
@@ -88,7 +88,7 @@ async def run_concurrent_episode(monkeypatch, identity_properties):
             node.attributes = {'email': IDENTITY_VALUE}
         return nodes
 
-    async def get_by_attribute_values(cls, driver, group_id, attributes, labels=None, limit=None):
+    async def get_by_attribute_values(driver, group_id, attributes, labels=None, limit=None):
         lookup_calls.append((group_id, attributes, labels, limit))
         return [stored]
 
@@ -113,7 +113,11 @@ async def run_concurrent_episode(monkeypatch, identity_properties):
         node_operations, '_collect_exact_name_candidate_nodes', AsyncMock(return_value=[[]])
     )
     monkeypatch.setattr(node_operations, '_semantic_candidate_search', AsyncMock(return_value=[[]]))
-    monkeypatch.setattr(EntityNode, 'get_by_attribute_values', classmethod(get_by_attribute_values))
+    monkeypatch.setattr(
+        graphiti.driver.entity_node_ops,
+        'get_by_attribute_values',
+        get_by_attribute_values,
+    )
 
     result = await graphiti.add_episode(
         name='identity episode',
@@ -186,7 +190,7 @@ async def test_invalid_identity_properties_fail_before_concurrent_writes(monkeyp
                 name='invalid episode',
                 episode_body='content',
                 source_description='test',
-                reference_time=datetime.now(timezone.utc),
+                reference_time=datetime.now(UTC),
                 group_id=GROUP,
                 entity_types={'Person': PersonProperties},
                 identity_properties={'Missing': ['email']},

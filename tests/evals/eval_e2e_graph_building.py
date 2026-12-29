@@ -15,18 +15,62 @@ limitations under the License.
 """
 
 import json
-from datetime import datetime, timezone
+from datetime import UTC, datetime
+from typing import Any
 
 import pandas as pd
+from pydantic import BaseModel, Field
 
 from graphiti_core import Graphiti
+from graphiti_core.driver.neo4j_driver import Neo4jDriver
 from graphiti_core.graphiti import AddEpisodeResults
 from graphiti_core.helpers import semaphore_gather
-from graphiti_core.llm_client import LLMConfig, OpenAIClient
+from graphiti_core.llm_client import LLMConfig, LLMRuntime, LLMTransport, OpenAIClient
 from graphiti_core.nodes import EpisodeType
-from graphiti_core.prompts import prompt_library
-from graphiti_core.prompts.eval import EvalAddEpisodeResults
+from graphiti_core.prompts.models import ChatPrompt, Message, SystemMessage, UserMessage
 from tests.test_graphiti_int import NEO4J_URI, NEO4j_PASSWORD, NEO4j_USER
+
+
+class EvalAddEpisodeResults(BaseModel):
+    candidate_is_worse: bool = Field(
+        ...,
+        description='boolean if the baseline extraction is higher quality than the candidate extraction.',
+    )
+    reasoning: str = Field(
+        ..., description='why you determined the response was correct or incorrect'
+    )
+
+
+def eval_add_episode_results(context: dict[str, Any]) -> list[Message]:
+    sys_prompt = """You are a judge that determines whether a baseline graph building result from a list of messages is better
+        than a candidate graph building result based on the same messages."""
+
+    user_prompt = f"""
+    Given the following PREVIOUS MESSAGES and MESSAGE, determine if the BASELINE graph data extracted from the 
+    conversation is higher quality than the CANDIDATE graph data extracted from the conversation.
+    
+    Return False if the BASELINE extraction is better, and True otherwise. If the CANDIDATE extraction and
+    BASELINE extraction are nearly identical in quality, return True. Add your reasoning for your decision to the reasoning field
+    
+    <PREVIOUS MESSAGES>
+    {context['previous_messages']}
+    </PREVIOUS MESSAGES>
+    <MESSAGE>
+    {context['message']}
+    </MESSAGE>
+    
+    <BASELINE>
+    {context['baseline']}
+    </BASELINE>
+    
+    <CANDIDATE>
+    {context['candidate']}
+    </CANDIDATE>
+    """
+    return ChatPrompt(
+        system=SystemMessage(content=sys_prompt),
+        user=UserMessage(content=user_prompt),
+    ).as_messages()
 
 
 async def build_subgraph(
@@ -48,7 +92,7 @@ async def build_subgraph(
             message_count += 1
             date = multi_session_dates[session_idx] + ' UTC'
             date_format = '%Y/%m/%d (%a) %H:%M UTC'
-            date_string = datetime.strptime(date, date_format).replace(tzinfo=timezone.utc)
+            date_string = datetime.strptime(date, date_format).replace(tzinfo=UTC)
 
             episode_body = f'{msg["role"]}: {msg["content"]}'
             results = await graphiti.add_episode(
@@ -105,7 +149,10 @@ async def build_graph(
 async def build_baseline_graph(multi_session_count: int, session_length: int):
     # Use gpt-6-luna for the graph building baseline
     llm_client = OpenAIClient(config=LLMConfig(model='gpt-6-luna'))
-    graphiti = Graphiti(NEO4J_URI, NEO4j_USER, NEO4j_PASSWORD, llm_client=llm_client)
+    graphiti = Graphiti(
+        graph_driver=Neo4jDriver(NEO4J_URI, NEO4j_USER, NEO4j_PASSWORD),
+        llm_runtime=LLMRuntime(model=LLMTransport(llm_client).model('gpt-6-luna')),
+    )
 
     add_episode_results, _ = await build_graph(
         'baseline', multi_session_count, session_length, graphiti
@@ -125,7 +172,10 @@ async def build_baseline_graph(multi_session_count: int, session_length: int):
 async def eval_graph(multi_session_count: int, session_length: int, llm_client=None) -> float:
     if llm_client is None:
         llm_client = OpenAIClient(config=LLMConfig(model='gpt-6-luna'))
-    graphiti = Graphiti(NEO4J_URI, NEO4j_USER, NEO4j_PASSWORD, llm_client=llm_client)
+    graphiti = Graphiti(
+        graph_driver=Neo4jDriver(NEO4J_URI, NEO4j_USER, NEO4j_PASSWORD),
+        llm_runtime=LLMRuntime(model=LLMTransport(llm_client).model('gpt-6-luna')),
+    )
     with open('baseline_graph_results.json') as file:
         baseline_results_raw = json.load(file)
 
@@ -166,7 +216,7 @@ async def eval_graph(multi_session_count: int, session_length: int, llm_client=N
             }
 
             llm_response = await llm_client.generate_response(
-                prompt_library.eval.eval_add_episode_results(context),
+                eval_add_episode_results(context),
                 response_model=EvalAddEpisodeResults,
             )
 

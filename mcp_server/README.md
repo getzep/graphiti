@@ -27,7 +27,7 @@ The Graphiti MCP server provides comprehensive knowledge graph capabilities:
 - **Graph Maintenance**: Clear the graph and rebuild indices
 - **Graph Database Support**: Multiple backend options including FalkorDB (default) and Neo4j
 - **Multiple LLM Providers**: Support for OpenAI, Anthropic, Gemini, Groq, and Azure OpenAI
-- **Multiple Embedding Providers**: Support for OpenAI, Voyage, Sentence Transformers, and Gemini embeddings
+- **Multiple Embedding Providers**: Support for OpenAI, Voyage, and Gemini embeddings
 - **Rich Entity Types**: Built-in entity types including Preferences, Requirements, Procedures, Locations, Events, Organizations, Documents, and more for structured knowledge extraction
 - **HTTP Transport**: Default HTTP transport with MCP endpoint at `/mcp/` for broad client compatibility
 - **Queue-based Processing**: Asynchronous episode processing with configurable concurrency limits
@@ -85,7 +85,7 @@ docker compose -f docker/docker-compose-neo4j.yml up
 
 1. Docker and Docker Compose (for the default FalkorDB setup)
 2. OpenAI API key for LLM operations (or API keys for other supported LLM providers)
-3. (Optional) Python 3.10+ if running the MCP server standalone with an external FalkorDB instance
+3. (Optional) Python 3.11+ if running the MCP server standalone with an external FalkorDB instance
 
 ### Setup
 
@@ -186,13 +186,20 @@ To use Ollama with the MCP server, configure it as an OpenAI-compatible endpoint
 llm:
   provider: "openai"
   model: "gpt-oss:120b"  # or your preferred Ollama model
-  api_base: "http://localhost:11434/v1"
-  api_key: "ollama"  # dummy key required
+  providers:
+    openai:
+      api_url: "http://localhost:11434/v1"
+      api_key: "ollama"  # dummy key required
   structured_output_mode: "json_object"  # use when json_schema is accepted but not enforced
 
 embedder:
-  provider: "sentence_transformers"  # recommended for local setup
-  model: "all-MiniLM-L6-v2"
+  provider: "openai"
+  model: "nomic-embed-text"
+  dimensions: 768
+  providers:
+    openai:
+      api_url: "http://localhost:11434/v1"
+      api_key: "ollama"  # dummy key required
 ```
 
 Make sure Ollama is running locally with: `ollama serve`
@@ -242,26 +249,32 @@ The MCP server automatically uses these entity types during episode ingestion to
 
 ### Environment Variables
 
-The `config.yaml` file supports environment variable expansion using `${VAR_NAME}` or `${VAR_NAME:default}` syntax. Key variables:
+The config files support `${VAR_NAME}` and `${VAR_NAME:default}` expansion. Set these variables for the providers and databases that you use.
 
-- `NEO4J_URI`: URI for the Neo4j database (default: `bolt://localhost:7687`)
-- `NEO4J_USER`: Neo4j username (default: `neo4j`)
-- `NEO4J_PASSWORD`: Neo4j password (default: `demodemo`)
-- `NEO4J_DATABASE`: Neo4j database name (default: `neo4j`)
-- `OPENAI_API_KEY`: OpenAI API key (required for OpenAI LLM/embedder)
-- `ANTHROPIC_API_KEY`: Anthropic API key (for Claude models)
-- `GOOGLE_API_KEY`: Google API key (for Gemini models)
-- `GROQ_API_KEY`: Groq API key (for Groq models)
-- `AZURE_OPENAI_API_KEY`: Azure OpenAI API key
-- `AZURE_OPENAI_ENDPOINT`: Azure OpenAI endpoint URL
-- `AZURE_OPENAI_DEPLOYMENT`: Azure OpenAI deployment name
-- `AZURE_OPENAI_EMBEDDINGS_ENDPOINT`: Optional Azure OpenAI embeddings endpoint URL
-- `AZURE_OPENAI_EMBEDDINGS_DEPLOYMENT`: Optional Azure OpenAI embeddings deployment name
-- `AZURE_OPENAI_API_VERSION`: Optional Azure OpenAI API version
-- `USE_AZURE_AD`: Optional use Azure Managed Identities for authentication
-- `SEMAPHORE_LIMIT`: Episode processing concurrency. See [Concurrency and LLM Provider 429 Rate Limit Errors](#concurrency-and-llm-provider-429-rate-limit-errors)
+- `NEO4J_URI`: Sets the Neo4j connection URI.
+- `NEO4J_USER`: Sets the Neo4j username.
+- `NEO4J_PASSWORD`: Sets the Neo4j password.
+- `NEO4J_DATABASE`: Sets the Neo4j database name.
+- `FALKORDB_URI`: Sets the FalkorDB connection URI.
+- `FALKORDB_USERNAME`: Sets the optional FalkorDB username.
+- `FALKORDB_PASSWORD`: Sets the FalkorDB password.
+- `FALKORDB_DATABASE`: Sets the FalkorDB database name.
+- `OPENAI_API_KEY`: Sets the OpenAI API key.
+- `OPENAI_API_URL`: Sets the OpenAI-compatible API URL.
+- `MODEL_NAME`: Sets the LLM model name.
+- `LLM_STRUCTURED_OUTPUT_MODE`: Sets the structured output mode.
+- `EMBEDDER_MODEL`: Sets the embedding model name.
+- `ANTHROPIC_API_KEY`: Sets the Anthropic API key.
+- `GOOGLE_API_KEY`: Sets the Google API key.
+- `GROQ_API_KEY`: Sets the Groq API key.
+- `GROQ_API_URL`: Sets the Groq API URL.
+- `VOYAGE_API_KEY`: Sets the Voyage API key.
+- `AZURE_OPENAI_API_KEY`: Sets the Azure OpenAI API key.
+- `AZURE_OPENAI_ENDPOINT`: Sets the Azure OpenAI endpoint.
+- `AZURE_OPENAI_EMBEDDINGS_ENDPOINT`: Sets the Azure OpenAI embeddings endpoint.
+- `SEMAPHORE_LIMIT`: Sets episode processing concurrency. See [Concurrency and LLM Provider 429 Rate Limit Errors](#concurrency-and-llm-provider-429-rate-limit-errors).
 
-You can set these variables in a `.env` file in the project directory.
+Set these variables in a `.env` file in the project directory.
 
 ## Running the Server
 
@@ -338,15 +351,17 @@ uv run main.py --config config/config-docker-falkordb.yaml
 
 ### Available Command-Line Arguments
 
-- `--config`: Path to YAML configuration file (default: config.yaml)
-- `--llm-provider`: LLM provider to use (openai, anthropic, gemini, groq, azure_openai)
-- `--embedder-provider`: Embedder provider to use (openai, azure_openai, gemini, voyage)
-- `--database-provider`: Database provider to use (falkordb, neo4j) - default: falkordb
-- `--model`: Model name to use with the LLM client
-- `--temperature`: Temperature setting for the LLM (0.0-2.0)
-- `--transport`: Choose the transport method (http or stdio, default: http)
-- `--group-id`: Set a namespace for the graph (optional). If not provided, defaults to "main"
-- `--destroy-graph`: If set, destroys all Graphiti graphs on startup
+- `--config`: Load configuration from a YAML file.
+- `--transport`: Select `http` or `stdio`.
+- `--host`: Set the server host.
+- `--port`: Set the server port.
+- `--llm-provider`: Select `openai`, `azure_openai`, `anthropic`, `gemini`, or `groq`.
+- `--embedder-provider`: Select `openai`, `azure_openai`, `gemini`, or `voyage`.
+- `--database-provider`: Select `neo4j` or `falkordb`.
+- `--model`: Set the LLM model name.
+- `--temperature`: Set the LLM temperature.
+- `--embedder-model`: Set the embedding model name.
+- `--destroy-graph`: Clear Graphiti graphs on startup when this flag is set.
 
 ### Concurrency and LLM Provider 429 Rate Limit Errors
 
@@ -563,29 +578,30 @@ For HTTP transport (default), you can use this configuration:
 The Graphiti MCP server exposes the following tools:
 
 - `add_memory`: Add an episode to the knowledge graph (supports text, JSON, and message formats).
-  Supports the bi-temporal `reference_time`, `excluded_entity_types`, `custom_extraction_instructions`,
-  `previous_episode_uuids`, `update_communities`, and `saga` / `saga_previous_episode_uuid`.
-- `add_triplet`: Add a single fact (source entity -> fact -> target entity) directly, bypassing extraction.
-- `search_nodes`: Search the knowledge graph for relevant entities; supports `entity_types` and `center_node_uuid`.
+  Requires `group_id`. Supports the bi-temporal `reference_time`, `excluded_entity_types`,
+  `custom_extraction_instructions`, `previous_episode_uuids`, and `saga` / `saga_previous_episode_uuid`.
+- `add_triplet`: Add a single fact (source entity -> fact -> target entity) to the required `group_id`.
+  This tool bypasses extraction.
+- `search_nodes`: Search the knowledge graph for entities in required `group_ids`; supports
+  `entity_types` and `center_node_uuid`.
 - `search_memory_facts`: Search for relevant facts (edges); supports `edge_types`, `center_node_uuid`,
-  and `valid_at` / `invalid_at` date-range filters.
-- `summarize_saga`: Generate or refresh the running summary of a saga's episodes.
-- `build_communities`: Detect entity communities and produce higher-level community summaries.
+  required `group_ids`, and `valid_at_after`, `valid_at_before`, `invalid_at_after`, and
+  `invalid_at_before` date filters.
+- `summarize_saga`: Generate or refresh the running summary of a saga's episodes. Requires `group_id`.
+- `build_communities`: Detect entity communities and produce higher-level community summaries for
+  required `group_ids`.
 - `get_episode_entities`: Trace provenance — the entities and facts created by specific episode UUIDs.
-  Accepts an optional `group_id`; defaults to the configured group.
-- `delete_entity_edge`: Delete an entity edge from the knowledge graph.
-  Accepts an optional `group_id`; defaults to the configured group.
+  Requires `group_id`; the tool returns an error if an episode is not in that group.
+- `delete_entity_edge`: Delete an entity edge from the knowledge graph. Requires `group_id`.
 - `delete_episode`: Delete an episode and cascade-delete the entities/facts it solely created.
-  Accepts an optional `group_id`; defaults to the configured group.
-- `get_entity_edge`: Get an entity edge by its UUID. Accepts an optional `group_id`; defaults to
-  the configured group.
-- `get_episodes`: Get the most recent episodes for one or more groups (`group_ids`).
-- `clear_graph`: Clear all data from the knowledge graph for the given group(s).
+  Requires `group_id`; the tool returns an error if the episode is not in that group.
+- `get_entity_edge`: Get an entity edge by its UUID. Requires `group_id`.
+- `get_episodes`: Get the most recent episodes for required `group_ids`.
+- `clear_graph`: Clear all data from the knowledge graph for required `group_ids`.
 - `get_status`: Get the status of the Graphiti MCP server and database connection.
 
-On FalkorDB, each `group_id` is stored in its own graph. Pass the same `group_id` that you used with
-`add_memory` when you read, delete, or clear data for that group. Without a `group_id`, tools use the
-server's configured default group.
+Every tool that reads or changes graph data requires `group_id` or `group_ids`. Pass the same group
+that you used with `add_memory` when you read, delete, or clear data. The server has no default group.
 
 Custom entity types and edge (fact) types — including which edge types may connect which entity types —
 can be configured under the `graphiti` section of `config/config.yaml`. See the `entity_types`,
@@ -593,18 +609,17 @@ can be configured under the `graphiti` section of `config/config.yaml`. See the 
 
 ## Working with JSON Data
 
-The Graphiti MCP server can process structured JSON data through the `add_episode` tool with `source="json"`. This
-allows you to automatically extract entities and relationships from structured data:
+The Graphiti MCP server can process structured JSON data through the `add_memory` tool with `source="json"`.
+The server extracts entities and relationships from this data:
 
-```
-
-add_episode(
-name="Customer Profile",
-episode_body="{\"company\": {\"name\": \"Acme Technologies\"}, \"products\": [{\"id\": \"P001\", \"name\": \"CloudSync\"}, {\"id\": \"P002\", \"name\": \"DataMiner\"}]}",
-source="json",
-source_description="CRM data"
+```python
+add_memory(
+    name="Customer Profile",
+    episode_body='{"company": {"name": "Acme"}}',
+    source="json",
+    source_description="CRM data",
+    group_id="customer-records",
 )
-
 ```
 
 ## Integrating with the Cursor IDE
@@ -614,10 +629,10 @@ To integrate the Graphiti MCP Server with the Cursor IDE, follow these steps:
 1. Run the Graphiti MCP server using the default HTTP transport:
 
 ```bash
-uv run main.py --group-id <your_group_id>
+uv run main.py
 ```
 
-Hint: specify a `group_id` to namespace graph data. If you do not specify a `group_id`, the server will use "main" as the group_id.
+Pass an explicit `group_id` or `group_ids` to each tool that reads or changes graph data.
 
 or
 
@@ -687,7 +702,7 @@ The Graphiti MCP Server uses HTTP transport (at endpoint `/mcp/`). Claude Deskto
 
 ## Requirements
 
-- Python 3.10 or higher
+- Python 3.11 or higher
 - OpenAI API key (for LLM operations and embeddings) or other LLM provider API keys
 - MCP-compatible client
 - Docker and Docker Compose (for the default FalkorDB combined container)

@@ -69,9 +69,10 @@ async def test_graphiti_init(graph_driver):
         ],
     )
 
-    results = await graphiti.search_(
+    results = await graphiti.search(
         query='Who is Tania',
-        search_filter=search_filter,
+        group_ids=['test_graphiti_init'],
+        search_filters=search_filter,
     )
 
     pretty_results = search_results_to_context_string(results)

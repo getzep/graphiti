@@ -19,7 +19,7 @@ limitations under the License.
 
 from contextlib import contextmanager
 from copy import deepcopy
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock
@@ -27,6 +27,8 @@ from unittest.mock import AsyncMock, MagicMock
 import numpy as np
 
 from graphiti_core.edges import EntityEdge, EpisodicEdge
+from graphiti_core.errors import NodeNotFoundError
+from graphiti_core.graphiti_types import GraphitiClients
 from graphiti_core.ingestion import phases
 from graphiti_core.ingestion.change_set import ChangeSet
 from graphiti_core.ingestion.config import ConcurrentIngestionConfig
@@ -36,12 +38,13 @@ from graphiti_core.nodes import EntityNode, EpisodeType, EpisodicNode
 from graphiti_core.tracer import Tracer, TracerSpan
 from graphiti_core.utils.bulk_utils import update_entity_edges_tx, update_entity_nodes_tx
 from graphiti_core.utils.maintenance.dedup_helpers import (
-    _identity_key_for_node,
-    _normalize_string_exact,
+    identity_key_for_node,
+    normalize_string_exact,
 )
+from tests.llm_runtime_helpers import make_llm_runtime
 
 GROUP = 'g'
-T0 = datetime(2026, 1, 1, tzinfo=timezone.utc)
+T0 = datetime(2026, 1, 1, tzinfo=UTC)
 T1 = T0 + timedelta(days=10)
 T2 = T0 + timedelta(days=20)
 
@@ -112,6 +115,18 @@ class FakeClock:
         self.now += seconds
 
 
+def slow_reader(h, clock, seconds: float):
+    class SlowReader:
+        def __getattr__(self, name):
+            return getattr(h.graph, name)
+
+        async def node_candidates(self, nodes, identity_properties=None):
+            clock.advance(seconds)
+            return await h.graph.node_candidates(nodes, identity_properties)
+
+    return SlowReader()
+
+
 class RecordingSpan(TracerSpan):
     def __init__(self, name: str):
         self.name = name
@@ -179,16 +194,14 @@ class FakeGraph:
         self.log.append('read:node_candidates')
         results = []
         for node in nodes:
-            key = _identity_key_for_node(node, identity_properties)
+            key = identity_key_for_node(node, identity_properties)
             candidates = []
             for stored in self.nodes.values():
                 if stored.uuid in self.hidden or stored.uuid == node.uuid:
                     continue
-                same_name = _normalize_string_exact(stored.name) == _normalize_string_exact(
-                    node.name
-                )
+                same_name = normalize_string_exact(stored.name) == normalize_string_exact(node.name)
                 same_key = (
-                    key is not None and _identity_key_for_node(stored, identity_properties) == key
+                    key is not None and identity_key_for_node(stored, identity_properties) == key
                 )
                 similar = cosine(stored.name_embedding, node.name_embedding) >= 0.6
                 if same_name or same_key or similar:
@@ -233,11 +246,19 @@ class FakeGraph:
             if uuid in self.nodes
         ]
 
-    async def episodes_by_uuids(self, uuids):
-        return [deepcopy(self.episodes[uuid]) for uuid in uuids if uuid in self.episodes]
+    async def episodes_by_uuids(self, uuids, group_id):
+        return [
+            deepcopy(self.episodes[uuid])
+            for uuid in uuids
+            if uuid in self.episodes and self.episodes[uuid].group_id == group_id
+        ]
 
-    async def edges_by_uuids(self, uuids):
-        return [deepcopy(self.edges[uuid]) for uuid in uuids if uuid in self.edges]
+    async def edges_by_uuids(self, uuids, group_id):
+        return [
+            deepcopy(self.edges[uuid])
+            for uuid in uuids
+            if uuid in self.edges and self.edges[uuid].group_id == group_id
+        ]
 
     # --- writes ------------------------------------------------------------------
 
@@ -270,7 +291,7 @@ class FakeGraph:
             if edge.source_node_uuid in self.nodes and edge.target_node_uuid in self.nodes:
                 self.edges[edge.uuid] = deepcopy(edge)
 
-    async def execute_write_with_timeout(self, graph_driver, timeout, func, /, *args, **kwargs):
+    async def execute_write(self, func, /, *args, timeout=None, **kwargs):
         self.write_timeouts.append(timeout)
         records = args[0]
         if func is update_entity_edges_tx:
@@ -331,12 +352,12 @@ class Harness:
         embedder = MagicMock()
         embedder.create_batch = AsyncMock(side_effect=lambda names: [X for _ in names])
         driver = MagicMock()
-        driver.graph_operations_interface = None
-        self.clients = SimpleNamespace(
+        self.clients = GraphitiClients.model_construct(
             driver=driver,
-            llm_client=llm_client,
+            llm_runtime=make_llm_runtime(llm_client),
             embedder=embedder,
             cross_encoder=MagicMock(),
+            tracer=self.tracer,
             max_coroutines=None,
         )
         self.graphiti = SimpleNamespace(
@@ -352,18 +373,51 @@ class Harness:
                 node.summary = f'{node.summary}+{episode.uuid}'
             return nodes
 
-        async def episodes_by_uuids(driver, uuids):
-            return [
+        async def episodes_by_uuids(driver, uuids, group_id=None, *, require_all=False):
+            episodes = [
                 deepcopy(self.graph.episodes[uuid]) for uuid in uuids if uuid in self.graph.episodes
             ]
+            if group_id is not None:
+                episodes = [episode for episode in episodes if episode.group_id == group_id]
+            found_uuids = {episode.uuid for episode in episodes}
+            if require_all and any(uuid not in found_uuids for uuid in uuids):
+                missing_uuid = next(uuid for uuid in uuids if uuid not in found_uuids)
+                raise NodeNotFoundError(missing_uuid)
+            return episodes
+
+        async def episode_by_uuid(driver, uuid, group_id=None):
+            episodes = await episodes_by_uuids(driver, [uuid], group_id)
+            if not episodes:
+                raise NodeNotFoundError(uuid)
+            return episodes[0]
+
+        async def get_saga_by_uuid(driver, uuid, group_id):
+            for saga in self.graph.sagas:
+                if saga.uuid == uuid and saga.group_id == group_id:
+                    return deepcopy(saga)
+            raise NodeNotFoundError(uuid)
+
+        async def save_saga(driver, saga):
+            self.graph.sagas = [item for item in self.graph.sagas if item.uuid != saga.uuid]
+            self.graph.sagas.append(deepcopy(saga))
+
+        driver.episode_node_ops = MagicMock()
+        driver.episode_node_ops.get_by_uuid = AsyncMock(side_effect=episode_by_uuid)
+        driver.episode_node_ops.get_by_uuids = AsyncMock(side_effect=episodes_by_uuids)
+        driver.saga_node_ops = MagicMock()
+        driver.saga_node_ops.get_by_uuid = AsyncMock(side_effect=get_saga_by_uuid)
+        driver.saga_node_ops.save = AsyncMock(side_effect=save_saga)
+        driver.next_episode_edge_ops = MagicMock()
+        driver.next_episode_edge_ops.save = AsyncMock()
+        driver.has_episode_edge_ops = MagicMock()
+        driver.has_episode_edge_ops.save = AsyncMock()
+        driver.entity_edge_ops = MagicMock()
+        driver.entity_edge_ops.load_embeddings = AsyncMock()
+        driver.execute_write = AsyncMock(side_effect=self.graph.execute_write)
 
         self.graphiti.retrieve_episodes = AsyncMock(return_value=[])
-        monkeypatch.setattr(EpisodicNode, 'get_by_uuids', episodes_by_uuids)
         self.extract_attributes = AsyncMock(side_effect=extract_attributes)
         monkeypatch.setattr(phases, 'add_nodes_and_edges_bulk', self.graph.add_nodes_and_edges_bulk)
-        monkeypatch.setattr(
-            phases, 'execute_write_with_timeout', self.graph.execute_write_with_timeout
-        )
         monkeypatch.setattr(phases, 'extract_attributes_from_nodes', self.extract_attributes)
 
     async def admit(self, unit_id: str, episode: EpisodicNode | None = None) -> AdmittedUnit:

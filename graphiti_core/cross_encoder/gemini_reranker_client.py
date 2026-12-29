@@ -49,6 +49,7 @@ class GeminiRerankerClient(CrossEncoderClient):
         self,
         config: LLMConfig | None = None,
         client: 'genai.Client | None' = None,
+        max_coroutines: int | None = None,
     ):
         """
         Initialize the GeminiRerankerClient with the provided configuration and client.
@@ -65,6 +66,7 @@ class GeminiRerankerClient(CrossEncoderClient):
             config = LLMConfig()
 
         self.config = config
+        self.max_coroutines = max_coroutines
         if client is None:
             self.client = genai.Client(api_key=config.api_key)
         else:
@@ -113,7 +115,8 @@ Provide only a number between 0 and 100 (no explanation, just the number):"""
                         ),
                     )
                     for prompt_messages in scoring_prompts
-                ]
+                ],
+                max_coroutines=self.max_coroutines,
             )
 
             # Extract scores and create results
