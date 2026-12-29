@@ -124,6 +124,28 @@ class TestGeminiClientGenerateResponse:
         mock_gemini_client.aio.models.generate_content.assert_called_once()
 
     @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        ('thoughts_token_count', 'expected_output_tokens'), [(50, 70), (None, 20)]
+    )
+    async def test_generate_response_counts_thinking_tokens_as_output(
+        self, gemini_client, mock_gemini_client, thoughts_token_count, expected_output_tokens
+    ):
+        mock_response = MagicMock()
+        mock_response.text = 'Test response text'
+        mock_response.candidates = []
+        mock_response.prompt_feedback = None
+        mock_response.usage_metadata.prompt_token_count = 10
+        mock_response.usage_metadata.candidates_token_count = 20
+        mock_response.usage_metadata.thoughts_token_count = thoughts_token_count
+        mock_gemini_client.aio.models.generate_content.return_value = mock_response
+
+        await gemini_client.generate_response([Message(role='user', content='Test message')])
+
+        usage = gemini_client.token_tracker.get_total_usage()
+        assert usage.input_tokens == 10
+        assert usage.output_tokens == expected_output_tokens
+
+    @pytest.mark.asyncio
     async def test_generate_response_with_structured_output(
         self, gemini_client, mock_gemini_client
     ):
