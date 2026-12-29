@@ -1225,3 +1225,33 @@ async def test_extract_attributes_preserves_prior_attributes_when_label_not_in_e
     )
 
     assert results[0].attributes == {'age': 30, 'city': 'New York'}
+
+
+@pytest.mark.parametrize(
+    ('existing_name', 'extracted_name'),
+    [
+        ('Visual C++', 'Visual C#'),
+        ('C++ developer', 'C# developer'),
+        ('C developer', 'C++ developer'),
+        ('Grade A-', 'Grade A+'),
+    ],
+)
+def test_fuzzy_path_defers_names_that_differ_in_a_symbol(existing_name, extracted_name):
+    existing = EntityNode(name=existing_name, group_id='group', labels=['Entity'])
+    extracted = EntityNode(name=extracted_name, group_id='group', labels=['Entity'])
+    state = DedupResolutionState(resolved_nodes=[None], uuid_map={}, unresolved_indices=[])
+
+    _resolve_with_similarity([extracted], build_candidate_indexes([existing]), state)
+
+    assert state.resolved_nodes == [None]
+    assert state.unresolved_indices == [0]
+
+
+def test_fuzzy_path_still_merges_punctuation_variants():
+    existing = EntityNode(name='Coca-Cola', group_id='group', labels=['Entity'])
+    extracted = EntityNode(name='Coca Cola', group_id='group', labels=['Entity'])
+    state = DedupResolutionState(resolved_nodes=[None], uuid_map={}, unresolved_indices=[])
+
+    _resolve_with_similarity([extracted], build_candidate_indexes([existing]), state)
+
+    assert state.resolved_nodes == [existing]
