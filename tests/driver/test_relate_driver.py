@@ -618,7 +618,7 @@ async def test_node_bfs_search_returns_each_node_once(driver: RelateDriver):
     filters = SearchFilters()
 
     found = await driver.search_ops.node_bfs_search(
-        driver, origins, filters, max_depth=1, group_ids=['g-bfs'], limit=3
+        driver, origins, filters, bfs_max_depth=1, group_ids=['g-bfs'], limit=3
     )
     found_via_utils = await utils_node_bfs_search(
         driver, origins, filters, 1, group_ids=['g-bfs'], limit=3
