@@ -1062,6 +1062,7 @@ async def test_remove_episode_keeps_entities_mentioned_by_concurrent_add(
         labels=['Entity', 'Person'],
         created_at=now,
         summary='Alice has marker OLD_MARKER',
+        attributes={'location': 'London'},
     )
     bob = EntityNode(
         name='Bob',
@@ -1149,6 +1150,7 @@ async def test_remove_episode_keeps_entities_mentioned_by_concurrent_add(
     async def add_after_count():
         await asyncio.wait_for(counted.wait(), timeout=30)
         try:
+            alice.attributes['location'] = 'Paris'
             await add_nodes_and_edges_bulk(
                 graph_driver,
                 [added_episode],
@@ -1187,6 +1189,7 @@ async def test_remove_episode_keeps_entities_mentioned_by_concurrent_add(
         graph_driver, alice.uuid, group_id=group_id
     )
     assert retrieved_alice.summary == 'Alice reviewed the report of Bob.'
+    assert retrieved_alice.attributes['location'] == 'Paris'
 
 
 @pytest.mark.asyncio
