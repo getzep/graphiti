@@ -194,7 +194,9 @@ class AnthropicClient(LLMClient):
             Exception: If an error occurs during the generation process.
         """
         system_message = '\n\n'.join(m.content for m in messages if m.role == 'system')
-        user_messages = [{'role': m.role, 'content': m.content} for m in messages if m.role != 'system']
+        user_messages = [
+            {'role': m.role, 'content': m.content} for m in messages if m.role != 'system'
+        ]
         user_messages_cast = typing.cast(list[MessageParam], user_messages)
 
         effective_model: str = model or self.model
