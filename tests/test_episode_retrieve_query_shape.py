@@ -59,3 +59,5 @@ async def test_retrieve_episodes_with_source_keeps_clauses_apart(ops_cls, saga):
     cypher = executor.queries[0]
     assert re.search(r'\$\w+AND\b', cypher) is None
     assert 'AND e.source = $source' in cypher
+    if ops_cls is FalkorEpisodeNodeOperations:
+        assert 'ORDER BY e.valid_at DESC, e.created_at DESC' in cypher
