@@ -1,72 +1,103 @@
-name: Setup Socket Firewall wrapper
-description: >
-  Installs Socket Firewall Enterprise wrapper mode and routes supported package
-  manager commands through sfw for subsequent bash steps. Soft-skips when no
-  API key is provided (fork PRs / public contributors).
+name: Setup Socket Firewall
+description: >-
+  Installs the selected Socket Firewall mode. The default auto mode preserves
+  the previous behavior: Enterprise with an API key, otherwise no firewall.
 
 inputs:
+  mode:
+    description: >-
+      Firewall mode: auto (preserves the previous API-key behavior), free (no API key),
+      enterprise (requires socket-api-key), or disabled (direct access).
+    required: false
+    default: auto
   socket-api-key:
-    description: >
-      Socket API key with packages and entitlements:list scopes. When empty
-      (typical for fork PRs), the action prints a notice and leaves package
-      managers unwrapped so the job still succeeds.
+    description: Socket API key. Required only in enterprise mode.
     required: false
     default: ''
-  sfw-download-url:
-    description: Download URL for the Linux sfw binary used by CI runners.
+  firewall-version:
+    description: Pinned Socket Firewall binary release.
     required: false
-    default: https://github.com/SocketDev/firewall-release/releases/latest/download/sfw-linux-x86_64
+    default: 1.16.1
 
 runs:
   using: composite
   steps:
-    - name: Install sfw
+    - name: Resolve Socket Firewall mode
+      id: resolve-mode
       shell: bash
       env:
-        SFW_DOWNLOAD_URL: ${{ inputs['sfw-download-url'] }}
+        SOCKET_FIREWALL_MODE_INPUT: ${{ inputs.mode }}
         SOCKET_API_KEY_INPUT: ${{ inputs['socket-api-key'] }}
       run: |
         set -euo pipefail
+        case "$SOCKET_FIREWALL_MODE_INPUT" in
+          auto)
+            # Preserve the former behavior: Enterprise when a key is supplied,
+            # otherwise skip Socket Firewall entirely.
+            if [ -n "$SOCKET_API_KEY_INPUT" ]; then
+              SOCKET_FIREWALL_MODE_INPUT=enterprise
+            else
+              SOCKET_FIREWALL_MODE_INPUT=disabled
+            fi
+            ;;
+        esac
 
-        if [ -z "$SOCKET_API_KEY_INPUT" ]; then
-          echo "SOCKET_FIREWALL_ENABLED=false" >> "$GITHUB_ENV"
-          echo "::notice::Socket Firewall skipped: socket-api-key is empty (fork PR or missing secret)."
-          exit 0
-        fi
+        case "$SOCKET_FIREWALL_MODE_INPUT" in
+          free)
+            echo "SOCKET_FIREWALL_ENABLED=true" >> "$GITHUB_ENV"
+            echo "SOCKET_FIREWALL_MODE=free" >> "$GITHUB_ENV"
+            echo "UV_NO_CACHE=1" >> "$GITHUB_ENV"
+            ;;
+          enterprise)
+            if [ -z "$SOCKET_API_KEY_INPUT" ]; then
+              echo "::error::Enterprise mode requires SOCKET_API_KEY."
+              exit 1
+            fi
+            echo "SOCKET_FIREWALL_ENABLED=true" >> "$GITHUB_ENV"
+            echo "SOCKET_FIREWALL_MODE=enterprise" >> "$GITHUB_ENV"
+            echo "UV_NO_CACHE=1" >> "$GITHUB_ENV"
+            {
+              echo "SOCKET_API_KEY<<EOF"
+              echo "$SOCKET_API_KEY_INPUT"
+              echo "EOF"
+            } >> "$GITHUB_ENV"
+            ;;
+          disabled)
+            echo "SOCKET_FIREWALL_ENABLED=false" >> "$GITHUB_ENV"
+            echo "SOCKET_FIREWALL_MODE=disabled" >> "$GITHUB_ENV"
+            echo "::notice::Socket Firewall is disabled by auto resolution or explicit selection."
+            ;;
+          *)
+            echo "::error::Invalid mode '$SOCKET_FIREWALL_MODE_INPUT'; expected auto, free, enterprise, or disabled."
+            exit 2
+            ;;
+        esac
+        echo "mode=$SOCKET_FIREWALL_MODE_INPUT" >> "$GITHUB_OUTPUT"
 
-        echo "SOCKET_FIREWALL_ENABLED=true" >> "$GITHUB_ENV"
+    - name: Install Socket Firewall Free
+      if: steps.resolve-mode.outputs.mode == 'free'
+      uses: SocketDev/action@9ba0dc64cc8718a5e775c1cbcad779f4788bf6a6 # v1.4.0
+      with:
+        mode: firewall-free
+        firewall-version: ${{ inputs.firewall-version }}
+        shims: 'false'
 
-        if ! command -v sfw >/dev/null 2>&1; then
-          mkdir -p "$RUNNER_TEMP/socket-firewall"
-          curl -fsSL "$SFW_DOWNLOAD_URL" -o "$RUNNER_TEMP/socket-firewall/sfw"
-          chmod +x "$RUNNER_TEMP/socket-firewall/sfw"
-          echo "$RUNNER_TEMP/socket-firewall" >> "$GITHUB_PATH"
-        fi
+    - name: Install Socket Firewall Enterprise
+      if: steps.resolve-mode.outputs.mode == 'enterprise'
+      uses: SocketDev/action@9ba0dc64cc8718a5e775c1cbcad779f4788bf6a6 # v1.4.0
+      with:
+        mode: firewall-enterprise
+        firewall-version: ${{ inputs.firewall-version }}
+        socket-token: ${{ inputs['socket-api-key'] }}
+        shims: 'false'
 
-    - name: Export Socket Firewall environment
+    - name: Configure Enterprise package registries
+      if: steps.resolve-mode.outputs.mode == 'enterprise'
       shell: bash
-      env:
-        SOCKET_API_KEY_INPUT: ${{ inputs['socket-api-key'] }}
       run: |
         set -euo pipefail
-
-        if [ -z "$SOCKET_API_KEY_INPUT" ]; then
-          exit 0
-        fi
-
-        {
-          echo "SOCKET_API_KEY<<EOF"
-          echo "$SOCKET_API_KEY_INPUT"
-          echo "EOF"
-          echo "CARGO_NET_GIT_FETCH_WITH_CLI=true"
-          echo "SFW_TELEMETRY_DISABLED=true"
-        } >> "$GITHUB_ENV"
-        # Auxiliary hosts package managers contact that sfw doesn't treat as
-        # registries by default (wrap = TLS-terminated passthrough, no package
-        # inspection). Keep in sync with zep-proprietary setup-socket-firewall.
-        #   storage.googleapis.com   - Go module zips served via proxy.golang.org
-        #   classic.yarnpkg.com      - Yarn classic version-check / metadata host
-        #   files.pythonhosted.org   - Python package files served by PyPI
+        echo "CARGO_NET_GIT_FETCH_WITH_CLI=true" >> "$GITHUB_ENV"
+        echo "SFW_TELEMETRY_DISABLED=true" >> "$GITHUB_ENV"
         extra="wrap:storage.googleapis.com,wrap:classic.yarnpkg.com,wrap:files.pythonhosted.org"
         if [ -n "${SFW_CUSTOM_REGISTRIES:-}" ]; then
           echo "SFW_CUSTOM_REGISTRIES=${SFW_CUSTOM_REGISTRIES},${extra}" >> "$GITHUB_ENV"
@@ -74,17 +105,13 @@ runs:
           echo "SFW_CUSTOM_REGISTRIES=${extra}" >> "$GITHUB_ENV"
         fi
 
-    - name: Configure bash wrapper functions
+    - name: Configure package-manager wrappers
+      if: steps.resolve-mode.outputs.mode != 'disabled'
       shell: bash
       env:
-        SOCKET_API_KEY_INPUT: ${{ inputs['socket-api-key'] }}
+        SOCKET_FIREWALL_MODE_INPUT: ${{ steps.resolve-mode.outputs.mode }}
       run: |
         set -euo pipefail
-
-        if [ -z "$SOCKET_API_KEY_INPUT" ]; then
-          exit 0
-        fi
-
         mkdir -p "$RUNNER_TEMP/socket-firewall"
         wrapper_file="$RUNNER_TEMP/socket-firewall/bash_env"
         cat > "$wrapper_file" <<'EOF'
@@ -116,6 +143,11 @@ runs:
             esac
           }
           cargo() { command sfw cargo "$@"; }
+        fi
+        EOF
+        if [ "$SOCKET_FIREWALL_MODE_INPUT" = "enterprise" ]; then
+          cat >> "$wrapper_file" <<'EOF'
+        if command -v sfw >/dev/null 2>&1; then
           go() {
             case "${1:-}:${2:-}" in
               get:*|install:*|mod:download|mod:tidy|work:sync) command sfw go "$@" ;;
@@ -129,5 +161,5 @@ runs:
           dotnet() { command sfw dotnet "$@"; }
         fi
         EOF
-
+        fi
         echo "BASH_ENV=$wrapper_file" >> "$GITHUB_ENV"
