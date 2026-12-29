@@ -586,7 +586,7 @@ async def test_edge_crud_and_embeddings(driver: RelateDriver):
 
 async def test_node_bfs_search_returns_each_node_once(driver: RelateDriver):
     """Three origins reach `hub`, so the variable-length MATCH gives three rows for it."""
-    now = datetime(2026, 1, 4, 12, 0, tzinfo=timezone.utc)
+    now = datetime(2026, 1, 4, 12, 0, tzinfo=UTC)
     names = ['origin_1', 'origin_2', 'origin_3', 'origin_4', 'leaf', 'hub', 'other']
     nodes = {
         name: EntityNode(uuid=f'bfs-{name}', name=name, group_id='g-bfs', created_at=now)
