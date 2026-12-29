@@ -5,7 +5,7 @@ queries replace every property of the relationship (`SET e = $edge_data`), so a
 field that the payload leaves out is erased from a stored edge.
 """
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
 
 import pytest
@@ -17,7 +17,7 @@ from graphiti_core.driver.operations.entity_edge_ops import EntityEdgeOperations
 from graphiti_core.driver.query_executor import QueryExecutor
 from graphiti_core.edges import EntityEdge
 
-REFERENCE_TIME = datetime(2024, 12, 9, tzinfo=timezone.utc)
+REFERENCE_TIME = datetime(2024, 12, 9, tzinfo=UTC)
 
 ENTITY_EDGE_OPS = [
     Neo4jEntityEdgeOperations,
