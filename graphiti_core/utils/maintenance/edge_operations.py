@@ -469,6 +469,9 @@ async def gather_edge_candidates(
     return list(zip(related_edges_lists, invalidation_edges_lists, strict=True))
 
 
+EdgeIdentity = tuple[str, str, str, datetime | None, datetime | None, datetime | None]
+
+
 async def resolve_extracted_edges(
     clients: GraphitiClients,
     extracted_edges: list[EntityEdge],
@@ -565,7 +568,7 @@ async def resolve_extracted_edges(
             edge_types_lst.append(matching_types)
 
     # Fast path: deduplicate same-direction and same-type reverse-direction matches
-    seen: dict[tuple[str, str, str], EntityEdge] = {}
+    seen: dict[EdgeIdentity, EntityEdge] = {}
     deduplicated_edges: list[EntityEdge] = []
     deduplicated_edge_types: list[dict[str, type[BaseModel]]] = []
 
@@ -673,7 +676,7 @@ async def resolve_extracted_edges(
 
 
 def find_exact_duplicate_edge(
-    edge: EntityEdge, seen: dict[tuple[str, str, str], EntityEdge]
+    edge: EntityEdge, seen: dict[EdgeIdentity, EntityEdge]
 ) -> EntityEdge | None:
     """Return the earlier edge that `edge` duplicates, or add `edge` to `seen`.
 
@@ -681,19 +684,18 @@ def find_exact_duplicate_edge(
     same target, and the same normalized fact. It is also a duplicate when the two
     have opposite directions, the same normalized fact, and the same name.
     """
-    key = (
-        edge.source_node_uuid,
-        edge.target_node_uuid,
+    reference = edge.reference_time if edge.valid_at is None and edge.invalid_at is None else None
+    occurrence = (
         normalize_string_exact(edge.fact),
+        ensure_utc(edge.valid_at),
+        ensure_utc(edge.invalid_at),
+        ensure_utc(reference),
     )
+    key = (edge.source_node_uuid, edge.target_node_uuid, *occurrence)
     if key in seen:
         return seen[key]
 
-    reverse_key = (
-        edge.target_node_uuid,
-        edge.source_node_uuid,
-        normalize_string_exact(edge.fact),
-    )
+    reverse_key = (edge.target_node_uuid, edge.source_node_uuid, *occurrence)
     reverse_edge = seen.get(reverse_key)
     if reverse_edge is not None and reverse_edge.name == edge.name:
         return reverse_edge
@@ -902,6 +904,23 @@ async def _extract_edge_timestamps(
         logger.warning('Failed to extract timestamps for edge %s', edge.uuid, exc_info=True)
 
 
+def _can_share_temporal_identity(left: EntityEdge, right: EntityEdge) -> bool:
+    """Reject duplicate identities for separate or unplaceable bounded intervals.
+
+    Facts occupy half-open valid-time intervals. Equal wording does not make
+    two occurrences separated by a known end the same occurrence. An unknown
+    start cannot establish overlap with an ended fact. Overlapping and wholly
+    undated facts retain the existing semantic duplicate-detection behavior.
+    """
+    left_start, left_end = ensure_utc(left.valid_at), ensure_utc(left.invalid_at)
+    right_start, right_end = ensure_utc(right.valid_at), ensure_utc(right.invalid_at)
+    if (left_start, left_end) == (right_start, right_end):
+        return True
+    if left_end is not None and (right_start is None or left_end <= right_start):
+        return False
+    return not (right_end is not None and (left_start is None or right_end <= left_start))
+
+
 async def resolve_extracted_edge(
     clients: GraphitiClients,
     extracted_edge: EntityEdge,
@@ -968,6 +987,7 @@ async def decide_edge_against_candidates(
             edge.source_node_uuid == extracted_edge.source_node_uuid
             and edge.target_node_uuid == extracted_edge.target_node_uuid
             and normalize_string_exact(edge.fact) == normalized_fact
+            and _can_share_temporal_identity(edge, extracted_edge)
         ):
             return EdgeDecision(exact_match=edge)
 
@@ -1019,7 +1039,12 @@ async def decide_edge_against_candidates(
             len(related_edges) - 1,
         )
 
-    duplicate_fact_ids: list[int] = [i for i in duplicate_facts if 0 <= i < len(related_edges)]
+    duplicate_fact_ids: list[int] = [
+        i
+        for i in duplicate_facts
+        if 0 <= i < len(related_edges)
+        and _can_share_temporal_identity(related_edges[i], extracted_edge)
+    ]
 
     # Process contradicted facts (continuous indexing across both lists)
     contradicted_facts: list[int] = response_object.contradicted_facts
@@ -1140,7 +1165,17 @@ async def _dedupe_extracted_edge(
 
         await _extract_edge_timestamps(extracted_edge, episode, clients=clients)
 
+        if extracted_edge.invalid_at is not None and extracted_edge.expired_at is None:
+            extracted_edge.expired_at = utc_now()
         return extracted_edge, [], None
+
+    needs_dates = (
+        extracted_edge.valid_at is None
+        and extracted_edge.invalid_at is None
+        and any(edge.invalid_at is not None for edge in related_edges)
+    )
+    if needs_dates:
+        await _extract_edge_timestamps(extracted_edge, episode, clients=clients)
 
     decision = await decide_edge_against_candidates(
         extracted_edge, related_edges, existing_edges, clients=clients
@@ -1175,7 +1210,7 @@ async def _dedupe_extracted_edge(
         resolved_edge.attributes = {}
 
     # Extract timestamps for new edges (duplicated edges retain their existing timestamps)
-    if resolved_edge.uuid == extracted_edge.uuid:
+    if resolved_edge.uuid == extracted_edge.uuid and not needs_dates:
         await _extract_edge_timestamps(resolved_edge, episode, clients=clients)
 
     end = time()
