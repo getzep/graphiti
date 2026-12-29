@@ -783,6 +783,10 @@ def apply_temporal_invalidation(
     if resolved_edge.invalid_at and not resolved_edge.expired_at:
         resolved_edge.expired_at = now
 
+    # Only a stated end can make this a temporary override. A later fact can
+    # cap a permanent backfill after it has closed earlier contradictions.
+    invalidated = resolve_edge_contradictions(resolved_edge, invalidation_candidates)
+
     # A candidate that starts later supersedes this edge, so expire this one instead.
     if resolved_edge.expired_at is None:
         invalidation_candidates.sort(key=lambda c: (c.valid_at is None, ensure_utc(c.valid_at)))
@@ -798,7 +802,7 @@ def apply_temporal_invalidation(
                 resolved_edge.expired_at = now
                 break
 
-    return resolve_edge_contradictions(resolved_edge, invalidation_candidates)
+    return invalidated
 
 
 def resolve_edge_contradictions(
