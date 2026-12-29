@@ -52,6 +52,7 @@ def _fuzzy(existing_name: str, extracted_name: str) -> DedupResolutionState:
         ('Service Bulletin SB-2024-001 Rev 1', 'Service Bulletin SB-2024-001 Rev 2'),
         ('Safety Directive SD-2024-0031', 'Safety Directive SD-2024-0032'),
         (_LONG_NAME.format('SR-2023-052'), _LONG_NAME.format('SR-2023-053')),
+        (_LONG_NAME.format('Firmware 1.23'), _LONG_NAME.format('Firmware 12.3')),
     ],
 )
 def test_fuzzy_path_defers_differently_numbered_names_to_llm(existing_name, extracted_name):

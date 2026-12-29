@@ -440,12 +440,13 @@ def _resolve_with_similarity(
                 best_candidate = indexes.nodes_by_uuid.get(candidate_id)
 
         if best_candidate is not None and best_score >= FUZZY_JACCARD_THRESHOLD:
-            # Permit a split identifier when removing separators yields the same
-            # name. Different numbers still require a model decision.
+            # Allow an identifier split by hyphens or spaces, but preserve
+            # decimal boundaries so 1.23 and 12.3 remain distinct versions.
             candidate_name = normalize_name_for_fuzzy(best_candidate.name)
-            if normalized_fuzzy.replace(' ', '') != candidate_name.replace(
-                ' ', ''
-            ) and numeric_tokens(normalized_fuzzy) != numeric_tokens(candidate_name):
+            if numeric_tokens(normalized_fuzzy) != numeric_tokens(candidate_name) and (
+                re.sub(r'[-\s]', '', node.name.casefold())
+                != re.sub(r'[-\s]', '', best_candidate.name.casefold())
+            ):
                 state.unresolved_indices.append(idx)
                 continue
             best_candidate = promote_resolved_node(node, best_candidate, entity_types)
