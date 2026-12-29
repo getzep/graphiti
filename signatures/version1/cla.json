@@ -2175,6 +2175,106 @@
       "created_at": "2026-12-18T02:17:27Z",
       "repoId": 840056306,
       "pullRequestNo": 2185
+    },
+    {
+      "name": "MEGH06",
+      "email": "meghdave2006@gmail.com",
+      "accountType": "personal",
+      "id": 174952376,
+      "comment_id": 7873378912,
+      "created_at": "2026-12-19T19:31:59Z",
+      "repoId": 840056306,
+      "pullRequestNo": 2344
+    },
+    {
+      "name": "jlx1999s",
+      "email": "jlx1999s@gmail.com",
+      "accountType": "personal",
+      "id": 53565235,
+      "comment_id": 7908540246,
+      "created_at": "2026-12-21T10:05:26Z",
+      "repoId": 840056306,
+      "pullRequestNo": 2362
+    },
+    {
+      "name": "rezian33",
+      "email": "rezian33@users.noreply.github.com",
+      "accountType": "personal",
+      "id": 285613989,
+      "comment_id": 8026597739,
+      "created_at": "2026-12-24T08:29:25Z",
+      "repoId": 840056306,
+      "pullRequestNo": 2384
+    },
+    {
+      "name": "CJstate",
+      "email": "1507965754@qq.com",
+      "accountType": "personal",
+      "id": 142857225,
+      "comment_id": 8059577502,
+      "created_at": "2026-12-25T07:21:57Z",
+      "repoId": 840056306,
+      "pullRequestNo": 2333
+    },
+    {
+      "name": "gauravch-code",
+      "email": "gaurav.pvt25@gmail.com",
+      "accountType": "personal",
+      "id": 180489802,
+      "comment_id": 8132314844,
+      "created_at": "2026-12-27T22:42:24Z",
+      "repoId": 840056306,
+      "pullRequestNo": 2338
+    },
+    {
+      "name": "tsumon",
+      "email": "tsumonlim2016@gmail.com",
+      "accountType": "personal",
+      "id": 47944351,
+      "comment_id": 8133174986,
+      "created_at": "2026-12-27T23:27:37Z",
+      "repoId": 840056306,
+      "pullRequestNo": 2398
+    },
+    {
+      "name": "harish-nair-ai",
+      "email": "harish.nair.ai@gmail.com",
+      "accountType": "personal",
+      "id": 289446890,
+      "comment_id": 8140731725,
+      "created_at": "2026-12-28T05:50:38Z",
+      "repoId": 840056306,
+      "pullRequestNo": 2395
+    },
+    {
+      "name": "olijacklu",
+      "email": "olijacklu@gmail.com",
+      "accountType": "personal",
+      "id": 125984975,
+      "comment_id": 8152044036,
+      "created_at": "2026-12-28T13:36:48Z",
+      "repoId": 840056306,
+      "pullRequestNo": 2406
+    },
+    {
+      "name": "Youngboy01",
+      "email": "mitukhandal01@gmail.com",
+      "accountType": "personal",
+      "id": 146801555,
+      "comment_id": 8180038920,
+      "created_at": "2026-12-29T08:52:12Z",
+      "repoId": 840056306,
+      "pullRequestNo": 2341
+    },
+    {
+      "name": "achrafmarmoul-oss",
+      "email": "achraf.mamroul@gmail.com",
+      "accountType": "personal",
+      "id": 374373471,
+      "comment_id": 8182321312,
+      "created_at": "2026-12-29T10:23:28Z",
+      "repoId": 840056306,
+      "pullRequestNo": 2412
     }
   ]
 }
