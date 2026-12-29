@@ -469,7 +469,7 @@ async def gather_edge_candidates(
     return list(zip(related_edges_lists, invalidation_edges_lists, strict=True))
 
 
-EdgeIdentity = tuple[str, str, str, datetime | None, datetime | None, datetime | None]
+EdgeIdentity = tuple[str, str, str, bool, datetime | None, datetime | None, datetime | None]
 
 
 async def resolve_extracted_edges(
@@ -684,21 +684,29 @@ def find_exact_duplicate_edge(
     same target, and the same normalized fact. It is also a duplicate when the two
     have opposite directions, the same normalized fact, and the same name.
     """
+    # Dated, ongoing restatements overlap regardless of their start dates.
+    # Preserve bounded intervals and the source clock for unresolved dates.
+    ongoing = edge.valid_at is not None and edge.invalid_at is None
     reference = edge.reference_time if edge.valid_at is None and edge.invalid_at is None else None
     occurrence = (
         normalize_string_exact(edge.fact),
-        ensure_utc(edge.valid_at),
+        ongoing,
+        None if ongoing else ensure_utc(edge.valid_at),
         ensure_utc(edge.invalid_at),
         ensure_utc(reference),
     )
     key = (edge.source_node_uuid, edge.target_node_uuid, *occurrence)
-    if key in seen:
-        return seen[key]
-
-    reverse_key = (edge.target_node_uuid, edge.source_node_uuid, *occurrence)
-    reverse_edge = seen.get(reverse_key)
-    if reverse_edge is not None and reverse_edge.name == edge.name:
-        return reverse_edge
+    earlier = seen.get(key)
+    if earlier is None:
+        reverse = seen.get((edge.target_node_uuid, edge.source_node_uuid, *occurrence))
+        if reverse is not None and reverse.name == edge.name:
+            earlier = reverse
+    if earlier is not None:
+        if ongoing:
+            starts = (ensure_utc(earlier.valid_at), ensure_utc(edge.valid_at))
+            earlier.valid_at = min(start for start in starts if start is not None)
+        earlier.episodes.extend(uuid for uuid in edge.episodes if uuid not in earlier.episodes)
+        return earlier
 
     seen[key] = edge
     return None

@@ -1059,7 +1059,6 @@ def _remap_edges(final: ChangeSet, report: dict[str, float]) -> None:
         if earlier is None:
             survivors.append(edge)
             continue
-        earlier.episodes.extend(uuid for uuid in edge.episodes if uuid not in earlier.episodes)
         replaced[edge.uuid] = earlier.uuid
     final.create_edges = survivors
     _replace_entity_edges(final, replaced, dropped)
