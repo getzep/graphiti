@@ -1309,12 +1309,14 @@ async def _llm_verdict(monkeypatch, existing_name: str, extracted_name: str):
     [('AD 2025-0125', 'AD 2025-0124'), ('SR-2023-008', 'SR-2023-004')],
 )
 async def test_resolve_with_llm_vetoes_merge_when_numbers_contradict(
-    monkeypatch, existing_name, extracted_name
+    monkeypatch, existing_name, extracted_name, caplog
 ):
     _, extracted, state = await _llm_verdict(monkeypatch, existing_name, extracted_name)
 
     assert state.resolved_nodes[0].uuid == extracted.uuid
     assert state.duplicate_pairs == []
+    assert existing_name not in caplog.text
+    assert extracted_name not in caplog.text
 
 
 @pytest.mark.asyncio

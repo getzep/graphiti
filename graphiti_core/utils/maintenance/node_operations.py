@@ -806,10 +806,9 @@ async def _resolve_with_llm(
             extracted_node.name, candidates_by_id[duplicate_candidate_id].name
         ):
             logger.warning(
-                'Vetoed LLM duplicate verdict: %r and %r carry different numbers; '
-                'keeping them as separate nodes.',
-                extracted_node.name,
-                candidates_by_id[duplicate_candidate_id].name,
+                'Vetoed duplicate match for extracted index %d and candidate %d due to conflicting numbers',
+                original_index,
+                duplicate_candidate_id,
             )
             resolved_node = extracted_node
         elif duplicate_candidate_id in candidates_by_id:
