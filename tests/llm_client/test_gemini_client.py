@@ -19,6 +19,7 @@ limitations under the License.
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
+from google.genai import types
 from pydantic import BaseModel
 
 from graphiti_core.llm_client.config import LLMConfig, ModelSize
@@ -305,6 +306,26 @@ class TestGeminiClientGenerateResponse:
             await gemini_client.generate_response(messages)
 
         # Should only be called once (no retries for safety blocks)
+        assert mock_gemini_client.aio.models.generate_content.call_count == 1
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize('reason', ['RECITATION', 'BLOCKLIST', 'PROHIBITED_CONTENT', 'SPII'])
+    async def test_blocked_finish_reason_not_retried(
+        self, gemini_client, mock_gemini_client, reason
+    ):
+        """Test that other content-filter finish reasons are raised like SAFETY, not retried."""
+        mock_response = MagicMock()
+        mock_response.candidates = [
+            types.Candidate(finish_reason=types.FinishReason(reason), index=0)
+        ]
+        mock_response.prompt_feedback = None
+        mock_response.text = None
+        mock_gemini_client.aio.models.generate_content.return_value = mock_response
+
+        messages = [Message(role='user', content='Test message')]
+        with pytest.raises(Exception, match=f'Response blocked by Gemini: finish_reason {reason}'):
+            await gemini_client.generate_response(messages, response_model=ResponseModel)
+
         assert mock_gemini_client.aio.models.generate_content.call_count == 1
 
     @pytest.mark.asyncio
