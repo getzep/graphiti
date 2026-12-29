@@ -91,7 +91,10 @@ def _name_entropy(normalized_name: str) -> float:
 
 def numeric_tokens(normalized_name: str) -> tuple[str, ...]:
     """The digit runs of a name, in order: identifiers, amendment and revision numbers."""
-    return tuple(re.findall(r'[0-9]+', normalized_name))
+    return tuple(
+        ''.join(str(unicodedata.decimal(ch)) for ch in run)
+        for run in re.findall(r'\d+', normalized_name)
+    )
 
 
 def numbers_conflict(name_a: str, name_b: str) -> bool:
@@ -105,6 +108,9 @@ def numbers_conflict(name_a: str, name_b: str) -> bool:
     runs_a = numeric_tokens(normalize_name_for_fuzzy(name_a))
     runs_b = numeric_tokens(normalize_name_for_fuzzy(name_b))
     if not runs_a or not runs_b or ''.join(runs_a) == ''.join(runs_b):
+        return False
+    # A model can recognize a year placed before or after a form number.
+    if sorted(runs_a) == sorted(runs_b):
         return False
     shorter, longer = sorted((runs_a, runs_b), key=len)
     width = len(shorter)
@@ -434,10 +440,12 @@ def _resolve_with_similarity(
                 best_candidate = indexes.nodes_by_uuid.get(candidate_id)
 
         if best_candidate is not None and best_score >= FUZZY_JACCARD_THRESHOLD:
-            # A shared prefix keeps Jaccard high for names that differ only in a number
-            # (SR-2023-052 vs SR-2023-053): any difference in the digit runs goes to the LLM.
-            if numeric_tokens(normalized_fuzzy) != numeric_tokens(
-                normalize_name_for_fuzzy(best_candidate.name)
+            # Permit a split identifier when removing separators yields the same
+            # name. Different numbers still require a model decision.
+            candidate_name = normalize_name_for_fuzzy(best_candidate.name)
+            if (
+                normalized_fuzzy.replace(' ', '') != candidate_name.replace(' ', '')
+                and numeric_tokens(normalized_fuzzy) != numeric_tokens(candidate_name)
             ):
                 state.unresolved_indices.append(idx)
                 continue

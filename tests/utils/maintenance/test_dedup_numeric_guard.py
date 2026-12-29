@@ -91,3 +91,19 @@ def test_fuzzy_path_still_merges_a_same_number_variant():
 def test_numbers_conflict(name_a, name_b, conflict):
     assert numbers_conflict(name_a, name_b) is conflict
     assert numbers_conflict(name_b, name_a) is conflict
+
+
+def test_unicode_decimal_identifiers():
+    assert numbers_conflict('Form １２', 'Form １３')
+    assert not numbers_conflict('Form １２', 'Form 12')
+    assert _fuzzy(_LONG_NAME.format('１２'), _LONG_NAME.format('１３')).unresolved_indices == [0]
+
+
+def test_reformatted_identifier_keeps_fuzzy_match():
+    assert _fuzzy(
+        _LONG_NAME.format('AD 2025-0124'), _LONG_NAME.format('AD 20250124')
+    ).resolved_nodes[0]
+
+
+def test_reordered_numbers_permit_model_match():
+    assert not numbers_conflict('2024 Form 1040', 'Form 1040 (2024)')
