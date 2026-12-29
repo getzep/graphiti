@@ -533,10 +533,10 @@ class DatabaseDriverFactory:
                 # Check for environment variable overrides (for CI/CD compatibility)
                 import os
 
-                uri = os.environ.get('NEO4J_URI', neo4j_config.uri)
+                uri = os.environ.get('NEO4J_URI') or neo4j_config.uri
                 username = os.environ.get('NEO4J_USER', neo4j_config.username)
                 password = os.environ.get('NEO4J_PASSWORD', neo4j_config.password)
-                database = os.environ.get('NEO4J_DATABASE', neo4j_config.database)
+                database = os.environ.get('NEO4J_DATABASE') or neo4j_config.database
 
                 return {
                     'uri': uri,
@@ -564,10 +564,10 @@ class DatabaseDriverFactory:
                 import os
                 from urllib.parse import urlparse
 
-                uri = os.environ.get('FALKORDB_URI', falkor_config.uri)
+                uri = os.environ.get('FALKORDB_URI') or falkor_config.uri
                 username = os.environ.get('FALKORDB_USERNAME')
                 password = os.environ.get('FALKORDB_PASSWORD', falkor_config.password)
-                database = os.environ.get('FALKORDB_DATABASE', falkor_config.database)
+                database = os.environ.get('FALKORDB_DATABASE') or falkor_config.database
 
                 # Parse the URI to extract host and port
                 parsed = urlparse(uri)
