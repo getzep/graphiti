@@ -443,10 +443,9 @@ def _resolve_with_similarity(
             # Permit a split identifier when removing separators yields the same
             # name. Different numbers still require a model decision.
             candidate_name = normalize_name_for_fuzzy(best_candidate.name)
-            if (
-                normalized_fuzzy.replace(' ', '') != candidate_name.replace(' ', '')
-                and numeric_tokens(normalized_fuzzy) != numeric_tokens(candidate_name)
-            ):
+            if normalized_fuzzy.replace(' ', '') != candidate_name.replace(
+                ' ', ''
+            ) and numeric_tokens(normalized_fuzzy) != numeric_tokens(candidate_name):
                 state.unresolved_indices.append(idx)
                 continue
             best_candidate = promote_resolved_node(node, best_candidate, entity_types)
