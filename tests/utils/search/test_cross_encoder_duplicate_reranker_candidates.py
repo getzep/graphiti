@@ -189,3 +189,10 @@ async def test_community_cross_encoder_keeps_same_name_and_deduplicates_candidat
     assert cross_encoder.calls == [['Team', 'Other']]
     assert [community.uuid for community in communities] == ['team-1', 'team-2', 'other']
     assert scores == [0.6, 0.6, 0.1]
+
+
+@pytest.mark.parametrize(('score', 'threshold'), [(float('nan'), 0.0), (1.0, float('nan'))])
+def test_unordered_scores_do_not_pass_threshold(score, threshold):
+    assert search_module._expand_ranked_passages(
+        [('text', score)], {'text': ['a', 'b']}, threshold
+    ) == ([], [])

@@ -92,7 +92,7 @@ def _expand_ranked_passages(
     uuids: list[str] = []
     scores: list[float] = []
     for passage, score in ranked_passages:
-        if score < min_score:
+        if not score >= min_score:
             continue
         for uuid in passage_to_uuids.get(passage, []):
             uuids.append(uuid)
