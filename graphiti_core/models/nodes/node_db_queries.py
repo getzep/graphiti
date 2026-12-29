@@ -105,7 +105,7 @@ EPISODIC_NODE_RETURN_NEPTUNE = """
     e.group_id AS group_id,
     e.source_description AS source_description,
     e.source AS source,
-    split(e.entity_edges, ",") AS entity_edges,
+    [x IN split(e.entity_edges, "|") WHERE x <> "" | x] AS entity_edges,
     e.episode_metadata AS episode_metadata
 """
 
