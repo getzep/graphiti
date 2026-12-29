@@ -92,7 +92,7 @@ def handle_multiple_group_ids(func: F) -> F:
                 return await func(*bound.args, **bound.kwargs)
 
             results = await semaphore_gather(
-                *[execute_for_group(gid) for gid in group_ids],
+                *[execute_for_group(gid) for gid in dict.fromkeys(group_ids)],
                 max_coroutines=getattr(self, 'max_coroutines', None),
             )
 

@@ -181,3 +181,6 @@ async def test_falkor_multi_group_retrieve_episodes_applies_last_n_to_the_merge(
 
     assert [episode.name for episode in two] == ['a5', 'b6']
     assert [episode.name for episode in default] == ['b4', 'a5', 'b6']
+
+    repeated = await host.retrieve_episodes(reference_time, last_n=2, group_ids=['a', 'b', 'b'])
+    assert repeated == two
