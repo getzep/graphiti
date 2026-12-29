@@ -135,9 +135,29 @@ async def test_batch_preserves_reference_until_dates_are_known(monkeypatch, epis
     assert invalidated == []
 
 
-async def run_batch(monkeypatch, episode, edges):
+@pytest.mark.parametrize('reverse', [False, True])
+async def test_batch_checks_stored_end_before_merging_ongoing_facts(monkeypatch, episode, reverse):
+    old = fact(0, 5)
+    early, late = fact(1, None), fact(10, None)
+    early.episodes = ['early']
+    late.episodes = ['late']
+    edges = [late, early] if reverse else [early, late]
+    resolved, _, new = await run_batch(monkeypatch, episode, edges, [old])
+    assert {edge.uuid for edge in resolved} == {old.uuid, late.uuid}
+    assert new == [late]
+    assert 'early' in old.episodes and 'late' not in old.episodes
+
+
+async def run_batch(monkeypatch, episode, edges, stored=None):
     client = MagicMock()
-    client.generate_response = AsyncMock(return_value={'valid_at': None, 'invalid_at': None})
+    client.generate_response = AsyncMock(
+        return_value={
+            'duplicate_facts': [],
+            'contradicted_facts': [],
+            'valid_at': None,
+            'invalid_at': None,
+        }
+    )
     clients = make_clients_for(client, driver=MagicMock(), embedder=MagicMock())
     nodes = [
         EntityNode(uuid='person', name='Kiran', group_id='temporal-test'),
@@ -146,7 +166,7 @@ async def run_batch(monkeypatch, episode, edges):
     monkeypatch.setattr(
         ops,
         'gather_edge_candidates',
-        AsyncMock(side_effect=lambda clients, candidates: [([], []) for _ in candidates]),
+        AsyncMock(side_effect=lambda clients, candidates: [(stored or [], []) for _ in candidates]),
     )
     monkeypatch.setattr(ops, 'create_entity_edge_embeddings', AsyncMock(return_value=None))
     return await ops.resolve_extracted_edges(clients, edges, episode, nodes, {}, {})

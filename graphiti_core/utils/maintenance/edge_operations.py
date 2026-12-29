@@ -573,7 +573,7 @@ async def resolve_extracted_edges(
     deduplicated_edge_types: list[dict[str, type[BaseModel]]] = []
 
     for edge, matching_edge_types in zip(extracted_edges, edge_types_lst, strict=True):
-        if find_exact_duplicate_edge(edge, seen) is not None:
+        if find_exact_duplicate_edge(edge, seen, match_start=True) is not None:
             continue
 
         deduplicated_edges.append(edge)
@@ -636,32 +636,36 @@ async def resolve_extracted_edges(
     resolved_edges: list[EntityEdge] = []
     invalidated_edges: list[EntityEdge] = []
     new_edges: list[EntityEdge] = []
-    for extracted_edge, (resolved_edge, _duplicates, _candidates) in zip(
+    # A stored fact can end between two otherwise identical assertions. Only
+    # combine their starts after both have resolved against the stored history.
+    seen.clear()
+    for extracted_edge, (resolved_edge, _duplicates, candidates) in zip(
         extracted_edges, dedupe_results, strict=True
     ):
-        resolved_edges.append(resolved_edge)
+        invalidated = []
+        if candidates is not None:
+            had_end_date = resolved_edge.invalid_at is not None
+            invalidated = apply_temporal_invalidation(resolved_edge, candidates)
+            invalidated_edges.extend(invalidated)
+            if trace is not None:
+                trace.mark_ended_as_candidate(invalidated)
+                if not had_end_date and resolved_edge.invalid_at is not None:
+                    trace.ended_by_candidate.add(resolved_edge.uuid)
 
-        # Track edges that are new (not duplicates of existing edges)
-        # An edge is new if the resolved edge UUID matches the extracted edge UUID
+        earlier = None
         if resolved_edge.uuid == extracted_edge.uuid:
-            new_edges.append(resolved_edge)
+            if resolved_edge.valid_at is not None and resolved_edge.invalid_at is None:
+                earlier = find_exact_duplicate_edge(resolved_edge, seen)
+            if earlier is None:
+                new_edges.append(resolved_edge)
+        if earlier is None:
+            resolved_edges.append(resolved_edge)
+        if invalidated_by is not None:
+            for edge in invalidated:
+                invalidated_by.setdefault(edge.uuid, []).append((earlier or resolved_edge).uuid)
 
     logger.debug(f'Resolved edges: {[e.uuid for e in resolved_edges]}')
     logger.debug(f'New edges (non-duplicates): {[e.uuid for e in new_edges]}')
-
-    for resolved_edge, _duplicates, candidates in dedupe_results:
-        if candidates is None:
-            continue
-        had_end_date = resolved_edge.invalid_at is not None
-        invalidated = apply_temporal_invalidation(resolved_edge, candidates)
-        invalidated_edges.extend(invalidated)
-        if trace is not None:
-            trace.mark_ended_as_candidate(invalidated)
-            if not had_end_date and resolved_edge.invalid_at is not None:
-                trace.ended_by_candidate.add(resolved_edge.uuid)
-        if invalidated_by is not None:
-            for edge in invalidated:
-                invalidated_by.setdefault(edge.uuid, []).append(resolved_edge.uuid)
 
     await semaphore_gather(
         create_entity_edge_embeddings(embedder, resolved_edges),
@@ -676,7 +680,7 @@ async def resolve_extracted_edges(
 
 
 def find_exact_duplicate_edge(
-    edge: EntityEdge, seen: dict[EdgeIdentity, EntityEdge]
+    edge: EntityEdge, seen: dict[EdgeIdentity, EntityEdge], *, match_start: bool = False
 ) -> EntityEdge | None:
     """Return the earlier edge that `edge` duplicates, or add `edge` to `seen`.
 
@@ -691,7 +695,7 @@ def find_exact_duplicate_edge(
     occurrence = (
         normalize_string_exact(edge.fact),
         ongoing,
-        None if ongoing else ensure_utc(edge.valid_at),
+        None if ongoing and not match_start else ensure_utc(edge.valid_at),
         ensure_utc(edge.invalid_at),
         ensure_utc(reference),
     )
