@@ -2325,6 +2325,16 @@
       "created_at": "2026-12-29T22:07:07Z",
       "repoId": 840056306,
       "pullRequestNo": 2425
+    },
+    {
+      "name": "anishraman19-ux",
+      "email": "anishraman19@berkeley.edu",
+      "accountType": "personal",
+      "id": 268509608,
+      "comment_id": 8208294930,
+      "created_at": "2026-12-30T03:11:45Z",
+      "repoId": 840056306,
+      "pullRequestNo": 2421
     }
   ]
 }
