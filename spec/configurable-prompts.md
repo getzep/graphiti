@@ -273,6 +273,15 @@ classify_edge_subtype:
   classify
 ```
 
+For ``extract_edges.extract_timestamps_batch``, each input fact has a zero-based
+``fact_index`` local to the batch. Copy it to the matching timestamp row even when both
+dates are null. Indexed rows can arrive out of order. Omitted facts remain eligible for
+individual timestamp extraction during edge resolution.
+
+Older overrides can still return one unindexed row per fact in input order. A missing or
+extra unindexed row makes that ordering ambiguous. Graphiti retries the batch in that case,
+as well as for mixed, duplicate or out-of-range indices.
+
 ### 5.3. Default Chat Prompt Library
 
 ``DefaultChatPromptLibrary`` is the canonical source for the default prompt functions.

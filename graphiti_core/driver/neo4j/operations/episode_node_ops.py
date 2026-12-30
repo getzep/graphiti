@@ -260,8 +260,8 @@ class Neo4jEpisodeNodeOperations(EpisodeNodeOperations):
                 routing_='r',
             )
         else:
-            source_clause = 'AND e.source = $source' if source else ''
-            group_clause = 'AND e.group_id IN $group_ids'
+            source_clause = '\nAND e.source = $source' if source else ''
+            group_clause = '\nAND e.group_id IN $group_ids'
             query = (
                 """
                 MATCH (e:Episodic)
