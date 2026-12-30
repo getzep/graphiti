@@ -439,7 +439,6 @@ class TestGeminiEmbedderCreateBatch:
         assert len(result) == 2
         assert all(len(embedding) == 512 for embedding in result)
 
-
     @pytest.mark.asyncio
     async def test_create_batch_count_mismatch_falls_back(
         self, gemini_embedder: GeminiEmbedder, mock_gemini_client: Any
