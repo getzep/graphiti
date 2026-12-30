@@ -49,7 +49,10 @@ def normalize_string_exact(name: str) -> str:
 
 def normalize_name_for_fuzzy(name: str) -> str:
     """Produce a fuzzier form that keeps alphanumerics and apostrophes for n-gram shingles."""
-    normalized = re.sub(r"[^a-z0-9' ]", ' ', normalize_string_exact(name))
+    # '+' and '#' tell names apart (C++ / C#, A+ / A-), so spell them out. Dropping them
+    # makes such names identical here, and they merge without reaching the LLM.
+    spelled = normalize_string_exact(name).replace('+', ' plus ').replace('#', ' sharp ')
+    normalized = re.sub(r"[^a-z0-9' ]", ' ', spelled)
     normalized = normalized.strip()
     return re.sub(r'[\s]+', ' ', normalized)
 
