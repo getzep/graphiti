@@ -20,6 +20,7 @@ from unittest.mock import AsyncMock
 import pytest
 
 from graphiti_core import graphiti as graphiti_module
+from graphiti_core.driver.relate_driver import RelateDriver
 from graphiti_core.nodes import EpisodeType
 from graphiti_core.search.search_config import SearchResults
 from graphiti_core.utils import bulk_utils
@@ -172,15 +173,16 @@ async def test_bulk_restatement_survives_invalidation_of_the_same_stored_edge(mo
     # Removing the original source must leave the restatement in the graph.
     old = make_episode('old')
     old.entity_edges = ['stored']
-    h.graph.episodes['old'] = old
-    driver = h.clients.driver
-    driver.entity_edge_ops.get_by_uuids = AsyncMock(return_value=[saved])
-    driver.entity_edge_ops.save = AsyncMock()
-    driver.entity_edge_ops.delete_by_uuids = AsyncMock()
-    driver.entity_node_ops.delete_by_uuids = AsyncMock()
-    driver.episode_node_ops.delete = AsyncMock()
-    monkeypatch.setattr(graphiti_module, 'get_mentioned_nodes', AsyncMock(return_value=[]))
-    await graphiti.remove_episode('old', group_id=GROUP)
-    driver.entity_edge_ops.delete_by_uuids.assert_awaited_once_with(driver, [], GROUP)
-    driver.entity_edge_ops.save.assert_awaited_once()
-    assert driver.entity_edge_ops.save.await_args.args[1].episodes == [restatement.uuid]
+    driver = await RelateDriver.open(':memory:')
+    try:
+        for name in ('Pat', 'Rome'):
+            await driver.entity_node_ops.save(driver, make_node(name, name))
+        await driver.episode_node_ops.save(driver, old)
+        await driver.episode_node_ops.save(driver, restatement)
+        await driver.entity_edge_ops.save(driver, saved)
+        graphiti._resolve_request_scope = lambda group_id: (group_id, driver, h.clients)
+        await graphiti.remove_episode('old', group_id=GROUP)
+        [remaining] = await driver.entity_edge_ops.get_by_uuids(driver, ['stored'], group_id=GROUP)
+        assert remaining.episodes == [restatement.uuid]
+    finally:
+        await driver.close()
