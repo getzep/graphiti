@@ -343,7 +343,7 @@ async def test_episode_provenance_forwards_group_to_entity_edge_lookup(monkeypat
 
 
 @pytest.mark.asyncio
-async def test_remove_episode_forwards_group_to_entity_edge_lookup(monkeypatch):
+async def test_remove_episode_forwards_group_to_its_writes(monkeypatch):
     driver = StubDriver()
     episode = EpisodicNode(
         uuid='episode-a',
@@ -355,22 +355,27 @@ async def test_remove_episode_forwards_group_to_entity_edge_lookup(monkeypatch):
         valid_at=datetime(2026, 1, 1, tzinfo=UTC),
         entity_edges=['edge-a'],
     )
-    edge_group_ids = []
+    edge_calls = []
+    node_calls = []
 
     async def get_episode(driver, uuid, group_id=None):
         return episode
 
-    async def get_edges(driver, uuids, group_id=None):
-        edge_group_ids.append(group_id)
+    async def remove_from_edges(driver, uuids, episode_uuid, group_id):
+        edge_calls.append((uuids, episode_uuid, group_id))
+        return []
+
+    async def delete_entities(driver, uuids, episode_uuid, group_id):
+        node_calls.append((uuids, episode_uuid, group_id))
         return []
 
     async def get_nodes(driver, episodes):
         return []
 
     monkeypatch.setattr(driver.episode_node_ops, 'get_by_uuid', get_episode)
-    monkeypatch.setattr(driver.entity_edge_ops, 'get_by_uuids', get_edges)
+    monkeypatch.setattr(driver.entity_edge_ops, 'remove_episode_from_edges', remove_from_edges)
     monkeypatch.setattr(driver.episode_node_ops, 'delete', AsyncMock())
-    monkeypatch.setattr(driver.entity_node_ops, 'delete_by_uuids', AsyncMock())
+    monkeypatch.setattr(driver.entity_node_ops, 'delete_mentioned_only_by', delete_entities)
     monkeypatch.setattr(graphiti_module, 'get_mentioned_nodes', get_nodes)
     graphiti = make_bare_graphiti()
     graphiti.driver = driver
@@ -384,7 +389,8 @@ async def test_remove_episode_forwards_group_to_entity_edge_lookup(monkeypatch):
 
     await graphiti.remove_episode('episode-a', group_id='group-a')
 
-    assert edge_group_ids == ['group-a']
+    assert edge_calls == [(['edge-a'], 'episode-a', 'group-a')]
+    assert node_calls == [([], 'episode-a', 'group-a')]
 
 
 @pytest.mark.asyncio
