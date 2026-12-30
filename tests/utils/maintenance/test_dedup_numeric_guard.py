@@ -115,6 +115,13 @@ def test_reordered_numbers_permit_model_match():
     assert not numbers_conflict('2024 Form 1040', 'Form 1040 (2024)')
 
 
+def test_independent_identifier_fields():
+    left = _LONG_NAME.format('AD 12-34 Rev 5678')
+    right = _LONG_NAME.format('AD 1234 Rev 56-78')
+    assert not numbers_conflict(left, right)
+    assert _fuzzy(left, right).resolved_nodes[0]
+
+
 def test_unicode_case_and_digit_grouping():
     assert _fuzzy(
         _LONG_NAME.format('Straße 2024‑0031'), _LONG_NAME.format('STRASSE 20240031')

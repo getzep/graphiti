@@ -102,7 +102,14 @@ def _compatible_grouping(left: tuple[str, ...], right: tuple[str, ...]) -> bool:
     """Allow digit separators to disappear, but not to move between digits."""
     left_breaks = set(accumulate(map(len, left)))
     right_breaks = set(accumulate(map(len, right)))
-    return left_breaks <= right_breaks or right_breaks <= left_breaks
+    # A shared boundary ends a field. Either side can group the next field.
+    previous = 0
+    for boundary in sorted(left_breaks | right_breaks):
+        side = int(boundary in left_breaks) - int(boundary in right_breaks)
+        if previous and side and previous != side:
+            return False
+        previous = side
+    return True
 
 
 def _compact_identifier(name: str) -> str:
