@@ -742,6 +742,354 @@ async def test_remove_episode_rebuilds_summary_from_remaining_episodes(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ('rebuild_response', 'with_remaining_edge', 'expected_summary'),
+    [
+        pytest.param(
+            {'summaries': []},
+            False,
+            '',
+            id='model_skips_entity-no_remaining_facts',
+        ),
+        pytest.param(
+            {'summaries': [{'name': 'Alicia', 'summary': 'Not the stored name.'}]},
+            False,
+            '',
+            id='model_names_unknown_entity-no_remaining_facts',
+        ),
+        pytest.param(
+            {'summaries': []},
+            True,
+            'Alice works with Bob',
+            id='model_skips_entity-reconstructs_from_remaining_facts',
+        ),
+        pytest.param(
+            {'summaries': [{'name': 'Alicia', 'summary': 'Not the stored name.'}]},
+            True,
+            'Alice works with Bob',
+            id='model_names_unknown_entity-reconstructs_from_remaining_facts',
+        ),
+    ],
+)
+async def test_remove_episode_replaces_summary_when_rebuild_returns_none(
+    graph_driver,
+    mock_llm_client,
+    mock_embedder,
+    mock_cross_encoder_client,
+    rebuild_response,
+    with_remaining_edge,
+    expected_summary,
+):
+    """An empty rebuild uses current facts or clears the previous summary."""
+    if graph_driver.provider == GraphProvider.FALKORDB:
+        graph_driver = graph_driver.clone(database=group_id)
+
+    mock_llm_client.generate_response = AsyncMock(return_value=rebuild_response)
+    graphiti = Graphiti(
+        graph_driver=graph_driver,
+        llm_runtime=make_llm_runtime(mock_llm_client),
+        embedder=mock_embedder,
+        cross_encoder=mock_cross_encoder_client,
+    )
+    await graphiti.build_indices_and_constraints()
+
+    now = datetime.now()
+    episode1 = EpisodicNode(
+        name='episode1',
+        group_id=group_id,
+        labels=[],
+        created_at=now - timedelta(days=1),
+        source=EpisodeType.message,
+        source_description='conversation message',
+        content='Alice works on the pilot project.',
+        valid_at=now - timedelta(days=1),
+    )
+    episode2 = EpisodicNode(
+        name='episode2',
+        group_id=group_id,
+        labels=[],
+        created_at=now,
+        source=EpisodeType.message,
+        source_description='conversation message',
+        content='Alice still works with Bob.',
+        valid_at=now,
+    )
+    alice = EntityNode(
+        name='Alice',
+        group_id=group_id,
+        labels=['Entity', 'Person'],
+        created_at=now,
+        summary='Alice summary from removed episode',
+    )
+    await alice.generate_name_embedding(mock_embedder)
+
+    entity_edges: list[EntityEdge] = []
+    nodes = [alice]
+    if with_remaining_edge:
+        bob = EntityNode(
+            name='Bob',
+            group_id=group_id,
+            labels=['Entity', 'Person'],
+            created_at=now,
+            summary='Bob summary',
+        )
+        await bob.generate_name_embedding(mock_embedder)
+        edge = EntityEdge(
+            source_node_uuid=alice.uuid,
+            target_node_uuid=bob.uuid,
+            created_at=now,
+            name='works_with',
+            fact='Alice works with Bob',
+            episodes=[episode2.uuid],
+            valid_at=now,
+            expired_at=now,
+            invalid_at=now + timedelta(days=7),
+            group_id=group_id,
+        )
+        await edge.generate_embedding(mock_embedder)
+        entity_edges.append(edge)
+        nodes.append(bob)
+        episode2.entity_edges = [edge.uuid]
+
+    mention_edges = [
+        EpisodicEdge(
+            source_node_uuid=episode.uuid,
+            target_node_uuid=node.uuid,
+            created_at=now,
+            group_id=group_id,
+        )
+        for episode in [episode1, episode2]
+        for node in nodes
+    ]
+
+    await add_nodes_and_edges_bulk(
+        graph_driver,
+        [episode1, episode2],
+        mention_edges,
+        nodes,
+        entity_edges,
+        mock_embedder,
+    )
+
+    await graphiti.remove_episode(episode1.uuid, group_id=group_id)
+
+    retrieved_alice = await graph_driver.entity_node_ops.get_by_uuid(
+        graph_driver, alice.uuid, group_id=group_id
+    )
+    assert retrieved_alice.summary == expected_summary
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('with_current_fact', [False, True])
+async def test_remove_episode_fallback_only_uses_current_facts(monkeypatch, with_current_fact):
+    now = graphiti_module.utc_now()
+    removed = Mock(uuid='removed', group_id=group_id, entity_edges=['removed-edge'])
+    remaining = Mock(uuid='remaining', group_id=group_id, valid_at=now)
+    node = EntityNode(name='Alice', group_id=group_id, summary='Removed information')
+    edges = [
+        Mock(group_id=group_id, fact='Future information', valid_at=now + timedelta(days=1)),
+    ]
+    if with_current_fact:
+        edges.append(
+            Mock(
+                group_id=group_id,
+                fact='Current information',
+                valid_at=now - timedelta(days=1),
+                invalid_at=now + timedelta(days=1),
+                uuid='current-edge',
+            )
+        )
+    driver = Mock(
+        entity_edge_ops=AsyncMock(),
+        entity_node_ops=AsyncMock(),
+        episode_node_ops=AsyncMock(),
+    )
+    driver.entity_node_ops.get_episode_mention_count.return_value = 2
+    driver.entity_node_ops.delete_mentioned_only_by.return_value = []
+    driver.entity_edge_ops.get_by_node_uuid.return_value = edges
+    driver.episode_node_ops.get_by_entity_node_uuid.return_value = [remaining]
+    graph = Mock(
+        max_coroutines=1,
+        _resolve_request_scope=Mock(return_value=(group_id, driver, Mock())),
+    )
+    monkeypatch.setattr(graphiti_module, 'get_episode_by_uuid', AsyncMock(return_value=removed))
+    monkeypatch.setattr(graphiti_module, 'get_mentioned_nodes', AsyncMock(return_value=[node]))
+    monkeypatch.setattr(graphiti_module, '_extract_entity_summaries_batch', AsyncMock())
+    monkeypatch.setattr(graphiti_module, 'utc_now', lambda: now)
+
+    await Graphiti.remove_episode(graph, removed.uuid, group_id)
+
+    expected = 'Current information' if with_current_fact else ''
+    driver.entity_node_ops.update_summary.assert_awaited_once_with(
+        driver, node.uuid, group_id, expected
+    )
+
+
+@pytest.mark.asyncio
+async def test_remove_episode_fallback_skips_superseded_facts(
+    graph_driver,
+    mock_llm_client,
+    mock_embedder,
+    mock_cross_encoder_client,
+):
+    """The fact fallback must not restate facts Graphiti has invalidated.
+
+    get_by_node_uuid returns superseded edges (expired_at set by contradiction
+    resolution) next to the facts that replaced them, so a fallback that lists
+    every remaining fact verbatim can assert both sides of a contradiction --
+    or only the dead side when the replacement lived in the removed episode.
+    Facts whose invalid_at has passed are skipped, while a fact with a future
+    invalid_at survives even when expired_at is already populated. Survivors
+    are joined in valid_at order (created_at/uuid tiebreakers) so truncation
+    keeps the same facts on every backend, regardless of driver return order.
+    The edges below are inserted out of valid_at order to pin that ordering.
+    """
+    if graph_driver.provider == GraphProvider.FALKORDB:
+        graph_driver = graph_driver.clone(database=group_id)
+
+    mock_llm_client.generate_response = AsyncMock(return_value={'summaries': []})
+    graphiti = Graphiti(
+        graph_driver=graph_driver,
+        llm_runtime=make_llm_runtime(mock_llm_client),
+        embedder=mock_embedder,
+        cross_encoder=mock_cross_encoder_client,
+    )
+    await graphiti.build_indices_and_constraints()
+
+    now = datetime.now()
+    episode1 = EpisodicNode(
+        name='episode1',
+        group_id=group_id,
+        labels=[],
+        created_at=now - timedelta(days=1),
+        source=EpisodeType.message,
+        source_description='conversation message',
+        content='Alice works on the pilot project.',
+        valid_at=now - timedelta(days=1),
+    )
+    episode2 = EpisodicNode(
+        name='episode2',
+        group_id=group_id,
+        labels=[],
+        created_at=now,
+        source=EpisodeType.message,
+        source_description='conversation message',
+        content='Alice still works with Bob.',
+        valid_at=now,
+    )
+    alice = EntityNode(
+        name='Alice',
+        group_id=group_id,
+        labels=['Entity', 'Person'],
+        created_at=now,
+        summary='Alice summary',
+    )
+    bob = EntityNode(
+        name='Bob',
+        group_id=group_id,
+        labels=['Entity', 'Person'],
+        created_at=now,
+        summary='Bob summary',
+    )
+    charlie = EntityNode(
+        name='Charlie',
+        group_id=group_id,
+        labels=['Entity', 'Person'],
+        created_at=now,
+        summary='Charlie summary',
+    )
+    for node in [alice, bob, charlie]:
+        await node.generate_name_embedding(mock_embedder)
+
+    superseded_edge = EntityEdge(
+        source_node_uuid=alice.uuid,
+        target_node_uuid=bob.uuid,
+        created_at=now,
+        name='works_with',
+        fact='Alice works with Bob',
+        episodes=[episode2.uuid],
+        valid_at=now - timedelta(days=2),
+        expired_at=now,
+        invalid_at=now - timedelta(days=1),
+        group_id=group_id,
+    )
+    later_edge = EntityEdge(
+        source_node_uuid=alice.uuid,
+        target_node_uuid=charlie.uuid,
+        created_at=now,
+        name='knows',
+        fact='Alice knows Charlie',
+        episodes=[episode2.uuid],
+        valid_at=now - timedelta(days=1),
+        group_id=group_id,
+    )
+    future_ending_edge = EntityEdge(
+        source_node_uuid=alice.uuid,
+        target_node_uuid=bob.uuid,
+        created_at=now,
+        name='likes',
+        fact='Alice likes Bob',
+        episodes=[episode2.uuid],
+        valid_at=now,
+        expired_at=now,
+        invalid_at=now + timedelta(days=7),
+        group_id=group_id,
+    )
+    earlier_edge = EntityEdge(
+        source_node_uuid=alice.uuid,
+        target_node_uuid=bob.uuid,
+        created_at=now,
+        name='manages',
+        fact='Alice manages Bob',
+        episodes=[episode2.uuid],
+        valid_at=now - timedelta(days=3),
+        group_id=group_id,
+    )
+    future_starting_edge = EntityEdge(
+        source_node_uuid=alice.uuid,
+        target_node_uuid=charlie.uuid,
+        created_at=now,
+        name='manages',
+        fact='Alice manages Charlie',
+        episodes=[episode2.uuid],
+        valid_at=now + timedelta(days=1),
+        group_id=group_id,
+    )
+    entity_edges = [superseded_edge, future_ending_edge, later_edge, earlier_edge]
+    for edge in entity_edges:
+        await edge.generate_embedding(mock_embedder)
+    future_starting_edge.fact_embedding = [0.1] * 384
+    entity_edges.append(future_starting_edge)
+
+    mention_edges = [
+        EpisodicEdge(
+            source_node_uuid=episode.uuid,
+            target_node_uuid=node.uuid,
+            created_at=now,
+            group_id=group_id,
+        )
+        for episode in [episode1, episode2]
+        for node in [alice, bob, charlie]
+    ]
+
+    await add_nodes_and_edges_bulk(
+        graph_driver,
+        [episode1, episode2],
+        mention_edges,
+        [alice, bob, charlie],
+        entity_edges,
+        mock_embedder,
+    )
+
+    await graphiti.remove_episode(episode1.uuid, group_id=group_id)
+
+    retrieved_alice = await graph_driver.entity_node_ops.get_by_uuid(
+        graph_driver, alice.uuid, group_id=group_id
+    )
+    assert retrieved_alice.summary == 'Alice manages Bob\nAlice knows Charlie\nAlice likes Bob'
+
+
+@pytest.mark.asyncio
 async def test_remove_episode_rebuilds_summary_in_batches(
     graph_driver,
     mock_llm_client,
