@@ -84,6 +84,9 @@ FalkorDB runs with the Redis append-only file (AOF) enabled, so a hard stop
   ignores `dump.rdb` when it starts with AOF on and comes up empty. Startup stops before
   this can happen, even with custom server flags. For snapshot-only startup, keep AOF off
   and specify the original snapshot name with `--dbfilename` if necessary. Back up the volume.
+  With a snapshot present, Compose refuses external Redis configuration files
+  and `--include` because they can override the persistence mode and paths.
+  Supply the equivalent server options directly in `REDIS_ARGS`.
   If the volume already has an AOF, keep its original `--appenddirname` and
   `--appendfilename` settings. Verify the paths before recovery. The snapshot
   can be older than the log. Use the following procedure only for a volume

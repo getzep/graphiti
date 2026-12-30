@@ -28,13 +28,15 @@ for layout in docker-compose.yml mcp_server/docker/docker-compose-falkordb.yml; 
     }
 
     REDIS_ARGS= start
+    docker exec "$project" sh -c 'echo "appendonly yes" > data/upgrade.conf'
     docker exec "$project" redis-cli -e set marker snapshot
     docker exec "$project" redis-cli -e save
     docker rm -f "$project"
 
     # The default startup must stop before Redis can replace the snapshot.
     for args in "--appendonly yes" "--appendonly yes --appendfsync always" \
-        "--appendonly yes --dbfilename graph.rdb"; do
+        "--appendonly yes --dbfilename graph.rdb" \
+        "/var/lib/falkordb/data/upgrade.conf" "--include /var/lib/falkordb/data/upgrade.conf"; do
         REDIS_ARGS="$args" compose run -d --name "$project" falkordb
         [[ $(timeout 10 docker wait "$project") == 1 ]]
         docker logs "$project" 2>&1 | grep 'Snapshot without an AOF base'

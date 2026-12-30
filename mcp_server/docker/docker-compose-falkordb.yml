@@ -16,9 +16,16 @@ services:
         filename=appendonly.aof
         # The stock entrypoint splits REDIS_ARGS on whitespace.
         set -f
+        external_config=no
         previous=
         for arg in $$REDIS_ARGS; do
           option=$$(printf %s "$$arg" | tr '[:upper:]' '[:lower:]')
+          # A config file can change both persistence mode and file paths.
+          case "$$option" in
+            --include) external_config=yes ;;
+            --*) ;;
+            *) if [ -z "$$previous" ]; then external_config=yes; fi ;;
+          esac
           case "$$previous" in
             --appendonly) appendonly=$$option ;;
             --dbfilename) snapshot=$$arg ;;
@@ -29,11 +36,12 @@ services:
         done
         set +f
         manifest="$$data/$$directory/$$filename.manifest"
-        if [ "$$appendonly" = yes ] && ! grep -q ' type b$$' "$$manifest" 2>/dev/null; then
+        if [ "$$external_config" = yes ] ||
+           { [ "$$appendonly" = yes ] && ! grep -q ' type b$$' "$$manifest" 2>/dev/null; }; then
           # A renamed snapshot may still be on disk under the old name.
           for file in "$$data/$$snapshot" "$$data"/*.rdb; do
             if [ -f "$$file" ]; then
-              echo "Snapshot without an AOF base at $$manifest. Check paths and back up the volume before migration. See mcp_server/docker/README.md." >&2
+              echo "Snapshot without an AOF base verified by Compose. Check paths and back up the volume before migration. See mcp_server/docker/README.md." >&2
               exit 1
             fi
           done
