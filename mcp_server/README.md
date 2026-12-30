@@ -190,6 +190,9 @@ An explicit API-backed reranker reuses credentials from the matching `llm.provid
 example, `reranker.provider: "gemini"` uses the configured Gemini API key. Set
 `RERANKER_PROVIDER` and, optionally, `RERANKER_MODEL` when using the shipped `config.yaml`.
 For direct environment-based configuration, use `RERANKER__PROVIDER` and `RERANKER__MODEL`.
+Setting a provider other than `auto` or setting a model enables cross-encoder reranking for
+node and fact searches. With neither override, searches use reciprocal rank fusion. A search
+with `center_node_uuid` always ranks by node distance.
 
 ### Using Ollama for Local LLM
 

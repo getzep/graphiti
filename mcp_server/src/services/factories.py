@@ -439,6 +439,11 @@ class CrossEncoderFactory:
                 if reranker is not None:
                     return reranker
 
+            if provider == 'azure_openai':
+                raise ValueError(
+                    "Reranker provider 'azure_openai' requires an API key and endpoint "
+                    'in the same llm.providers or embedder.providers entry'
+                )
             raise ValueError(
                 f"Reranker provider '{provider}' is not configured under "
                 'llm.providers or embedder.providers'
@@ -508,11 +513,14 @@ class CrossEncoderFactory:
 
             case 'azure_openai':
                 azure_config = config.providers.azure_openai
-                if not azure_config or not azure_config.api_url:
+                if azure_config is None:
+                    return None
+                base_url = (azure_config.api_url or '').strip()
+                api_key = (azure_config.api_key or '').strip()
+                if not base_url or not api_key:
                     return None
                 from openai import AsyncOpenAI
 
-                base_url = azure_config.api_url
                 if not base_url.endswith('/'):
                     base_url += '/'
                 if not base_url.endswith('openai/v1/'):
@@ -524,7 +532,7 @@ class CrossEncoderFactory:
                 logger.info(f'Using OpenAIRerankerClient (Azure) from {source} provider')
                 return OpenAIRerankerClient(
                     config=GraphitiLLMConfig(model=model),
-                    client=AsyncOpenAI(base_url=base_url, api_key=azure_config.api_key),
+                    client=AsyncOpenAI(base_url=base_url, api_key=api_key),
                 )
 
             case 'gemini':

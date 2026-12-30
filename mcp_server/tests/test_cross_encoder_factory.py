@@ -244,6 +244,22 @@ class TestCrossEncoderFactory:
         assert str(reranker.client.base_url) == 'https://example.openai.azure.com/openai/v1/'
         assert reranker.config.model == 'reranker-deployment'
 
+    @pytest.mark.parametrize('api_key', [None, '', ' '])
+    def test_explicit_azure_reranker_rejects_missing_key(self, api_key, monkeypatch):
+        monkeypatch.setenv('OPENAI_API_KEY', 'unrelated-key')
+        llm = LLMConfig(
+            providers=LLMProvidersConfig(
+                azure_openai=AzureOpenAIProviderConfig(
+                    api_key=api_key, api_url='https://example.openai.azure.com'
+                ),
+            ),
+        )
+
+        with pytest.raises(ValueError, match='requires an API key and endpoint'):
+            CrossEncoderFactory.create(
+                llm, EmbedderConfig(), RerankerConfig(provider='azure_openai')
+            )
+
     def test_missing_local_reranker_dependency_is_actionable(self, monkeypatch, caplog):
         llm = LLMConfig(
             provider='anthropic',

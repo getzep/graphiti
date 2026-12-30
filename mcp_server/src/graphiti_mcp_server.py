@@ -506,6 +506,14 @@ async def add_memory(
         return ErrorResponse(error=f'Error queuing episode: {error_msg}')
 
 
+def _search_reranker(config: GraphitiConfig, center_node_uuid: str | None) -> str:
+    if center_node_uuid:
+        return 'node_distance'
+    if config.reranker.provider != 'auto' or config.reranker.model:
+        return 'cross_encoder'
+    return 'rrf'
+
+
 @mcp.tool()
 async def search_nodes(
     query: str,
@@ -547,7 +555,7 @@ async def search_nodes(
             group_ids=normalized_group_ids,
             scope='nodes',
             limit=max_nodes,
-            reranker='node_distance' if center_node_uuid else 'rrf',
+            reranker=_search_reranker(graphiti_service.config, center_node_uuid),
             center_node_uuid=center_node_uuid,
             search_filters=search_filters,
         )
@@ -627,7 +635,7 @@ async def search_memory_facts(
             query=query,
             limit=max_facts,
             scope='edges',
-            reranker='node_distance' if center_node_uuid else 'rrf',
+            reranker=_search_reranker(graphiti_service.config, center_node_uuid),
             center_node_uuid=center_node_uuid,
             search_filters=search_filter,
         )
