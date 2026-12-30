@@ -557,6 +557,10 @@ class Graphiti:
 
         On the first call (no prior summary), all episodes are included.
 
+        If the summary is blank (empty or whitespace-only), including after
+        truncation, nothing is saved: the previous summary and both watermarks
+        stay as they were, so the same episodes are retried on the next run.
+
         Parameters
         ----------
         saga_id : str
@@ -693,8 +697,13 @@ class Graphiti:
         )
 
         summary = llm_response.get('summary', '')
-        if len(summary) > SAGA_SUMMARY_MAX_CHARS:
+        if summary and len(summary) > SAGA_SUMMARY_MAX_CHARS:
             summary = truncate_at_sentence(summary, SAGA_SUMMARY_MAX_CHARS)
+        if not summary or not summary.strip():
+            logger.info(
+                f'LLM returned a blank summary for saga {saga_id}; keeping the existing summary and watermarks'
+            )
+            return saga
 
         saga.summary = summary
         # Ingestion-time watermark for the next-run filter. Advance only
@@ -2245,14 +2254,22 @@ class Graphiti:
         if resolved_target.group_id != edge.group_id:
             raise NodeNotFoundError(target_node.uuid)
 
+        same_entity = resolved_source.uuid == resolved_target.uuid
         nodes = [resolved_source, resolved_target]
 
         # Merge user-provided properties from original nodes into resolved nodes (excluding uuid)
-        # Update attributes dictionary (merge rather than replace)
-        if source_node.attributes:
+        if same_entity:
+            # Both lookups return snapshots of the same stored node. Merge the
+            # snapshots first, then apply caller updates in source-then-target
+            # order so a stale snapshot cannot overwrite either update.
+            resolved_source.attributes.update(resolved_target.attributes)
             resolved_source.attributes.update(source_node.attributes)
-        if target_node.attributes:
-            resolved_target.attributes.update(target_node.attributes)
+            resolved_source.attributes.update(target_node.attributes)
+        else:
+            if source_node.attributes:
+                resolved_source.attributes.update(source_node.attributes)
+            if target_node.attributes:
+                resolved_target.attributes.update(target_node.attributes)
 
         # Update summary if provided by user (non-empty string)
         if source_node.summary:
@@ -2265,6 +2282,15 @@ class Graphiti:
             resolved_source.labels = list(set(resolved_source.labels) | set(source_node.labels))
         if target_node.labels:
             resolved_target.labels = list(set(resolved_target.labels) | set(target_node.labels))
+
+        if same_entity:
+            # Both endpoints resolve to the same entity. Persisting both node
+            # objects would make the second full-property-map write overwrite
+            # fields merged into the first one.
+            if target_node.summary:
+                resolved_source.summary = resolved_target.summary
+            resolved_source.labels = list(set(resolved_source.labels) | set(resolved_target.labels))
+            nodes = [resolved_source]
 
         edge.source_node_uuid = resolved_source.uuid
         edge.target_node_uuid = resolved_target.uuid
@@ -2355,26 +2381,6 @@ class Graphiti:
         episode = await get_episode_by_uuid(driver, episode_uuid, group_id=group_id)
         group_id = episode.group_id
 
-        # Find edges mentioned by the episode
-        edges = [
-            edge
-            for edge in await driver.entity_edge_ops.get_by_uuids(
-                driver, episode.entity_edges, group_id=group_id
-            )
-            if edge.group_id == group_id
-        ]
-
-        # Keep edges that other episodes also support.
-        edges_to_delete: list[EntityEdge] = []
-        edges_to_update: list[EntityEdge] = []
-        for edge in edges:
-            if episode.uuid in edge.episodes:
-                edge.episodes = [uuid for uuid in edge.episodes if uuid != episode.uuid]
-                if edge.episodes:
-                    edges_to_update.append(edge)
-                else:
-                    edges_to_delete.append(edge)
-
         # Find nodes mentioned by the episode
         nodes = [
             node
@@ -2390,20 +2396,20 @@ class Graphiti:
             if episode_count == 1:
                 nodes_to_delete.append(node)
 
-        deleted_node_uuids = {node.uuid for node in nodes_to_delete}
+        # add_episode may write to the group while this method runs. Each of the next two
+        # statements reads again what it changes, so a fact that another episode now supports,
+        # and an entity that another episode now mentions, are kept (#2159).
+
+        # Keep the facts that other episodes also support.
+        await driver.entity_edge_ops.remove_episode_from_edges(
+            driver, episode.entity_edges, episode.uuid, group_id
+        )
+        deleted_node_uuids = set(
+            await driver.entity_node_ops.delete_mentioned_only_by(
+                driver, [node.uuid for node in nodes_to_delete], episode.uuid, group_id
+            )
+        )
         surviving_nodes = [node for node in nodes if node.uuid not in deleted_node_uuids]
-
-        for edge in edges_to_update:
-            edge_ops = driver.entity_edge_ops
-            await edge_ops.load_embeddings(driver, edge, edge.group_id)
-            await edge_ops.save(driver, edge)
-
-        await driver.entity_edge_ops.delete_by_uuids(
-            driver, [edge.uuid for edge in edges_to_delete], group_id
-        )
-        await driver.entity_node_ops.delete_by_uuids(
-            driver, [node.uuid for node in nodes_to_delete], group_id
-        )
         await driver.episode_node_ops.delete(driver, episode)
 
         async def rebuild_node_summary(node: EntityNode) -> None:
@@ -2433,9 +2439,10 @@ class Graphiti:
                         edges_by_node={},
                         skip_fact_appending=True,
                     )
-                node_ops = driver.entity_node_ops
-                await node_ops.load_embeddings(driver, node, node.group_id)
-                await node_ops.save(driver, node)
+                # A concurrent add may have changed other fields since we read this node.
+                await driver.entity_node_ops.update_summary(
+                    driver, node.uuid, group_id, node.summary
+                )
             except Exception:
                 node.summary = old_summary
                 logger.exception(
