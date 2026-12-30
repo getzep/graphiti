@@ -1159,6 +1159,8 @@ async def test_remove_episode_keeps_entities_mentioned_by_concurrent_add(
                 [added_edge],
                 mock_embedder,
             )
+            updated = await node_ops.get_by_uuid(graph_driver, alice.uuid, group_id=group_id)
+            assert updated.attributes['location'] == 'Paris'
         finally:
             written.set()
 
