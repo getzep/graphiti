@@ -807,6 +807,7 @@ async def analyze_bulk(
                 trace=trace,
                 identity_properties=identity_properties,
                 custom_extraction_instructions=custom_extraction_instructions,
+                nodes_already_resolved=True,
             )
 
             nodes = _unique_by_uuid(nodes)
