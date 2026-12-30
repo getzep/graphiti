@@ -16,8 +16,11 @@ limitations under the License.
 
 import json
 import logging
+import numbers
 import typing
 from abc import ABC, abstractmethod
+from contextlib import contextmanager
+from contextvars import ContextVar
 
 import httpx
 import openai
@@ -29,6 +32,10 @@ from ..tracer import NoOpTracer, Tracer
 from .config import DEFAULT_MAX_TOKENS, LLMConfig, ModelSize
 from .errors import EmptyResponseError, RateLimitError
 from .token_tracker import TokenUsageTracker
+
+_ATTEMPT_USAGE_CTX: ContextVar[tuple[TokenUsageTracker, str | None, list[bool]] | None] = (
+    ContextVar('_attempt_usage_ctx', default=None)
+)
 
 
 def get_extraction_language_instruction() -> str:
@@ -74,6 +81,36 @@ class LLMClient(ABC):
     def set_tracer(self, tracer: Tracer) -> None:
         """Set the tracer for this LLM client."""
         self.tracer = tracer
+
+    @staticmethod
+    def _coerce_token_count(value: typing.Any) -> int:
+        """Convert provider token counts to int, ignoring mocks and booleans."""
+        if isinstance(value, numbers.Integral) and not isinstance(value, bool):
+            return int(value)
+        return 0
+
+    @contextmanager
+    def _track_attempt_usage(self, prompt_name: str | None):
+        """Scope per-attempt token recording to the active generate_response attempt."""
+        recorded = [False]
+        token = _ATTEMPT_USAGE_CTX.set((self.token_tracker, prompt_name, recorded))
+        try:
+            yield recorded
+        finally:
+            _ATTEMPT_USAGE_CTX.reset(token)
+
+    def _record_attempt_usage(self, input_tokens: int, output_tokens: int) -> None:
+        """Record usage for the current provider response once before validation/parsing."""
+        ctx = _ATTEMPT_USAGE_CTX.get()
+        if ctx is not None:
+            tracker, prompt_name, recorded = ctx
+            if tracker is self.token_tracker and not recorded[0]:
+                tracker.record(
+                    prompt_name,
+                    self._coerce_token_count(input_tokens),
+                    self._coerce_token_count(output_tokens),
+                )
+                recorded[0] = True
 
     def _clean_input(self, input: str) -> str:
         """Clean input string of invalid unicode and control characters.

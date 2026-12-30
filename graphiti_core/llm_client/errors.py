@@ -37,3 +37,12 @@ class EmptyResponseError(Exception):
     def __init__(self, message: str):
         self.message = message
         super().__init__(self.message)
+
+
+class OutputTruncatedError(Exception):
+    """Exception raised when the LLM output is truncated at max_tokens."""
+
+    def __init__(self, message: str, max_tokens: int | None = None):
+        self.message = message
+        self.max_tokens = max_tokens
+        super().__init__(self.message)

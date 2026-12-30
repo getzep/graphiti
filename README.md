@@ -781,10 +781,10 @@ from graphiti_core.llm_client import (
     PromptRoutes,
 )
 
-OpenAIModels = Literal['gpt-5.1', 'gpt-5-nano']
+OpenAIModels = Literal['gpt-6.2-sol', 'gpt-6-luna']
 openai = LLMTransport[OpenAIModels](
     OpenAIClient(),
-    models=['gpt-5.1', 'gpt-5-nano'],
+    models=['gpt-6.2-sol', 'gpt-6-luna'],
 )
 
 AnthropicModels = Literal['claude-sonnet-5', 'claude-haiku-5-5']
@@ -793,13 +793,13 @@ anthropic = LLMTransport[AnthropicModels](
     models=['claude-sonnet-5', 'claude-haiku-5-5'],
 )
 
-main = openai.model('gpt-5.1')
-nano = openai.model('gpt-5-nano')
+main = openai.model('gpt-6.2-sol')
+luna = openai.model('gpt-6-luna')
 haiku = anthropic.model('claude-haiku-5-5')
 runtime = LLMRuntime(
     model=main,
     routes=PromptRoutes(
-        extract_nodes=PromptRoutes.ExtractNodes(extract_attributes=nano),
+        extract_nodes=PromptRoutes.ExtractNodes(extract_attributes=luna),
         dedupe_edges=PromptRoutes.DedupeEdges(
             resolve_edge=haiku,
         ),

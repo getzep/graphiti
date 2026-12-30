@@ -96,8 +96,9 @@ class OpenAIGenericClient(LLMClient):
         # Native json_schema. We intentionally omit "strict": true — strict mode requires
         # the schema to meet OpenAI's strict subset (additionalProperties: false, every
         # field required), which raw model_json_schema() routinely violates (that's why the
-        # dedicated OpenAIClient uses responses.parse() instead). So adherence is best-effort
-        # on OpenAI-proper; constrained-decoding servers (vLLM, llama.cpp) still enforce it.
+        # dedicated OpenAIClient sends a strict schema through responses.create()
+        # instead). So adherence is best-effort on OpenAI-proper; constrained-decoding
+        # servers (vLLM, llama.cpp) still enforce it.
         return {
             'type': 'json_schema',
             'json_schema': {
