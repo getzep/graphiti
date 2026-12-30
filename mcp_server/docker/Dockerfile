@@ -39,7 +39,7 @@ RUN set -eux; \
 WORKDIR /app/mcp
 
 # Accept graphiti-core version as build argument
-ARG GRAPHITI_CORE_VERSION=0.32.0
+ARG GRAPHITI_CORE_VERSION=1.0.1
 ARG SOCKET_FIREWALL_ENABLED=false
 # Unique per release run so enforced builds re-resolve and re-download instead
 # of reusing cached layers, which sfw would never see.
@@ -48,8 +48,7 @@ ARG SOCKET_SCAN_ID=
 # Copy project files for dependency installation
 COPY pyproject.toml uv.lock ./
 
-# Remove the local path override for graphiti-core in Docker builds
-# and regenerate lock file to match the PyPI version.
+# Pin graphiti-core to GRAPHITI_CORE_VERSION and regenerate the lock file.
 # When socket_api_key is mounted (official releases), route through sfw.
 RUN --mount=type=secret,id=socket_api_key \
     set -eu; \
@@ -68,7 +67,6 @@ RUN --mount=type=secret,id=socket_api_key \
       echo "socket_api_key absent; installing without Socket Firewall"; \
       UV_CMD="uv"; \
     fi; \
-    sed -i '/\[tool\.uv\.sources\]/,/graphiti-core/d' pyproject.toml; \
     if [ -n "${GRAPHITI_CORE_VERSION}" ]; then \
       sed -i "s/graphiti-core\[falkordb\][>=]\+[0-9]\+\.[0-9]\+\.[0-9]\+/graphiti-core[falkordb]==${GRAPHITI_CORE_VERSION}/" pyproject.toml; \
     fi; \
@@ -97,10 +95,7 @@ RUN --mount=type=cache,target=/root/.cache/uv \
       echo "socket_api_key absent; installing without Socket Firewall"; \
       UV_CMD="uv"; \
     fi; \
-    $UV_CMD sync --no-group dev --extra providers --extra azure
-
-# Store graphiti-core version
-RUN echo "${GRAPHITI_CORE_VERSION}" > /app/mcp/.graphiti-core-version
+    $UV_CMD sync --no-group dev --extra providers
 
 # Copy MCP server application code
 COPY main.py ./
@@ -192,8 +187,8 @@ EOF
 RUN chmod +x /start-services.sh
 
 # Add Docker labels with version information
-ARG GRAPHITI_CORE_VERSION=0.32.0
-ARG MCP_SERVER_VERSION=1.1.3
+ARG GRAPHITI_CORE_VERSION=1.0.1
+ARG MCP_SERVER_VERSION=2.0.0
 ARG BUILD_DATE
 ARG VCS_REF
 LABEL org.opencontainers.image.title="FalkorDB + Graphiti MCP Server" \

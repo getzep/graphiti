@@ -1,13 +1,14 @@
 """
 Database query utilities for different graph database backends.
 
-This module provides database-agnostic query generation for Neo4j and FalkorDB,
-supporting index creation, fulltext search, and bulk operations.
+Graphiti supports Neo4j, FalkorDB, Neptune, and Relate as graph providers.
+This module generates index, fulltext, and vector/cosine queries.
 """
 
-from typing_extensions import LiteralString
+from typing import LiteralString, cast
 
 from graphiti_core.driver.driver import GraphProvider
+from graphiti_core.driver.falkordb.fulltext import STOPWORDS
 
 # Mapping from Neo4j fulltext index names to FalkorDB node labels
 NEO4J_TO_FALKORDB_MAPPING = {
@@ -74,14 +75,10 @@ def get_range_indices(provider: GraphProvider) -> list[LiteralString]:
 
 def get_fulltext_indices(provider: GraphProvider) -> list[LiteralString]:
     if provider == GraphProvider.FALKORDB:
-        from typing import cast
-
-        from graphiti_core.driver.falkordb import STOPWORDS
-
         # Convert to string representation for embedding in queries
         stopwords_str = str(STOPWORDS)
 
-        # Use type: ignore to satisfy LiteralString requirement while maintaining single source of truth
+        # cast() satisfies LiteralString while STOPWORDS stays the single source
         return cast(
             list[LiteralString],
             [
@@ -110,7 +107,7 @@ def get_fulltext_indices(provider: GraphProvider) -> list[LiteralString]:
     ]
 
 
-def get_nodes_query(name: str, query: str, limit: int, provider: GraphProvider) -> str:
+def get_nodes_query(name: str, query: str, provider: GraphProvider) -> str:
     if provider == GraphProvider.FALKORDB:
         label = NEO4J_TO_FALKORDB_MAPPING[name]
         return f"CALL db.idx.fulltext.queryNodes('{label}', {query})"
@@ -128,7 +125,7 @@ def get_vector_cosine_func_query(vec1, vec2, provider: GraphProvider) -> str:
     return f'vector.similarity.cosine({vec1}, {vec2})'
 
 
-def get_relationships_query(name: str, limit: int, provider: GraphProvider) -> str:
+def get_relationships_query(name: str, provider: GraphProvider) -> str:
     if provider == GraphProvider.FALKORDB:
         label = NEO4J_TO_FALKORDB_MAPPING[name]
         return f"CALL db.idx.fulltext.queryRelationships('{label}', $query)"

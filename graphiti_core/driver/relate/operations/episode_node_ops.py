@@ -19,7 +19,11 @@ from datetime import datetime
 from typing import Any
 
 from graphiti_core.driver.driver import GraphProvider
-from graphiti_core.driver.operations.episode_node_ops import EpisodeNodeOperations
+from graphiti_core.driver.operations.episode_node_ops import (
+    EpisodeNodeOperations,
+    serialize_episode_metadata,
+)
+from graphiti_core.driver.operations.query_runner import _run
 from graphiti_core.driver.query_executor import QueryExecutor, Transaction
 from graphiti_core.driver.record_parsers import episodic_node_from_record
 from graphiti_core.errors import NodeNotFoundError
@@ -51,11 +55,9 @@ class RelateEpisodeNodeOperations(EpisodeNodeOperations):
             'created_at': node.created_at,
             'valid_at': node.valid_at,
             'source': node.source.value,
+            'episode_metadata': serialize_episode_metadata(node.episode_metadata),
         }
-        if tx is not None:
-            await tx.run(query, **params)
-        else:
-            await executor.execute_query(query, **params)
+        await _run(executor, tx, query, **params)
 
         logger.debug(f'Saved Episode to Graph: {node.uuid}')
 
@@ -64,18 +66,11 @@ class RelateEpisodeNodeOperations(EpisodeNodeOperations):
         executor: QueryExecutor,
         nodes: list[EpisodicNode],
         tx: Transaction | None = None,
-        batch_size: int = 100,  # noqa: ARG002
     ) -> None:
         if not nodes:
             return
 
-        episodes = []
-        for node in nodes:
-            ep = dict(node)
-            ep['source'] = str(ep['source'].value)
-            ep.pop('labels', None)
-            ep.pop('episode_metadata', None)
-            episodes.append(ep)
+        episodes = [{**dict(node), 'source': node.source.value} for node in nodes]
 
         await self.save_bulk_records(executor, episodes, tx)
 
@@ -92,13 +87,12 @@ class RelateEpisodeNodeOperations(EpisodeNodeOperations):
         for record in records:
             episode = dict(record)
             episode.pop('labels', None)
-            episode.pop('episode_metadata', None)
+            episode['episode_metadata'] = serialize_episode_metadata(
+                episode.get('episode_metadata')
+            )
             episodes.append(episode)
         query = get_episode_node_save_bulk_query(GraphProvider.RELATE)
-        if tx is not None:
-            await tx.run(query, episodes=episodes)
-        else:
-            await executor.execute_query(query, episodes=episodes)
+        await _run(executor, tx, query, episodes=episodes)
 
     async def delete(
         self,
@@ -107,17 +101,14 @@ class RelateEpisodeNodeOperations(EpisodeNodeOperations):
         tx: Transaction | None = None,
     ) -> None:
         query = """
-            MATCH (n {uuid: $uuid})
-            WHERE n:Entity OR n:Episodic OR n:Community
+            MATCH (n {uuid: $uuid, group_id: $group_id})
+            WHERE (n:Entity OR n:Episodic OR n:Community) AND n.group_id = $group_id
             OPTIONAL MATCH (n)-[r]-()
             WITH collect(r.uuid) AS edge_uuids, n
             DETACH DELETE n
             RETURN edge_uuids
         """
-        if tx is not None:
-            await tx.run(query, uuid=node.uuid)
-        else:
-            await executor.execute_query(query, uuid=node.uuid)
+        await _run(executor, tx, query, uuid=node.uuid, group_id=node.group_id)
 
         logger.debug(f'Deleted Node: {node.uuid}')
 
@@ -132,15 +123,13 @@ class RelateEpisodeNodeOperations(EpisodeNodeOperations):
             MATCH (n:Episodic {group_id: $group_id})
             DETACH DELETE n
         """
-        if tx is not None:
-            await tx.run(query, group_id=group_id)
-        else:
-            await executor.execute_query(query, group_id=group_id)
+        await _run(executor, tx, query, group_id=group_id)
 
     async def delete_by_uuids(
         self,
         executor: QueryExecutor,
         uuids: list[str],
+        group_id: str,
         tx: Transaction | None = None,
         batch_size: int = 100,  # noqa: ARG002
     ) -> None:
@@ -148,28 +137,25 @@ class RelateEpisodeNodeOperations(EpisodeNodeOperations):
             return
         query = """
             MATCH (n:Episodic)
-            WHERE n.uuid IN $uuids
+            WHERE n.uuid IN $uuids AND n.group_id = $group_id
             DETACH DELETE n
         """
-        if tx is not None:
-            await tx.run(query, uuids=uuids)
-        else:
-            await executor.execute_query(query, uuids=uuids)
+        await _run(executor, tx, query, uuids=uuids, group_id=group_id)
 
     async def get_by_uuid(
         self,
         executor: QueryExecutor,
         uuid: str,
+        group_id: str,
     ) -> EpisodicNode:
-        query = (
-            """
-            MATCH (e:Episodic {uuid: $uuid})
+        query = """
+            MATCH (e:Episodic {uuid: $uuid, group_id: $group_id})
             RETURN
             """
-            + EPISODIC_NODE_RETURN
-        )
-        records, _, _ = await executor.execute_query(query, uuid=uuid)
+        query += EPISODIC_NODE_RETURN
+        records, _, _ = await executor.execute_query(query, uuid=uuid, group_id=group_id)
         episodes = [episodic_node_from_record(r) for r in records]
+        episodes = [episode for episode in episodes if episode.group_id == group_id]
         if len(episodes) == 0:
             raise NodeNotFoundError(uuid)
         return episodes[0]
@@ -178,19 +164,19 @@ class RelateEpisodeNodeOperations(EpisodeNodeOperations):
         self,
         executor: QueryExecutor,
         uuids: list[str],
+        group_id: str,
     ) -> list[EpisodicNode]:
         if not uuids:
             return []
-        query = (
-            """
+        query = """
             MATCH (e:Episodic)
-            WHERE e.uuid IN $uuids
+            WHERE e.uuid IN $uuids AND e.group_id = $group_id
             RETURN DISTINCT
             """
-            + EPISODIC_NODE_RETURN
-        )
-        records, _, _ = await executor.execute_query(query, uuids=uuids)
-        return [episodic_node_from_record(r) for r in records]
+        query += EPISODIC_NODE_RETURN
+        records, _, _ = await executor.execute_query(query, uuids=uuids, group_id=group_id)
+        episodes = [episodic_node_from_record(r) for r in records]
+        return [episode for episode in episodes if episode.group_id == group_id]
 
     async def get_by_group_ids(
         self,
@@ -228,15 +214,19 @@ class RelateEpisodeNodeOperations(EpisodeNodeOperations):
         self,
         executor: QueryExecutor,
         entity_node_uuid: str,
+        group_id: str,
     ) -> list[EpisodicNode]:
         query = (
             """
             MATCH (e:Episodic)-[r:MENTIONS]->(n:Entity {uuid: $entity_node_uuid})
+            WHERE e.group_id = $group_id AND n.group_id = $group_id
             RETURN DISTINCT
             """
             + EPISODIC_NODE_RETURN
         )
-        records, _, _ = await executor.execute_query(query, entity_node_uuid=entity_node_uuid)
+        records, _, _ = await executor.execute_query(
+            query, entity_node_uuid=entity_node_uuid, group_id=group_id
+        )
         return [episodic_node_from_record(r) for r in records]
 
     async def retrieve_episodes(
@@ -244,11 +234,12 @@ class RelateEpisodeNodeOperations(EpisodeNodeOperations):
         executor: QueryExecutor,
         reference_time: datetime,
         last_n: int = 3,
-        group_ids: list[str] | None = None,
         source: str | None = None,
         saga: str | None = None,
+        *,
+        group_ids: list[str],
     ) -> list[EpisodicNode]:
-        if saga is not None and group_ids is not None and len(group_ids) > 0:
+        if saga is not None and group_ids:
             source_clause = ' AND e.source = $source' if source else ''
             query = (
                 """
@@ -275,7 +266,7 @@ class RelateEpisodeNodeOperations(EpisodeNodeOperations):
             )
         else:
             source_clause = ' AND e.source = $source' if source else ''
-            group_clause = ' AND e.group_id IN $group_ids' if group_ids else ''
+            group_clause = ' AND e.group_id IN $group_ids'
             query = (
                 """
                 MATCH (e:Episodic)
