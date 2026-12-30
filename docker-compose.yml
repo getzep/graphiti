@@ -55,10 +55,24 @@ services:
       - -ec
       - |
         data=/var/lib/falkordb/data
-        if [ -f "$$data/dump.rdb" ] &&
-           ! grep -q ' type b$$' "$$data/appendonlydir/appendonly.aof.manifest" 2>/dev/null; then
+        snapshot=dump.rdb
+        directory=appendonlydir
+        filename=appendonly.aof
+        # The stock entrypoint splits REDIS_ARGS on whitespace.
+        set -f
+        previous=
+        for arg in $$REDIS_ARGS; do
+          case "$$previous" in
+            --dbfilename) snapshot=$$arg ;;
+            --appenddirname) directory=$$arg ;;
+            --appendfilename) filename=$$arg ;;
+          esac
+          previous=$$(echo "$$arg" | tr '[:upper:]' '[:lower:]')
+        done
+        manifest="$$data/$$directory/$$filename.manifest"
+        if [ -f "$$data/$$snapshot" ] && ! grep -q ' type b$$' "$$manifest" 2>/dev/null; then
           if [ -n "$$REDIS_ARGS" ]; then
-            echo "Snapshot without an AOF base. Back up the volume and migrate with REDIS_ARGS= as described in mcp_server/docker/README.md." >&2
+            echo "Snapshot without an AOF base at $$manifest. Check paths and back up the volume before migration. See mcp_server/docker/README.md." >&2
             exit 1
           fi
           export REDIS_ARGS="--appendonly no"

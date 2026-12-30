@@ -20,6 +20,7 @@ for layout in docker-compose.yml mcp_server/docker/docker-compose-falkordb.yml; 
             if [[ $(docker exec "$project" redis-cli ping 2>/dev/null) == PONG ]]; then
                 return
             fi
+            [[ $(docker inspect -f '{{.State.Running}}' "$project") == true ]] || break
             sleep 1
         done
         docker logs "$project"
@@ -52,6 +53,18 @@ for layout in docker-compose.yml mcp_server/docker/docker-compose-falkordb.yml; 
     docker rm "$project"
     start
     [[ $(docker exec "$project" redis-cli get marker) == snapshot ]]
+    cleanup
+
+    # The AOF can contain writes newer than the last snapshot.
+    export REDIS_ARGS="--appendonly yes --appenddirname custom-aof --appendfilename custom.aof --appendfsync always"
+    start
+    docker exec "$project" redis-cli -e set marker snapshot
+    docker exec "$project" redis-cli -e save
+    docker exec "$project" redis-cli -e set marker newer
+    docker rm -f "$project"
+    start
+    [[ $(docker exec "$project" redis-cli get marker) == newer ]]
+    unset REDIS_ARGS
     cleanup
     trap - EXIT
 done

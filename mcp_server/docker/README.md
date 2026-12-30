@@ -84,6 +84,10 @@ FalkorDB runs with the Redis append-only file (AOF) enabled, so a hard stop
   ignores `dump.rdb` when it starts with AOF on and comes up empty. Startup stops before
   this can happen, even with custom server flags. Only an empty `REDIS_ARGS`
   starts a snapshot-only volume, with AOF explicitly off. Back up the volume.
+  If the volume already has an AOF, keep its original `--appenddirname` and
+  `--appendfilename` settings. Verify the paths before recovery. The snapshot
+  can be older than the log. Use the following procedure only for a volume
+  that contains the default `dump.rdb` and has no AOF.
   If you already upgraded a snapshot-only volume, start only the database with
   `REDIS_ARGS= docker compose -f docker-compose-falkordb.yml up -d falkordb`
   and verify the data. For the root layout, substitute `docker-compose.yml` for
