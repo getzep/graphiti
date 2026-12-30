@@ -55,10 +55,13 @@ services:
       - -ec
       - |
         data=/var/lib/falkordb/data
-        if [ -f "$$data/dump.rdb" ] && [ "$$REDIS_ARGS" = "--appendonly yes" ] &&
+        if [ -f "$$data/dump.rdb" ] &&
            ! grep -q ' type b$$' "$$data/appendonlydir/appendonly.aof.manifest" 2>/dev/null; then
-          echo "Snapshot without an AOF base. Back up the volume and migrate with REDIS_ARGS= as described in mcp_server/docker/README.md." >&2
-          exit 1
+          if [ -n "$$REDIS_ARGS" ]; then
+            echo "Snapshot without an AOF base. Back up the volume and migrate with REDIS_ARGS= as described in mcp_server/docker/README.md." >&2
+            exit 1
+          fi
+          export REDIS_ARGS="--appendonly no"
         fi
         exec /var/lib/falkordb/bin/run.sh
     profiles: ["falkordb"]

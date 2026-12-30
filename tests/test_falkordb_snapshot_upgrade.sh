@@ -32,10 +32,12 @@ for layout in docker-compose.yml mcp_server/docker/docker-compose-falkordb.yml; 
     docker rm -f "$project"
 
     # The default startup must stop before Redis can replace the snapshot.
-    compose run -d --name "$project" falkordb
-    [[ $(timeout 10 docker wait "$project") == 1 ]]
-    docker logs "$project" 2>&1 | grep 'Snapshot without an AOF base'
-    docker rm "$project"
+    for args in "--appendonly yes" "--appendonly yes --appendfsync always"; do
+        REDIS_ARGS="$args" compose run -d --name "$project" falkordb
+        [[ $(timeout 10 docker wait "$project") == 1 ]]
+        docker logs "$project" 2>&1 | grep 'Snapshot without an AOF base'
+        docker rm "$project"
+    done
 
     REDIS_ARGS= start
     [[ $(docker exec "$project" redis-cli get marker) == snapshot ]]
