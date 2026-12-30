@@ -24,6 +24,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass, field
 from functools import lru_cache
 from hashlib import blake2b
+from itertools import accumulate
 from typing import TYPE_CHECKING
 
 from pydantic import BaseModel
@@ -97,6 +98,13 @@ def numeric_tokens(normalized_name: str) -> tuple[str, ...]:
     )
 
 
+def _compatible_grouping(left: tuple[str, ...], right: tuple[str, ...]) -> bool:
+    """Allow digit separators to disappear, but not to move between digits."""
+    left_breaks = set(accumulate(map(len, left)))
+    right_breaks = set(accumulate(map(len, right)))
+    return left_breaks <= right_breaks or right_breaks <= left_breaks
+
+
 def _compact_identifier(name: str) -> str:
     """Ignore whitespace and Unicode dashes but preserve version punctuation."""
     return ''.join(
@@ -116,11 +124,13 @@ def numbers_conflict(name_a: str, name_b: str) -> bool:
     """
     runs_a = numeric_tokens(normalize_name_for_fuzzy(name_a))
     runs_b = numeric_tokens(normalize_name_for_fuzzy(name_b))
-    if not runs_a or not runs_b or ''.join(runs_a) == ''.join(runs_b):
+    if not runs_a or not runs_b:
         return False
     # A model can recognize a year placed before or after a form number.
     if sorted(runs_a) == sorted(runs_b):
         return False
+    if ''.join(runs_a) == ''.join(runs_b):
+        return not _compatible_grouping(runs_a, runs_b)
     shorter, longer = sorted((runs_a, runs_b), key=len)
     width = len(shorter)
     contained = any(longer[i : i + width] == shorter for i in range(len(longer) - width + 1))
@@ -452,8 +462,11 @@ def _resolve_with_similarity(
             # Allow an identifier split by hyphens or spaces, but preserve
             # decimal boundaries so 1.23 and 12.3 remain distinct versions.
             candidate_name = normalize_name_for_fuzzy(best_candidate.name)
-            if numeric_tokens(normalized_fuzzy) != numeric_tokens(candidate_name) and (
-                _compact_identifier(node.name) != _compact_identifier(best_candidate.name)
+            runs = numeric_tokens(normalized_fuzzy)
+            candidate_runs = numeric_tokens(candidate_name)
+            if runs != candidate_runs and (
+                not _compatible_grouping(runs, candidate_runs)
+                or _compact_identifier(node.name) != _compact_identifier(best_candidate.name)
             ):
                 state.unresolved_indices.append(idx)
                 continue

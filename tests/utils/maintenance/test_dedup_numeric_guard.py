@@ -53,6 +53,7 @@ def _fuzzy(existing_name: str, extracted_name: str) -> DedupResolutionState:
         ('Safety Directive SD-2024-0031', 'Safety Directive SD-2024-0032'),
         (_LONG_NAME.format('SR-2023-052'), _LONG_NAME.format('SR-2023-053')),
         (_LONG_NAME.format('Firmware 1.23'), _LONG_NAME.format('Firmware 12.3')),
+        (_LONG_NAME.format('Pages 1–234'), _LONG_NAME.format('Pages 12–34')),
     ],
 )
 def test_fuzzy_path_defers_differently_numbered_names_to_llm(existing_name, extracted_name):
@@ -77,6 +78,8 @@ def test_fuzzy_path_still_merges_a_same_number_variant():
         ('AD 2025-0125', 'AD 2025-0124', True),
         ('AD 2023-0154', 'AD 2024-0154', True),
         ('Calle Mayor 5', 'Calle Mayor 7', True),
+        ('Pages 1–234', 'Pages 12–34', True),
+        ('Pages 1–234 Rev 2', 'Pages 1234 Rev 2', False),
         ('Boeing 737-800', 'Boeing 737-700', True),
         # formatting only
         ('AD 2025-0124', 'AD 20250124', False),
@@ -109,3 +112,9 @@ def test_reformatted_identifier_keeps_fuzzy_match(separator):
 
 def test_reordered_numbers_permit_model_match():
     assert not numbers_conflict('2024 Form 1040', 'Form 1040 (2024)')
+
+
+def test_unicode_case_and_digit_grouping():
+    assert _fuzzy(
+        _LONG_NAME.format('Straße 2024‑0031'), _LONG_NAME.format('STRASSE 20240031')
+    ).resolved_nodes[0]
