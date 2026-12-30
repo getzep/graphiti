@@ -25,20 +25,29 @@ def _mock_driver(provider: GraphProvider) -> MagicMock:
 
 
 class TestVectorValidFilterQuery:
-    def test_neo4j_and_relate_include_null_and_dimension_guards(self):
-        for provider in (GraphProvider.NEO4J, GraphProvider.RELATE):
-            clause = get_vector_valid_filter_query('e.fact_embedding', '$search_vector', provider)
-            assert 'e.fact_embedding IS NOT NULL' in clause
-            assert 'size(e.fact_embedding) > 0' in clause
-            assert 'size(e.fact_embedding) = size($search_vector)' in clause
-            assert 'ALL(x IN e.fact_embedding WHERE x IS NOT NULL AND x - x = 0)' in clause
-
-    def test_falkordb_uses_is_not_null_without_list_size(self):
+    def test_neo4j_uses_dimension_check_without_per_element_scan(self):
         clause = get_vector_valid_filter_query(
-            'e.fact_embedding', '$search_vector', GraphProvider.FALKORDB
+            'e.fact_embedding', '$search_vector', GraphProvider.NEO4J
         )
-        assert clause == 'e.fact_embedding IS NOT NULL'
-        assert 'size(' not in clause
+        assert clause == 'size(e.fact_embedding) = size($search_vector)'
+        assert 'ALL(' not in clause
+
+    def test_relate_includes_null_dimension_and_finite_guards(self):
+        clause = get_vector_valid_filter_query(
+            'e.fact_embedding', '$search_vector', GraphProvider.RELATE
+        )
+        assert clause is not None
+        assert 'e.fact_embedding IS NOT NULL' in clause
+        assert 'size(e.fact_embedding) = size($search_vector)' in clause
+        assert 'ALL(x IN e.fact_embedding WHERE x IS NOT NULL AND x - x = 0)' in clause
+
+    def test_falkordb_returns_none(self):
+        assert (
+            get_vector_valid_filter_query(
+                'e.fact_embedding', '$search_vector', GraphProvider.FALKORDB
+            )
+            is None
+        )
 
 
 class TestCalculateCosineSimilarityGuards:
@@ -57,58 +66,87 @@ class TestCalculateCosineSimilarityGuards:
 class TestSimilaritySearchCypherGuards:
     @pytest.mark.asyncio
     @pytest.mark.parametrize('group_ids', [['g1'], None])
-    @pytest.mark.parametrize('provider', [GraphProvider.NEO4J, GraphProvider.FALKORDB])
-    async def test_edge_similarity_search_guards_embedding_before_cosine(
-        self, provider: GraphProvider, group_ids: list[str] | None
+    async def test_edge_similarity_search_neo4j_guards_embedding_before_cosine(
+        self, group_ids: list[str] | None
     ):
         ops = SearchOperations()
-        driver = _mock_driver(provider)
+        driver = _mock_driver(GraphProvider.NEO4J)
         await ops.edge_similarity_search(
             driver, [1.0, 0.0, 0.0, 0.0], SearchFilters(), group_ids=group_ids
         )
         query = driver.execute_query.call_args.args[0]
         expected_guard = get_vector_valid_filter_query(
-            'e.fact_embedding', '$search_vector', provider
+            'e.fact_embedding', '$search_vector', GraphProvider.NEO4J
         )
+        assert expected_guard is not None
         assert 'WHERE ' in query
         assert expected_guard in query
+        assert 'ALL(' not in query
         assert query.index(expected_guard) < query.index('AS score')
 
     @pytest.mark.asyncio
     @pytest.mark.parametrize('group_ids', [['g1'], None])
-    @pytest.mark.parametrize('provider', [GraphProvider.NEO4J, GraphProvider.FALKORDB])
-    async def test_node_similarity_search_guards_embedding_before_cosine(
-        self, provider: GraphProvider, group_ids: list[str] | None
+    async def test_node_similarity_search_neo4j_guards_embedding_before_cosine(
+        self, group_ids: list[str] | None
     ):
         ops = SearchOperations()
-        driver = _mock_driver(provider)
+        driver = _mock_driver(GraphProvider.NEO4J)
         await ops.node_similarity_search(
             driver, [1.0, 0.0, 0.0, 0.0], SearchFilters(), group_ids=group_ids
         )
         query = driver.execute_query.call_args.args[0]
         expected_guard = get_vector_valid_filter_query(
-            'n.name_embedding', '$search_vector', provider
+            'n.name_embedding', '$search_vector', GraphProvider.NEO4J
         )
+        assert expected_guard is not None
         assert 'WHERE ' in query
         assert expected_guard in query
+        assert 'ALL(' not in query
         assert query.index(expected_guard) < query.index('AS score')
 
     @pytest.mark.asyncio
     @pytest.mark.parametrize('group_ids', [['g1'], None])
-    @pytest.mark.parametrize('provider', [GraphProvider.NEO4J, GraphProvider.FALKORDB])
-    async def test_community_similarity_search_guards_embedding_before_cosine(
-        self, provider: GraphProvider, group_ids: list[str] | None
+    async def test_community_similarity_search_neo4j_guards_embedding_before_cosine(
+        self, group_ids: list[str] | None
     ):
         ops = SearchOperations()
-        driver = _mock_driver(provider)
+        driver = _mock_driver(GraphProvider.NEO4J)
         await ops.community_similarity_search(driver, [1.0, 0.0, 0.0, 0.0], group_ids=group_ids)
         query = driver.execute_query.call_args.args[0]
         expected_guard = get_vector_valid_filter_query(
-            'c.name_embedding', '$search_vector', provider
+            'c.name_embedding', '$search_vector', GraphProvider.NEO4J
         )
+        assert expected_guard is not None
         assert 'WHERE ' in query
         assert expected_guard in query
+        assert 'ALL(' not in query
         assert query.index(expected_guard) < query.index('AS score')
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize('group_ids', [['g1'], None])
+    async def test_falkordb_similarity_searches_do_not_add_vector_filter(
+        self, group_ids: list[str] | None
+    ):
+        ops = SearchOperations()
+        for call_fn in (
+            lambda d: ops.edge_similarity_search(
+                d, [1.0, 0.0, 0.0, 0.0], SearchFilters(), group_ids=group_ids
+            ),
+            lambda d: ops.node_similarity_search(
+                d, [1.0, 0.0, 0.0, 0.0], SearchFilters(), group_ids=group_ids
+            ),
+            lambda d: ops.community_similarity_search(d, [1.0, 0.0, 0.0, 0.0], group_ids=group_ids),
+        ):
+            driver = _mock_driver(GraphProvider.FALKORDB)
+            await call_fn(driver)
+            query = driver.execute_query.call_args.args[0]
+            pre_with = query.split('WITH ')[0]
+            assert 'IS NOT NULL' not in pre_with
+            assert 'size(' not in pre_with
+            if group_ids is None:
+                assert 'WHERE ' not in pre_with
+            else:
+                assert 'WHERE ' in pre_with
 
     @pytest.mark.asyncio
     @pytest.mark.parametrize(

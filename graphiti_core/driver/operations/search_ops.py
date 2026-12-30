@@ -238,12 +238,14 @@ class SearchOperations:
             else:
                 return []
         else:
-            filter_queries.append(
-                get_vector_valid_filter_query(
-                    'n.name_embedding', search_vector_var, driver.provider
-                )
+            vector_filter = get_vector_valid_filter_query(
+                'n.name_embedding', search_vector_var, driver.provider
             )
-            filter_query = ' WHERE ' + (' AND '.join(filter_queries))
+            if vector_filter:
+                filter_queries.append(vector_filter)
+            filter_query = ''
+            if filter_queries:
+                filter_query = ' WHERE ' + (' AND '.join(filter_queries))
             query = (
                 """
                                                                                                                                     MATCH (n:Entity)
@@ -530,12 +532,14 @@ class SearchOperations:
             else:
                 return []
         else:
-            filter_queries.append(
-                get_vector_valid_filter_query(
-                    'e.fact_embedding', search_vector_var, driver.provider
-                )
+            vector_filter = get_vector_valid_filter_query(
+                'e.fact_embedding', search_vector_var, driver.provider
             )
-            filter_query = ' WHERE ' + (' AND '.join(filter_queries))
+            if vector_filter:
+                filter_queries.append(vector_filter)
+            filter_query = ''
+            if filter_queries:
+                filter_query = ' WHERE ' + (' AND '.join(filter_queries))
             query = (
                 match_query
                 + filter_query
@@ -884,12 +888,14 @@ class SearchOperations:
             filter_queries: list[str] = []
             if group_ids is not None:
                 filter_queries.append('c.group_id IN $group_ids')
-            filter_queries.append(
-                get_vector_valid_filter_query(
-                    'c.name_embedding', search_vector_var, driver.provider
-                )
+            vector_filter = get_vector_valid_filter_query(
+                'c.name_embedding', search_vector_var, driver.provider
             )
-            filter_query = ' WHERE ' + (' AND '.join(filter_queries))
+            if vector_filter:
+                filter_queries.append(vector_filter)
+            filter_query = ''
+            if filter_queries:
+                filter_query = ' WHERE ' + (' AND '.join(filter_queries))
 
             query = (
                 """

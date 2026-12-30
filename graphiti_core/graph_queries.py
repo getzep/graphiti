@@ -129,19 +129,26 @@ def get_vector_valid_filter_query(
     vec_prop: str,
     search_vec_var: str,
     provider: GraphProvider,
-) -> str:
-    """Build a provider-appropriate WHERE predicate that skips null/invalid embeddings."""
-    if provider == GraphProvider.FALKORDB:
-        # FalkorDB stores embeddings as native vecf32 values rather than Cypher lists,
-        # so list functions such as size() are not applicable.
-        return f'{vec_prop} IS NOT NULL'
+) -> str | None:
+    """Build a provider-appropriate WHERE predicate that skips null/invalid embeddings.
 
-    return (
-        f'{vec_prop} IS NOT NULL '
-        f'AND size({vec_prop}) > 0 '
-        f'AND size({vec_prop}) = size({search_vec_var}) '
-        f'AND ALL(x IN {vec_prop} WHERE x IS NOT NULL AND x - x = 0)'
-    )
+    Returns ``None`` for providers that cannot filter vector length in Cypher
+    (e.g., FalkorDB's native ``vecf32`` properties, which should be validated on write).
+    """
+    if provider == GraphProvider.FALKORDB:
+        return None
+
+    if provider == GraphProvider.RELATE:
+        return (
+            f'{vec_prop} IS NOT NULL '
+            f'AND size({vec_prop}) = size({search_vec_var}) '
+            f'AND ALL(x IN {vec_prop} WHERE x IS NOT NULL AND x - x = 0)'
+        )
+
+    # Neo4j rejects NaN/Inf on write (e.g. via setNodeVectorProperty), and
+    # size(null) evaluates to null (falsy in WHERE), so a single length check
+    # excludes null, empty, and wrong-dimension embeddings without a per-element scan.
+    return f'size({vec_prop}) = size({search_vec_var})'
 
 
 def get_relationships_query(name: str, provider: GraphProvider) -> str:

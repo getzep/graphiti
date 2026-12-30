@@ -167,12 +167,14 @@ class RelateSearchOperations(SearchOperations):
             filter_queries.append('n.group_id IN $group_ids')
             filter_params['group_ids'] = group_ids
 
-        filter_queries.append(
-            get_vector_valid_filter_query(
-                'n.name_embedding', '$search_vector', GraphProvider.RELATE
-            )
+        vector_filter = get_vector_valid_filter_query(
+            'n.name_embedding', '$search_vector', GraphProvider.RELATE
         )
-        filter_query = ' WHERE ' + (' AND '.join(filter_queries))
+        if vector_filter:
+            filter_queries.append(vector_filter)
+        filter_query = ''
+        if filter_queries:
+            filter_query = ' WHERE ' + (' AND '.join(filter_queries))
 
         cypher = (
             'MATCH (n:Entity)'
@@ -330,12 +332,14 @@ class RelateSearchOperations(SearchOperations):
             filter_queries.append('e.group_id IN $group_ids')
             filter_params['group_ids'] = group_ids
 
-        filter_queries.append(
-            get_vector_valid_filter_query(
-                'e.fact_embedding', '$search_vector', GraphProvider.RELATE
-            )
+        vector_filter = get_vector_valid_filter_query(
+            'e.fact_embedding', '$search_vector', GraphProvider.RELATE
         )
-        filter_query = ' WHERE ' + (' AND '.join(filter_queries))
+        if vector_filter:
+            filter_queries.append(vector_filter)
+        filter_query = ''
+        if filter_queries:
+            filter_query = ' WHERE ' + (' AND '.join(filter_queries))
 
         cypher = (
             'MATCH (n:Entity)-[e:RELATES_TO]->(m:Entity)'
@@ -523,12 +527,14 @@ class RelateSearchOperations(SearchOperations):
             filter_queries.append('c.group_id IN $group_ids')
             query_params['group_ids'] = group_ids
 
-        filter_queries.append(
-            get_vector_valid_filter_query(
-                'c.name_embedding', '$search_vector', GraphProvider.RELATE
-            )
+        vector_filter = get_vector_valid_filter_query(
+            'c.name_embedding', '$search_vector', GraphProvider.RELATE
         )
-        filter_query = ' WHERE ' + (' AND '.join(filter_queries))
+        if vector_filter:
+            filter_queries.append(vector_filter)
+        filter_query = ''
+        if filter_queries:
+            filter_query = ' WHERE ' + (' AND '.join(filter_queries))
 
         cypher = (
             'MATCH (c:Community)'
