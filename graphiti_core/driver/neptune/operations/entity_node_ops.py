@@ -234,3 +234,33 @@ class NeptuneEntityNodeOperations(EntityNodeOperations):
         for node in nodes:
             if node.uuid in embedding_map:
                 node.name_embedding = embedding_map[node.uuid]
+
+    async def delete_mentioned_only_by(
+        self,
+        executor: QueryExecutor,
+        uuids: list[str],
+        episode_uuid: str,
+        group_id: str,
+    ) -> list[str]:
+        if not uuids:
+            return []
+        records, _, _ = await executor.execute_query(
+            """
+            MATCH (n:Entity)
+            WHERE n.uuid IN $uuids AND n.group_id = $group_id
+            SET n._remove_episode_lock = true
+            REMOVE n._remove_episode_lock
+            WITH n
+            OPTIONAL MATCH (other:Episodic {group_id: $group_id})-[:MENTIONS]->(n)
+            WHERE other.uuid <> $episode_uuid
+            WITH n, count(other) AS other_mentions
+            WHERE other_mentions = 0
+            WITH n, n.uuid AS uuid
+            DETACH DELETE n
+            RETURN uuid
+            """,
+            uuids=uuids,
+            episode_uuid=episode_uuid,
+            group_id=group_id,
+        )
+        return [record['uuid'] for record in records]
