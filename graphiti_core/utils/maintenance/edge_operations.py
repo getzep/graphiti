@@ -469,6 +469,42 @@ async def gather_edge_candidates(
     return list(zip(related_edges_lists, invalidation_edges_lists, strict=True))
 
 
+EdgeIdentity = tuple[str, str, str, bool, datetime | None, datetime | None, datetime | None]
+
+
+def coalesce_bulk_edge_updates(
+    resolved: list[EntityEdge], invalidated: list[EntityEdge]
+) -> list[EntityEdge]:
+    """Combine independent updates to the same stored fact before a write.
+
+    The last resolution can refresh attributes. An invalidation only dates the fact.
+    A correction can move the end of a fact back without changing when the graph
+    first retired it. Preserve the earliest value of each clock independently.
+    """
+    last_resolution = {edge.uuid: edge for edge in resolved}
+    by_uuid: dict[str, list[EntityEdge]] = {}
+    for edge in [*resolved, *invalidated]:
+        by_uuid.setdefault(edge.uuid, []).append(edge)
+
+    updates: list[EntityEdge] = []
+    for uuid, copies in by_uuid.items():
+        if len(copies) == 1:
+            updates.append(copies[0])
+            continue
+
+        edge = last_resolution.get(uuid, copies[0]).model_copy()
+        edge.episodes = list(dict.fromkeys(ep for copy in copies for ep in copy.episodes))
+        edge.invalid_at = min(
+            (dt for copy in copies if (dt := ensure_utc(copy.invalid_at)) is not None), default=None
+        )
+        edge.expired_at = min(
+            (dt for copy in copies if (dt := ensure_utc(copy.expired_at)) is not None), default=None
+        )
+        updates.append(edge)
+
+    return updates
+
+
 async def resolve_extracted_edges(
     clients: GraphitiClients,
     extracted_edges: list[EntityEdge],
@@ -565,12 +601,12 @@ async def resolve_extracted_edges(
             edge_types_lst.append(matching_types)
 
     # Fast path: deduplicate same-direction and same-type reverse-direction matches
-    seen: dict[tuple[str, str, str], EntityEdge] = {}
+    seen: dict[EdgeIdentity, EntityEdge] = {}
     deduplicated_edges: list[EntityEdge] = []
     deduplicated_edge_types: list[dict[str, type[BaseModel]]] = []
 
     for edge, matching_edge_types in zip(extracted_edges, edge_types_lst, strict=True):
-        if find_exact_duplicate_edge(edge, seen) is not None:
+        if find_exact_duplicate_edge(edge, seen, match_start=True) is not None:
             continue
 
         deduplicated_edges.append(edge)
@@ -633,32 +669,39 @@ async def resolve_extracted_edges(
     resolved_edges: list[EntityEdge] = []
     invalidated_edges: list[EntityEdge] = []
     new_edges: list[EntityEdge] = []
-    for extracted_edge, (resolved_edge, _duplicates, _candidates) in zip(
+    # A stored fact can end between two otherwise identical assertions. Only
+    # combine their starts after both have resolved against the stored history.
+    seen.clear()
+    for extracted_edge, (resolved_edge, _duplicates, candidates) in zip(
         extracted_edges, dedupe_results, strict=True
     ):
-        resolved_edges.append(resolved_edge)
-
-        # Track edges that are new (not duplicates of existing edges)
-        # An edge is new if the resolved edge UUID matches the extracted edge UUID
-        if resolved_edge.uuid == extracted_edge.uuid:
-            new_edges.append(resolved_edge)
-
-    logger.debug(f'Resolved edges: {[e.uuid for e in resolved_edges]}')
-    logger.debug(f'New edges (non-duplicates): {[e.uuid for e in new_edges]}')
-
-    for resolved_edge, _duplicates, candidates in dedupe_results:
-        if candidates is None:
-            continue
+        invalidated = []
         had_end_date = resolved_edge.invalid_at is not None
-        invalidated = apply_temporal_invalidation(resolved_edge, candidates)
-        invalidated_edges.extend(invalidated)
-        if trace is not None:
-            trace.mark_ended_as_candidate(invalidated)
-            if not had_end_date and resolved_edge.invalid_at is not None:
-                trace.ended_by_candidate.add(resolved_edge.uuid)
+        if candidates is not None:
+            invalidated = apply_temporal_invalidation(resolved_edge, candidates)
+            invalidated_edges.extend(invalidated)
+            if trace is not None:
+                trace.mark_ended_as_candidate(invalidated)
+                if not had_end_date and resolved_edge.invalid_at is not None:
+                    trace.ended_by_candidate.add(resolved_edge.uuid)
+
+        earlier = None
+        if resolved_edge.uuid == extracted_edge.uuid:
+            if resolved_edge.valid_at is not None and not had_end_date:
+                earlier = find_exact_duplicate_edge(
+                    resolved_edge, seen, inferred_end=resolved_edge.invalid_at is not None
+                )
+            if earlier is None:
+                new_edges.append(resolved_edge)
+        if earlier is None:
+            resolved_edges.append(resolved_edge)
         if invalidated_by is not None:
             for edge in invalidated:
-                invalidated_by.setdefault(edge.uuid, []).append(resolved_edge.uuid)
+                invalidated_by.setdefault(edge.uuid, []).append((earlier or resolved_edge).uuid)
+
+    invalidated_edges = coalesce_bulk_edge_updates([], invalidated_edges)
+    logger.debug(f'Resolved edges: {[e.uuid for e in resolved_edges]}')
+    logger.debug(f'New edges (non-duplicates): {[e.uuid for e in new_edges]}')
 
     await semaphore_gather(
         create_entity_edge_embeddings(embedder, resolved_edges),
@@ -673,7 +716,11 @@ async def resolve_extracted_edges(
 
 
 def find_exact_duplicate_edge(
-    edge: EntityEdge, seen: dict[tuple[str, str, str], EntityEdge]
+    edge: EntityEdge,
+    seen: dict[EdgeIdentity, EntityEdge],
+    *,
+    match_start: bool = False,
+    inferred_end: bool = False,
 ) -> EntityEdge | None:
     """Return the earlier edge that `edge` duplicates, or add `edge` to `seen`.
 
@@ -681,22 +728,29 @@ def find_exact_duplicate_edge(
     same target, and the same normalized fact. It is also a duplicate when the two
     have opposite directions, the same normalized fact, and the same name.
     """
-    key = (
-        edge.source_node_uuid,
-        edge.target_node_uuid,
+    # Dated, ongoing restatements overlap regardless of their start dates.
+    # Preserve bounded intervals and the source clock for unresolved dates.
+    merge_starts = edge.valid_at is not None and (edge.invalid_at is None or inferred_end)
+    reference = edge.reference_time if edge.valid_at is None and edge.invalid_at is None else None
+    occurrence = (
         normalize_string_exact(edge.fact),
+        merge_starts,
+        None if merge_starts and not match_start else ensure_utc(edge.valid_at),
+        ensure_utc(edge.invalid_at),
+        ensure_utc(reference),
     )
-    if key in seen:
-        return seen[key]
-
-    reverse_key = (
-        edge.target_node_uuid,
-        edge.source_node_uuid,
-        normalize_string_exact(edge.fact),
-    )
-    reverse_edge = seen.get(reverse_key)
-    if reverse_edge is not None and reverse_edge.name == edge.name:
-        return reverse_edge
+    key = (edge.source_node_uuid, edge.target_node_uuid, *occurrence)
+    earlier = seen.get(key)
+    if earlier is None:
+        reverse = seen.get((edge.target_node_uuid, edge.source_node_uuid, *occurrence))
+        if reverse is not None and reverse.name == edge.name:
+            earlier = reverse
+    if earlier is not None:
+        if merge_starts:
+            starts = (ensure_utc(earlier.valid_at), ensure_utc(edge.valid_at))
+            earlier.valid_at = min(start for start in starts if start is not None)
+        earlier.episodes.extend(uuid for uuid in edge.episodes if uuid not in earlier.episodes)
+        return earlier
 
     seen[key] = edge
     return None
@@ -783,6 +837,10 @@ def apply_temporal_invalidation(
     if resolved_edge.invalid_at and not resolved_edge.expired_at:
         resolved_edge.expired_at = now
 
+    # Only a stated end can make this a temporary override. A later fact can
+    # cap a permanent backfill after it has closed earlier contradictions.
+    invalidated = resolve_edge_contradictions(resolved_edge, invalidation_candidates)
+
     # A candidate that starts later supersedes this edge, so expire this one instead.
     if resolved_edge.expired_at is None:
         invalidation_candidates.sort(key=lambda c: (c.valid_at is None, ensure_utc(c.valid_at)))
@@ -798,7 +856,7 @@ def apply_temporal_invalidation(
                 resolved_edge.expired_at = now
                 break
 
-    return resolve_edge_contradictions(resolved_edge, invalidation_candidates)
+    return invalidated
 
 
 def resolve_edge_contradictions(
@@ -807,14 +865,28 @@ def resolve_edge_contradictions(
     if len(invalidation_candidates) == 0:
         return []
 
+    resolved_edge_valid_at_utc = ensure_utc(resolved_edge.valid_at)
+    resolved_edge_invalid_at_utc = ensure_utc(resolved_edge.invalid_at)
+    resolved_edge_reference_time_utc = ensure_utc(resolved_edge.reference_time)
+
+    # A temporary fact ends after it starts and after it was stated, so the
+    # older fact applies again once it ends and must stay open. A withdrawal
+    # carries invalid_at at the reference time, so it still closes the older
+    # fact below.
+    resolved_edge_is_temporary = (
+        resolved_edge_invalid_at_utc is not None
+        and resolved_edge_valid_at_utc is not None
+        and resolved_edge_invalid_at_utc > resolved_edge_valid_at_utc
+        and resolved_edge_reference_time_utc is not None
+        and resolved_edge_invalid_at_utc > resolved_edge_reference_time_utc
+    )
+
     # Determine which contradictory edges need to be expired
     invalidated_edges: list[EntityEdge] = []
     for edge in invalidation_candidates:
         # (Edge invalid before new edge becomes valid) or (new edge invalid before edge becomes valid)
         edge_invalid_at_utc = ensure_utc(edge.invalid_at)
-        resolved_edge_valid_at_utc = ensure_utc(resolved_edge.valid_at)
         edge_valid_at_utc = ensure_utc(edge.valid_at)
-        resolved_edge_invalid_at_utc = ensure_utc(resolved_edge.invalid_at)
 
         if (
             edge_invalid_at_utc is not None
@@ -828,7 +900,8 @@ def resolve_edge_contradictions(
             continue
         # New edge invalidates edge
         elif (
-            edge_valid_at_utc is not None
+            not resolved_edge_is_temporary
+            and edge_valid_at_utc is not None
             and resolved_edge_valid_at_utc is not None
             and edge_valid_at_utc < resolved_edge_valid_at_utc
         ):
@@ -881,6 +954,23 @@ async def _extract_edge_timestamps(
         )
     except Exception:
         logger.warning('Failed to extract timestamps for edge %s', edge.uuid, exc_info=True)
+
+
+def _can_share_temporal_identity(left: EntityEdge, right: EntityEdge) -> bool:
+    """Reject duplicate identities for separate or unplaceable bounded intervals.
+
+    Facts occupy half-open valid-time intervals. Equal wording does not make
+    two occurrences separated by a known end the same occurrence. An unknown
+    start cannot establish overlap with an ended fact. Overlapping and wholly
+    undated facts retain the existing semantic duplicate-detection behavior.
+    """
+    left_start, left_end = ensure_utc(left.valid_at), ensure_utc(left.invalid_at)
+    right_start, right_end = ensure_utc(right.valid_at), ensure_utc(right.invalid_at)
+    if (left_start, left_end) == (right_start, right_end):
+        return True
+    if left_end is not None and (right_start is None or left_end <= right_start):
+        return False
+    return not (right_end is not None and (left_start is None or right_end <= left_start))
 
 
 async def resolve_extracted_edge(
@@ -946,6 +1036,7 @@ async def decide_edge_against_candidates(
             edge.source_node_uuid == extracted_edge.source_node_uuid
             and edge.target_node_uuid == extracted_edge.target_node_uuid
             and normalize_string_exact(edge.fact) == normalized_fact
+            and _can_share_temporal_identity(edge, extracted_edge)
         ):
             return EdgeDecision(exact_match=edge)
 
@@ -997,7 +1088,12 @@ async def decide_edge_against_candidates(
             len(related_edges) - 1,
         )
 
-    duplicate_fact_ids: list[int] = [i for i in duplicate_facts if 0 <= i < len(related_edges)]
+    duplicate_fact_ids: list[int] = [
+        i
+        for i in duplicate_facts
+        if 0 <= i < len(related_edges)
+        and _can_share_temporal_identity(related_edges[i], extracted_edge)
+    ]
 
     # Process contradicted facts (continuous indexing across both lists)
     contradicted_facts: list[int] = response_object.contradicted_facts
@@ -1124,7 +1220,17 @@ async def _dedupe_extracted_edge(
 
         await _extract_edge_timestamps(extracted_edge, episode, clients=clients)
 
+        if extracted_edge.invalid_at is not None and extracted_edge.expired_at is None:
+            extracted_edge.expired_at = utc_now()
         return extracted_edge, [], None
+
+    needs_dates = (
+        extracted_edge.valid_at is None
+        and extracted_edge.invalid_at is None
+        and any(edge.invalid_at is not None for edge in related_edges)
+    )
+    if needs_dates:
+        await _extract_edge_timestamps(extracted_edge, episode, clients=clients)
 
     decision = await decide_edge_against_candidates(
         extracted_edge, related_edges, existing_edges, clients=clients
@@ -1159,7 +1265,7 @@ async def _dedupe_extracted_edge(
         resolved_edge.attributes = {}
 
     # Extract timestamps for new edges (duplicated edges retain their existing timestamps)
-    if resolved_edge.uuid == extracted_edge.uuid:
+    if resolved_edge.uuid == extracted_edge.uuid and not needs_dates:
         await _extract_edge_timestamps(resolved_edge, episode, clients=clients)
 
     end = time()
