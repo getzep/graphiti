@@ -171,6 +171,7 @@ server:
 llm:
   provider: "openai"  # or "anthropic", "gemini", "groq", "azure_openai"
   model: "gpt-6-luna"  # Default model
+  # max_tokens: 32768  # Optional default output limit for LLM requests
   # Optional for OpenAI-compatible providers: "json_schema" (default) or "json_object"
   structured_output_mode: "json_schema"
 
@@ -184,6 +185,11 @@ reranker:
 database:
   provider: "falkordb"  # Default. Options: "falkordb", "neo4j"
 ```
+
+Set `llm.max_tokens` or `LLM__MAX_TOKENS` to change the client's default output limit.
+Individual operations can still specify their own limit. For the official OpenAI API and
+Gemini, omit the setting to keep the client or model default. If you copied an older
+configuration, remove `max_tokens: 4096` unless you want that limit to take effect.
 
 An explicit API-backed reranker reuses credentials from the matching `llm.providers` or
 `embedder.providers` entry, even when that provider is not selected for the LLM or embedder. For
@@ -464,10 +470,12 @@ cd graphiti/mcp_server
 
 ##### Option 1: FalkorDB Combined Container (Default)
 
+Upgrading an existing installation? [Check which FalkorDB volume Compose will mount](docker/README.md#data-management) before starting the container.
+
 Single container with both FalkorDB and MCP server - simplest option:
 
 ```bash
-docker compose up
+docker compose -f docker/docker-compose.yml up
 ```
 
 ##### Option 2: Neo4j Database

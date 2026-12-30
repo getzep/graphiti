@@ -29,7 +29,8 @@ class YamlSettingsSource(PydanticBaseSettingsSource):
             def replacer(match):
                 var_name = match.group(1)
                 default_value = match.group(3) if match.group(3) is not None else ''
-                return os.environ.get(var_name, default_value)
+                # Like the shell's ${VAR:-default}, a set but empty variable uses the default.
+                return os.environ.get(var_name) or default_value
 
             pattern = r'\$\{([^:}]+)(:([^}]*))?\}'
 

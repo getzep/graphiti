@@ -3,7 +3,7 @@ from typing import Annotated
 
 from dotenv import load_dotenv
 from fastapi import Depends
-from pydantic import Field
+from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict  # type: ignore
 
 # Before 1.0, the import of graphiti_core made this same call. The installed package
@@ -25,6 +25,14 @@ class Settings(BaseSettings):
     db_backend: str = Field('neo4j')
 
     model_config = SettingsConfigDict(env_file='.env', extra='ignore')
+
+    @field_validator('falkordb_port', mode='before')
+    @classmethod
+    def empty_port_is_unset(cls, value: object) -> object:
+        # FALKORDB_PORT= with no value (common in .env files) means not set.
+        if isinstance(value, str) and not value.strip():
+            return None
+        return value
 
 
 @lru_cache
