@@ -586,7 +586,7 @@ async def test_edge_crud_and_embeddings(driver: RelateDriver):
 
 async def test_node_bfs_search_returns_each_node_once(driver: RelateDriver):
     """Three origins reach `hub`, so the variable-length MATCH gives three rows for it."""
-    now = datetime(2026, 1, 4, 12, 0, tzinfo=timezone.utc)
+    now = datetime(2026, 1, 4, 12, 0, tzinfo=UTC)
     names = ['origin_1', 'origin_2', 'origin_3', 'origin_4', 'leaf', 'hub', 'other']
     nodes = {
         name: EntityNode(uuid=f'bfs-{name}', name=name, group_id='g-bfs', created_at=now)
@@ -618,7 +618,7 @@ async def test_node_bfs_search_returns_each_node_once(driver: RelateDriver):
     filters = SearchFilters()
 
     found = await driver.search_ops.node_bfs_search(
-        driver, origins, filters, max_depth=1, group_ids=['g-bfs'], limit=3
+        driver, origins, filters, bfs_max_depth=1, group_ids=['g-bfs'], limit=3
     )
     found_via_utils = await utils_node_bfs_search(
         driver, origins, filters, 1, group_ids=['g-bfs'], limit=3
