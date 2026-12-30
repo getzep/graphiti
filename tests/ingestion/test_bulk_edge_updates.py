@@ -83,9 +83,9 @@ async def _ingest_residences(monkeypatch, facts, decision):
     stored = make_edge('stored', 'Pat', 'Rome', 'Pat lives in Rome', episodes=['old'], valid_at=T0)
     h.graph.add(stored)
 
-    async def extract(context, *args, **kwargs):
+    async def extract(episode_context, *args, **kwargs):
         nodes, edges = {}, []
-        for (episode, _), (person, city, _) in zip(context, facts, strict=True):
+        for (episode, _), (person, city, _) in zip(episode_context, facts, strict=True):
             nodes[episode.uuid] = [make_node(person, person), make_node(city, city)]
             edge = make_edge(
                 episode.name,
@@ -184,5 +184,7 @@ async def test_bulk_restatement_survives_invalidation_of_the_same_stored_edge(mo
         await graphiti.remove_episode('old', group_id=GROUP)
         [remaining] = await driver.entity_edge_ops.get_by_uuids(driver, ['stored'], group_id=GROUP)
         assert remaining.episodes == [restatement.uuid]
+        assert remaining.valid_at == T0
+        assert remaining.invalid_at == T1
     finally:
         await driver.close()

@@ -1082,6 +1082,18 @@ async def decide_edge_against_candidates(
                 # From FACT INVALIDATION CANDIDATES (adjust index by offset)
                 invalidation_candidates.append(existing_edges[idx - invalidation_idx_offset])
 
+    # Bulk ingestion can list the same edge at two indices. Match by UUID so
+    # a duplicate label cannot discard the new fact when the old one is contradicted.
+    contradicted_uuids = {edge.uuid for edge in invalidation_candidates}
+    overlap = {idx for idx in duplicate_fact_ids if related_edges[idx].uuid in contradicted_uuids}
+    if overlap:
+        logger.warning(
+            'LLM listed related fact idx %s as both duplicate and contradicted; '
+            'keeping the contradiction so the new fact is stored',
+            sorted(overlap),
+        )
+        duplicate_fact_ids = [idx for idx in duplicate_fact_ids if idx not in overlap]
+
     return EdgeDecision(
         duplicates=[related_edges[idx] for idx in duplicate_fact_ids],
         contradicted=invalidation_candidates,
