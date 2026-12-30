@@ -91,6 +91,7 @@ from graphiti_core.tracer import Tracer, create_tracer
 from graphiti_core.utils.bulk_utils import (
     RawEpisode,
     add_nodes_and_edges_bulk,
+    coalesce_bulk_edge_updates,
     dedupe_edges_bulk,
     dedupe_nodes_bulk,
     extract_nodes_and_edges_bulk,
@@ -1904,13 +1905,11 @@ class Graphiti:
                 # Resolved pointers for episodic edges
                 resolved_episodic_edges = resolve_edge_pointers(episodic_edges, final_uuid_map)
 
-                edges_to_save = resolved_edges + invalidated_edges
+                edges_to_save = coalesce_bulk_edge_updates(resolved_edges, invalidated_edges)
                 for episode in episodes:
-                    episode.entity_edges = list(
-                        dict.fromkeys(
-                            edge.uuid for edge in edges_to_save if episode.uuid in edge.episodes
-                        )
-                    )
+                    episode.entity_edges = [
+                        edge.uuid for edge in edges_to_save if episode.uuid in edge.episodes
+                    ]
 
                 # save data to KG
                 await add_nodes_and_edges_bulk(
@@ -1982,7 +1981,7 @@ class Graphiti:
                     {
                         'group_id': group_id,
                         'node.count': len(final_hydrated_nodes),
-                        'edge.count': len(resolved_edges + invalidated_edges),
+                        'edge.count': len(edges_to_save),
                         'duration_ms': (end - start) * 1000,
                     }
                 )
@@ -1993,7 +1992,7 @@ class Graphiti:
                     episodes=episodes,
                     episodic_edges=resolved_episodic_edges,
                     nodes=final_hydrated_nodes,
-                    edges=resolved_edges + invalidated_edges,
+                    edges=edges_to_save,
                     communities=[],
                     community_edges=[],
                 )
@@ -2255,14 +2254,22 @@ class Graphiti:
         if resolved_target.group_id != edge.group_id:
             raise NodeNotFoundError(target_node.uuid)
 
+        same_entity = resolved_source.uuid == resolved_target.uuid
         nodes = [resolved_source, resolved_target]
 
         # Merge user-provided properties from original nodes into resolved nodes (excluding uuid)
-        # Update attributes dictionary (merge rather than replace)
-        if source_node.attributes:
+        if same_entity:
+            # Both lookups return snapshots of the same stored node. Merge the
+            # snapshots first, then apply caller updates in source-then-target
+            # order so a stale snapshot cannot overwrite either update.
+            resolved_source.attributes.update(resolved_target.attributes)
             resolved_source.attributes.update(source_node.attributes)
-        if target_node.attributes:
-            resolved_target.attributes.update(target_node.attributes)
+            resolved_source.attributes.update(target_node.attributes)
+        else:
+            if source_node.attributes:
+                resolved_source.attributes.update(source_node.attributes)
+            if target_node.attributes:
+                resolved_target.attributes.update(target_node.attributes)
 
         # Update summary if provided by user (non-empty string)
         if source_node.summary:
@@ -2275,6 +2282,15 @@ class Graphiti:
             resolved_source.labels = list(set(resolved_source.labels) | set(source_node.labels))
         if target_node.labels:
             resolved_target.labels = list(set(resolved_target.labels) | set(target_node.labels))
+
+        if same_entity:
+            # Both endpoints resolve to the same entity. Persisting both node
+            # objects would make the second full-property-map write overwrite
+            # fields merged into the first one.
+            if target_node.summary:
+                resolved_source.summary = resolved_target.summary
+            resolved_source.labels = list(set(resolved_source.labels) | set(resolved_target.labels))
+            nodes = [resolved_source]
 
         edge.source_node_uuid = resolved_source.uuid
         edge.target_node_uuid = resolved_target.uuid
