@@ -51,6 +51,7 @@ from graphiti_core.utils.maintenance.dedup_helpers import (
     identity_key_for_node,
     identity_type_for_node,
     normalize_string_exact,
+    numbers_conflict,
     promote_resolved_node,
 )
 from graphiti_core.utils.maintenance.entity_type_hierarchy import (
@@ -800,6 +801,16 @@ async def _resolve_with_llm(
 
         resolved_node: EntityNode
         if duplicate_candidate_id < 0:
+            resolved_node = extracted_node
+        elif duplicate_candidate_id in candidates_by_id and numbers_conflict(
+            extracted_node.name, candidates_by_id[duplicate_candidate_id].name
+        ):
+            logger.warning(
+                'Vetoed LLM duplicate verdict: %r and %r carry different numbers; '
+                'keeping them as separate nodes.',
+                extracted_node.name,
+                candidates_by_id[duplicate_candidate_id].name,
+            )
             resolved_node = extracted_node
         elif duplicate_candidate_id in candidates_by_id:
             resolved_node = promote_resolved_node(

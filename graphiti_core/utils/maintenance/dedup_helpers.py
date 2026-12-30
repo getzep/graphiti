@@ -81,6 +81,29 @@ def _name_entropy(normalized_name: str) -> float:
     return entropy
 
 
+def numeric_tokens(normalized_name: str) -> tuple[str, ...]:
+    """The digit runs of a name, in order: identifiers, amendment and revision numbers."""
+    return tuple(re.findall(r'[0-9]+', normalized_name))
+
+
+def numbers_conflict(name_a: str, name_b: str) -> bool:
+    """The two names' numbers contradict each other: two records, not one entity.
+
+    ``AD 2025-0124`` vs ``AD 2025-0125``. Not a conflict: a name with no number, the
+    same digits grouped differently (``AD 2025-0124`` vs ``AD 20250124``), or one name's
+    digit runs sitting, in order, inside the other's (``Boeing 737`` vs ``Boeing 737-800``,
+    ``A-012`` vs ``A-012/2023``).
+    """
+    runs_a = numeric_tokens(normalize_name_for_fuzzy(name_a))
+    runs_b = numeric_tokens(normalize_name_for_fuzzy(name_b))
+    if not runs_a or not runs_b or ''.join(runs_a) == ''.join(runs_b):
+        return False
+    shorter, longer = sorted((runs_a, runs_b), key=len)
+    width = len(shorter)
+    contained = any(longer[i : i + width] == shorter for i in range(len(longer) - width + 1))
+    return not contained
+
+
 def has_high_entropy(normalized_name: str) -> bool:
     """Filter out very short or low-entropy names that are unreliable for fuzzy matching."""
     token_count = len(normalized_name.split())
@@ -403,6 +426,13 @@ def _resolve_with_similarity(
                 best_candidate = indexes.nodes_by_uuid.get(candidate_id)
 
         if best_candidate is not None and best_score >= FUZZY_JACCARD_THRESHOLD:
+            # A shared prefix keeps Jaccard high for names that differ only in a number
+            # (SR-2023-052 vs SR-2023-053): any difference in the digit runs goes to the LLM.
+            if numeric_tokens(normalized_fuzzy) != numeric_tokens(
+                normalize_name_for_fuzzy(best_candidate.name)
+            ):
+                state.unresolved_indices.append(idx)
+                continue
             best_candidate = promote_resolved_node(node, best_candidate, entity_types)
             state.resolved_nodes[idx] = best_candidate
             state.uuid_map[node.uuid] = best_candidate.uuid
@@ -422,6 +452,8 @@ __all__ = [
     'minhash_signature',
     'lsh_bands',
     'jaccard_similarity',
+    'numeric_tokens',
+    'numbers_conflict',
     'cached_shingles',
     'FUZZY_JACCARD_THRESHOLD',
     'build_candidate_indexes',
