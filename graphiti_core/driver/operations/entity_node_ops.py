@@ -36,6 +36,20 @@ def validate_attribute_lookup(attributes: dict[str, Any], labels: list[str] | No
 
 
 class EntityNodeOperations(ABC):
+    async def update_summary(
+        self, executor: QueryExecutor, uuid: str, group_id: str, summary: str
+    ) -> None:
+        """Update only the summary of an existing entity in this group."""
+        await executor.execute_query(
+            """
+            MATCH (n:Entity {uuid: $uuid, group_id: $group_id})
+            SET n.summary = $summary
+            """,
+            uuid=uuid,
+            group_id=group_id,
+            summary=summary,
+        )
+
     @abstractmethod
     async def save(
         self,

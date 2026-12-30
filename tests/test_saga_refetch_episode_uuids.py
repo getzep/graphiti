@@ -96,6 +96,7 @@ async def test_get_by_name_returns_summary_and_watermarks():
         'last_episode_uuid': 'ep-2',
         'last_summarized_at': datetime(2026, 8, 14),
         'last_summarized_episode_valid_at': datetime(2026, 8, 13, 12),
+        'last_summarized_episode_uuid': 'ep-1',
     }
     executor = SimpleNamespace(execute_query=AsyncMock(return_value=([record], None, None)))
 
@@ -107,3 +108,6 @@ async def test_get_by_name_returns_summary_and_watermarks():
     assert saga.last_episode_uuid == 'ep-2'
     assert saga.last_summarized_at == datetime(2026, 8, 14)
     assert saga.last_summarized_episode_valid_at == datetime(2026, 8, 13, 12)
+    assert saga.last_summarized_episode_uuid == 'ep-1'
+    query = executor.execute_query.await_args.args[0]
+    assert 's.last_summarized_episode_uuid AS last_summarized_episode_uuid' in query

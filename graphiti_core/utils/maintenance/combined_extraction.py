@@ -15,7 +15,6 @@ limitations under the License.
 """
 
 import logging
-from itertools import zip_longest
 from time import time
 
 from pydantic import BaseModel
@@ -25,7 +24,7 @@ from graphiti_core.graphiti_types import GraphitiClients, generate_prompt_respon
 from graphiti_core.helpers import semaphore_gather
 from graphiti_core.llm_client.config import ModelSize
 from graphiti_core.nodes import EntityNode, EpisodicNode
-from graphiti_core.prompts.extract_edges import BatchEdgeTimestamps
+from graphiti_core.prompts.extract_edges import BatchEdgeTimestamps, EdgeTimestamps
 from graphiti_core.prompts.extract_nodes_and_edges import CombinedExtraction, CombinedFact
 from graphiti_core.utils.datetime_utils import utc_now
 from graphiti_core.utils.maintenance.dangling_endpoints import resolve_endpoint
@@ -44,6 +43,23 @@ logger = logging.getLogger(__name__)
 
 TIMESTAMP_BATCH_SIZE = 20
 TIMESTAMP_BATCH_ATTEMPTS = 2
+
+
+def _timestamps_by_fact(batch: BatchEdgeTimestamps, fact_count: int) -> dict[int, EdgeTimestamps]:
+    # Older custom prompts return positional rows. A gap makes every later pairing ambiguous.
+    if all(row.fact_index is None for row in batch.timestamps):
+        if len(batch.timestamps) != fact_count:
+            raise ValueError('Batch timestamp count mismatch for unindexed facts')
+        return dict(enumerate(batch.timestamps))
+
+    # An omitted row leaves just that fact for per-edge extraction during resolution.
+    by_fact: dict[int, EdgeTimestamps] = {}
+    for row in batch.timestamps:
+        index = row.fact_index
+        if index is None or not 0 <= index < fact_count or index in by_fact:
+            raise ValueError('Batch timestamp indices must be unique and in range')
+        by_fact[index] = row
+    return by_fact
 
 
 def _episode_uuids_for_fact(
@@ -272,15 +288,16 @@ async def extract_nodes_and_edges(
 
     if extracted_edges:
 
-        async def extract_group_timestamps(group: list[EntityEdge]) -> BatchEdgeTimestamps | None:
+        async def extract_group_timestamps(group: list[EntityEdge]) -> dict[int, EdgeTimestamps]:
             facts_with_ref = [
                 {
+                    'fact_index': index,
                     'fact': edge.fact,
                     'reference_time': (
                         edge.reference_time.isoformat() if edge.reference_time else 'unknown'
                     ),
                 }
-                for edge in group
+                for index, edge in enumerate(group)
             ]
             for attempt in range(1, TIMESTAMP_BATCH_ATTEMPTS + 1):
                 try:
@@ -292,7 +309,7 @@ async def extract_nodes_and_edges(
                         response_model=BatchEdgeTimestamps,
                         model_size=ModelSize.small,
                     )
-                    return BatchEdgeTimestamps(**ts_response)
+                    return _timestamps_by_fact(BatchEdgeTimestamps(**ts_response), len(group))
                 except Exception:
                     logger.warning(
                         'Failed to extract batch timestamps for %d facts (attempt %d of %d)',
@@ -301,7 +318,7 @@ async def extract_nodes_and_edges(
                         TIMESTAMP_BATCH_ATTEMPTS,
                         exc_info=True,
                     )
-            return None
+            return {}
 
         fact_groups = [
             extracted_edges[i : i + TIMESTAMP_BATCH_SIZE]
@@ -311,24 +328,12 @@ async def extract_nodes_and_edges(
             *(extract_group_timestamps(group) for group in fact_groups),
             max_coroutines=clients.max_coroutines,
         )
-        for group, batch_result in zip(fact_groups, group_results, strict=True):
-            if batch_result is None:
-                continue
-            if len(batch_result.timestamps) != len(group):
-                logger.warning(
-                    'Batch timestamp count mismatch: got %d timestamps for %d facts',
-                    len(batch_result.timestamps),
-                    len(group),
+        for group, by_fact in zip(fact_groups, group_results, strict=True):
+            for index, timestamps in by_fact.items():
+                edge = group[index]
+                apply_extracted_timestamps(
+                    edge, timestamps.valid_at, timestamps.invalid_at, edge.reference_time
                 )
-            batch_rows = batch_result.timestamps[: len(group)]
-            for edge, timestamps in zip_longest(group, batch_rows):
-                if timestamps is not None:
-                    apply_extracted_timestamps(
-                        edge,
-                        timestamps.valid_at,
-                        timestamps.invalid_at,
-                        edge.reference_time,
-                    )
 
     # --- Derive node episode attribution from edges and drop orphans ---
     # Each node inherits the episode indices of every edge it participates in.

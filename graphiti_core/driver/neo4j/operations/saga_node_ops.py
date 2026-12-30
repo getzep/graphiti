@@ -49,6 +49,7 @@ class Neo4jSagaNodeOperations(SagaNodeOperations):
             'first_episode_uuid': node.first_episode_uuid,
             'last_episode_uuid': node.last_episode_uuid,
             'last_summarized_at': node.last_summarized_at,
+            'last_summarized_episode_uuid': node.last_summarized_episode_uuid,
             'last_summarized_episode_valid_at': node.last_summarized_episode_valid_at,
         }
         if tx is not None:
