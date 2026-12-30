@@ -148,13 +148,15 @@ class GeminiEmbedder(EmbedderClient):
                 if not result.embeddings or len(result.embeddings) != len(batch):
                     raise Exception('No embeddings returned')
 
-                batch_embeddings: list[list[float]] = []
+                # Process embeddings from this batch. Keep them batch-local so a
+                # failure later in the batch does not leave a valid prefix behind
+                # for the per-item fallback to duplicate.
+                batch_embeddings = []
                 for embedding in result.embeddings:
                     if not embedding.values:
                         raise ValueError('Empty embedding values returned')
                     batch_embeddings.append(embedding.values)
-
-                    all_embeddings.extend(batch_embeddings)
+                all_embeddings.extend(batch_embeddings)
 
             except Exception as e:
                 # If batch processing fails, fall back to individual processing

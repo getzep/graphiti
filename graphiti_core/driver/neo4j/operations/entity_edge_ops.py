@@ -302,3 +302,33 @@ class Neo4jEntityEdgeOperations(EntityEdgeOperations):
         for edge in edges:
             if edge.uuid in embedding_map:
                 edge.fact_embedding = embedding_map[edge.uuid]
+
+    async def remove_episode_from_edges(
+        self,
+        executor: QueryExecutor,
+        uuids: list[str],
+        episode_uuid: str,
+        group_id: str,
+    ) -> list[str]:
+        if not uuids:
+            return []
+        # SET and REMOVE take a write lock on each edge before its episodes are read.
+        records, _, _ = await executor.execute_query(
+            """
+            MATCH (:Entity)-[e:RELATES_TO]->(:Entity)
+            WHERE e.uuid IN $uuids AND e.group_id = $group_id
+            SET e._remove_episode_lock = true
+            REMOVE e._remove_episode_lock
+            WITH e
+            WHERE $episode_uuid IN e.episodes
+            SET e.episodes = [episode IN e.episodes WHERE episode <> $episode_uuid]
+            WITH e, e.uuid AS uuid
+            WHERE size(e.episodes) = 0
+            DELETE e
+            RETURN uuid
+            """,
+            uuids=uuids,
+            episode_uuid=episode_uuid,
+            group_id=group_id,
+        )
+        return [record['uuid'] for record in records]
