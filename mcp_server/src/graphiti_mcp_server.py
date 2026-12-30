@@ -521,6 +521,9 @@ async def search_nodes(
         entity_types: Optional list of entity type names (node labels) to filter by
         center_node_uuid: Optional UUID of a node to center the search around. Results
             closer to this node in the graph are ranked higher.
+
+    Each node carries a 'score', and the response reports the 'ranker' that
+    produced it; scores are only comparable within the same ranker.
     """
     global graphiti_service
 
@@ -540,12 +543,15 @@ async def search_nodes(
         )
 
         # The node_distance reranker uses center_node_uuid to rank nearby nodes.
+        # Report which reranker ordered the results: a bare score is meaningless
+        # without it (score semantics differ between rankers).
+        ranker = 'node_distance' if center_node_uuid else 'rrf'
         results = await client.search(
             query=query,
             group_ids=normalized_group_ids,
             scope='nodes',
             limit=max_nodes,
-            reranker='node_distance' if center_node_uuid else 'rrf',
+            reranker=ranker,
             center_node_uuid=center_node_uuid,
             search_filters=search_filters,
         )
@@ -554,12 +560,16 @@ async def search_nodes(
         nodes = results.nodes[:max_nodes] if results.nodes else []
 
         if not nodes:
-            return NodeSearchResponse(message='No relevant nodes found', nodes=[])
+            return NodeSearchResponse(message='No relevant nodes found', nodes=[], ranker=ranker)
 
         # Format the results (embeddings stripped by to_node_result)
         node_results = [to_node_result(node) for node in nodes]
+        for node_result, score in zip(node_results, results.node_reranker_scores, strict=False):
+            node_result['score'] = score
 
-        return NodeSearchResponse(message='Nodes retrieved successfully', nodes=node_results)
+        return NodeSearchResponse(
+            message='Nodes retrieved successfully', nodes=node_results, ranker=ranker
+        )
     except Exception as e:
         error_msg = str(e)
         logger.error(f'Error searching nodes: {error_msg}')
@@ -591,6 +601,12 @@ async def search_memory_facts(
         valid_at_before: Optional ISO-8601 upper bound on a fact's valid_at
         invalid_at_after: Optional ISO-8601 lower bound on a fact's invalid_at
         invalid_at_before: Optional ISO-8601 upper bound on a fact's invalid_at
+
+    Each fact carries a 'score', and the response reports the 'ranker' that
+    produced it; scores are only comparable within the same ranker. The
+    response also reports 'invalidated_count'/'invalidated_uuids' — how many
+    of the returned facts have been invalidated or superseded — so a caller
+    can tell "no fact was ever recorded" from "a fact existed and expired".
     """
     global graphiti_service
 
@@ -620,21 +636,51 @@ async def search_memory_facts(
         if not normalized_group_ids or any(not group_id for group_id in normalized_group_ids):
             return ErrorResponse(error='At least one group ID is required')
 
+        # Report which reranker ordered the results: a bare score is meaningless
+        # without it (score semantics differ between rankers).
+        ranker = 'node_distance' if center_node_uuid else 'rrf'
         results = await client.search(
             group_ids=normalized_group_ids,
             query=query,
             limit=max_facts,
             scope='edges',
-            reranker='node_distance' if center_node_uuid else 'rrf',
+            reranker=ranker,
             center_node_uuid=center_node_uuid,
             search_filters=search_filter,
         )
+        relevant_edges = results.edges
 
-        if not results.edges:
-            return FactSearchResponse(message='No relevant facts found', facts=[])
+        if not relevant_edges:
+            return FactSearchResponse(
+                message='No relevant facts found',
+                facts=[],
+                ranker=ranker,
+                invalidated_count=0,
+                invalidated_uuids=[],
+            )
 
-        facts = [format_fact_result(edge) for edge in results.edges]
-        return FactSearchResponse(message='Facts retrieved successfully', facts=facts)
+        # Surface which of the returned facts have expired (invalidated or
+        # superseded), so a caller can tell "no fact was ever recorded" from
+        # "a fact existed and every version of it has been superseded" without
+        # any default filtering (graphiti is bi-temporal by design).
+        facts: list[dict[str, Any]] = []
+        invalidated_uuids: list[str] = []
+        scores = results.edge_reranker_scores
+        for i, edge in enumerate(relevant_edges):
+            fact = format_fact_result(edge)
+            if i < len(scores):
+                fact['score'] = scores[i]
+            if edge.invalid_at is not None or edge.expired_at is not None:
+                invalidated_uuids.append(edge.uuid)
+            facts.append(fact)
+
+        return FactSearchResponse(
+            message='Facts retrieved successfully',
+            facts=facts,
+            ranker=ranker,
+            invalidated_count=len(invalidated_uuids),
+            invalidated_uuids=invalidated_uuids,
+        )
     except Exception as e:
         error_msg = str(e)
         logger.error(f'Error searching facts: {error_msg}')
