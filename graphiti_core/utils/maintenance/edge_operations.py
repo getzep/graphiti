@@ -472,6 +472,39 @@ async def gather_edge_candidates(
 EdgeIdentity = tuple[str, str, str, bool, datetime | None, datetime | None, datetime | None]
 
 
+def coalesce_bulk_edge_updates(
+    resolved: list[EntityEdge], invalidated: list[EntityEdge]
+) -> list[EntityEdge]:
+    """Combine independent updates to the same stored fact before a write.
+
+    The last resolution can refresh attributes. An invalidation only dates the fact.
+    A correction can move the end of a fact back without changing when the graph
+    first retired it. Preserve the earliest value of each clock independently.
+    """
+    last_resolution = {edge.uuid: edge for edge in resolved}
+    by_uuid: dict[str, list[EntityEdge]] = {}
+    for edge in [*resolved, *invalidated]:
+        by_uuid.setdefault(edge.uuid, []).append(edge)
+
+    updates: list[EntityEdge] = []
+    for uuid, copies in by_uuid.items():
+        if len(copies) == 1:
+            updates.append(copies[0])
+            continue
+
+        edge = last_resolution.get(uuid, copies[0]).model_copy()
+        edge.episodes = list(dict.fromkeys(ep for copy in copies for ep in copy.episodes))
+        edge.invalid_at = min(
+            (dt for copy in copies if (dt := ensure_utc(copy.invalid_at)) is not None), default=None
+        )
+        edge.expired_at = min(
+            (dt for copy in copies if (dt := ensure_utc(copy.expired_at)) is not None), default=None
+        )
+        updates.append(edge)
+
+    return updates
+
+
 async def resolve_extracted_edges(
     clients: GraphitiClients,
     extracted_edges: list[EntityEdge],
@@ -643,8 +676,8 @@ async def resolve_extracted_edges(
         extracted_edges, dedupe_results, strict=True
     ):
         invalidated = []
+        had_end_date = resolved_edge.invalid_at is not None
         if candidates is not None:
-            had_end_date = resolved_edge.invalid_at is not None
             invalidated = apply_temporal_invalidation(resolved_edge, candidates)
             invalidated_edges.extend(invalidated)
             if trace is not None:
@@ -654,8 +687,10 @@ async def resolve_extracted_edges(
 
         earlier = None
         if resolved_edge.uuid == extracted_edge.uuid:
-            if resolved_edge.valid_at is not None and resolved_edge.invalid_at is None:
-                earlier = find_exact_duplicate_edge(resolved_edge, seen)
+            if resolved_edge.valid_at is not None and not had_end_date:
+                earlier = find_exact_duplicate_edge(
+                    resolved_edge, seen, inferred_end=resolved_edge.invalid_at is not None
+                )
             if earlier is None:
                 new_edges.append(resolved_edge)
         if earlier is None:
@@ -664,6 +699,7 @@ async def resolve_extracted_edges(
             for edge in invalidated:
                 invalidated_by.setdefault(edge.uuid, []).append((earlier or resolved_edge).uuid)
 
+    invalidated_edges = coalesce_bulk_edge_updates([], invalidated_edges)
     logger.debug(f'Resolved edges: {[e.uuid for e in resolved_edges]}')
     logger.debug(f'New edges (non-duplicates): {[e.uuid for e in new_edges]}')
 
@@ -680,7 +716,11 @@ async def resolve_extracted_edges(
 
 
 def find_exact_duplicate_edge(
-    edge: EntityEdge, seen: dict[EdgeIdentity, EntityEdge], *, match_start: bool = False
+    edge: EntityEdge,
+    seen: dict[EdgeIdentity, EntityEdge],
+    *,
+    match_start: bool = False,
+    inferred_end: bool = False,
 ) -> EntityEdge | None:
     """Return the earlier edge that `edge` duplicates, or add `edge` to `seen`.
 
@@ -690,12 +730,12 @@ def find_exact_duplicate_edge(
     """
     # Dated, ongoing restatements overlap regardless of their start dates.
     # Preserve bounded intervals and the source clock for unresolved dates.
-    ongoing = edge.valid_at is not None and edge.invalid_at is None
+    merge_starts = edge.valid_at is not None and (edge.invalid_at is None or inferred_end)
     reference = edge.reference_time if edge.valid_at is None and edge.invalid_at is None else None
     occurrence = (
         normalize_string_exact(edge.fact),
-        ongoing,
-        None if ongoing and not match_start else ensure_utc(edge.valid_at),
+        merge_starts,
+        None if merge_starts and not match_start else ensure_utc(edge.valid_at),
         ensure_utc(edge.invalid_at),
         ensure_utc(reference),
     )
@@ -706,7 +746,7 @@ def find_exact_duplicate_edge(
         if reverse is not None and reverse.name == edge.name:
             earlier = reverse
     if earlier is not None:
-        if ongoing:
+        if merge_starts:
             starts = (ensure_utc(earlier.valid_at), ensure_utc(edge.valid_at))
             earlier.valid_at = min(start for start in starts if start is not None)
         earlier.episodes.extend(uuid for uuid in edge.episodes if uuid not in earlier.episodes)
@@ -940,12 +980,10 @@ async def resolve_extracted_edge(
     existing_edges: list[EntityEdge],
     episode: EpisodicNode,
     edge_type_candidates: dict[str, type[BaseModel]] | None = None,
-    *,
-    record_episode: bool = True,
 ) -> tuple[EntityEdge, list[EntityEdge], list[EntityEdge]]:
     """Fully resolve one edge on its own: dedupe it, date it, then apply contradictions.
 
-    Set record_episode=False when the episode only supplies temporary resolution context.
+    This wrapper resolves one edge and applies its temporal contradictions.
     """
     resolved_edge, duplicate_edges, candidates = await _dedupe_extracted_edge(
         extracted_edge,
@@ -954,7 +992,6 @@ async def resolve_extracted_edge(
         episode,
         edge_type_candidates,
         clients=clients,
-        record_episode=record_episode,
     )
     if candidates is None:
         return resolved_edge, [], duplicate_edges
@@ -1140,7 +1177,6 @@ async def _dedupe_extracted_edge(
     edge_type_candidates: dict[str, type[BaseModel]] | None = None,
     *,
     clients: GraphitiClients,
-    record_episode: bool = True,
 ) -> tuple[EntityEdge, list[EntityEdge], list[EntityEdge] | None]:
     """Deduplicate an extracted edge and gather the edges it might contradict.
 
@@ -1164,8 +1200,6 @@ async def _dedupe_extracted_edge(
         Custom edge types permitted for the current source/target signature.
     clients : GraphitiClients
         The clients used for prompt generation and graph access.
-    record_episode : bool
-        Include the context episode's UUID alongside the extracted edge's own sources.
     Returns
     -------
     tuple[EntityEdge, list[EntityEdge], list[EntityEdge] | None]
@@ -1173,10 +1207,7 @@ async def _dedupe_extracted_edge(
     """
 
     def append_episode_provenance(resolved_edge: EntityEdge) -> None:
-        episode_ids = list(extracted_edge.episodes)
-        if record_episode:
-            episode_ids.append(episode.uuid)
-        for episode_uuid in episode_ids:
+        for episode_uuid in [*extracted_edge.episodes, episode.uuid]:
             if episode_uuid not in resolved_edge.episodes:
                 resolved_edge.episodes.append(episode_uuid)
 

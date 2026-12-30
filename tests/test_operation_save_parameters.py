@@ -52,6 +52,7 @@ async def test_saga_save_passes_all_query_parameters(operations_type, bulk):
     created_at = datetime(2026, 1, 1, tzinfo=UTC)
     summarized_at = datetime(2026, 1, 2, tzinfo=UTC)
     summarized_valid_at = datetime(2026, 1, 3, tzinfo=UTC)
+    summarized_episode_uuid = 'summarized-episode'
     saga = SagaNode(
         uuid=str(uuid4()),
         name='saga',
@@ -61,6 +62,7 @@ async def test_saga_save_passes_all_query_parameters(operations_type, bulk):
         first_episode_uuid='first',
         last_episode_uuid='last',
         last_summarized_at=summarized_at,
+        last_summarized_episode_uuid=summarized_episode_uuid,
         last_summarized_episode_valid_at=summarized_valid_at,
     )
     executor = SimpleNamespace(execute_query=AsyncMock())
@@ -80,6 +82,7 @@ async def test_saga_save_passes_all_query_parameters(operations_type, bulk):
         'first_episode_uuid': saga.first_episode_uuid,
         'last_episode_uuid': saga.last_episode_uuid,
         'last_summarized_at': saga.last_summarized_at,
+        'last_summarized_episode_uuid': saga.last_summarized_episode_uuid,
         'last_summarized_episode_valid_at': saga.last_summarized_episode_valid_at,
     }
     assert executor.execute_query.await_count == 1

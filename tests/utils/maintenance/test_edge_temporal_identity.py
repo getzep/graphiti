@@ -148,12 +148,31 @@ async def test_batch_checks_stored_end_before_merging_ongoing_facts(monkeypatch,
     assert 'early' in old.episodes and 'late' not in old.episodes
 
 
-async def run_batch(monkeypatch, episode, edges, stored=None):
+@pytest.mark.parametrize('reverse', [False, True])
+@pytest.mark.parametrize('boundary', [0, 10])
+async def test_same_contradiction_yields_one_update(monkeypatch, episode, reverse, boundary):
+    old = fact(boundary, None, wording='The assignment changed.')
+    early, late = fact(2, None), fact(4, None)
+    early.episodes = ['early']
+    late.episodes = ['late']
+    edges = [late, early] if reverse else [early, late]
+    resolved, invalidated, new = await run_batch(monkeypatch, episode, edges, contradiction=old)
+    assert len(invalidated) == (1 if boundary == 0 else 0)
+    assert len(resolved) == len(new) == 1
+    assert set(new[0].episodes) == {'early', 'late'}
+    assert new[0].valid_at == START + timedelta(days=2)
+    if boundary == 0:
+        assert invalidated[0].invalid_at == new[0].valid_at
+    else:
+        assert new[0].invalid_at == old.valid_at
+
+
+async def run_batch(monkeypatch, episode, edges, stored=None, contradiction=None):
     client = MagicMock()
     client.generate_response = AsyncMock(
         return_value={
             'duplicate_facts': [],
-            'contradicted_facts': [],
+            'contradicted_facts': [0] if contradiction else [],
             'valid_at': None,
             'invalid_at': None,
         }
@@ -166,7 +185,12 @@ async def run_batch(monkeypatch, episode, edges, stored=None):
     monkeypatch.setattr(
         ops,
         'gather_edge_candidates',
-        AsyncMock(side_effect=lambda clients, candidates: [(stored or [], []) for _ in candidates]),
+        AsyncMock(
+            side_effect=lambda clients, candidates: [
+                (stored or [], [contradiction.model_copy()] if contradiction else [])
+                for _ in candidates
+            ]
+        ),
     )
     monkeypatch.setattr(ops, 'create_entity_edge_embeddings', AsyncMock(return_value=None))
     return await ops.resolve_extracted_edges(clients, edges, episode, nodes, {}, {})

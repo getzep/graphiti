@@ -34,13 +34,15 @@ from graphiti_core.embedder import EmbedderClient
 from graphiti_core.graphiti_types import GraphitiClients
 from graphiti_core.helpers import graph_safe_attribute_values, normalize_l2, semaphore_gather
 from graphiti_core.nodes import EntityNode, EpisodeType, EpisodicNode
-from graphiti_core.utils.datetime_utils import ensure_utc
 from graphiti_core.utils.maintenance.dedup_helpers import (
     DedupResolutionState,
     _resolve_with_similarity,
     build_candidate_indexes,
     normalize_string_exact,
     promote_resolved_node,
+)
+from graphiti_core.utils.maintenance.edge_operations import (
+    coalesce_bulk_edge_updates as coalesce_bulk_edge_updates,
 )
 from graphiti_core.utils.maintenance.edge_operations import extract_edges, resolve_extracted_edge
 from graphiti_core.utils.maintenance.graph_data_operations import (
@@ -569,39 +571,6 @@ async def dedupe_nodes_bulk(
         nodes_by_episode[episode_uuid] = deduped_nodes
 
     return nodes_by_episode, compressed_map
-
-
-def coalesce_bulk_edge_updates(
-    resolved: list[EntityEdge], invalidated: list[EntityEdge]
-) -> list[EntityEdge]:
-    """Combine independent updates to the same stored fact before a bulk write.
-
-    The last resolution can refresh attributes. An invalidation only dates the fact.
-    A correction can move the end of a fact back without changing when the graph
-    first retired it. Preserve the earliest value of each clock independently.
-    """
-    last_resolution = {edge.uuid: edge for edge in resolved}
-    by_uuid: dict[str, list[EntityEdge]] = {}
-    for edge in [*resolved, *invalidated]:
-        by_uuid.setdefault(edge.uuid, []).append(edge)
-
-    updates: list[EntityEdge] = []
-    for uuid, copies in by_uuid.items():
-        if len(copies) == 1:
-            updates.append(copies[0])
-            continue
-
-        edge = last_resolution.get(uuid, copies[0]).model_copy()
-        edge.episodes = list(dict.fromkeys(ep for copy in copies for ep in copy.episodes))
-        edge.invalid_at = min(
-            (dt for copy in copies if (dt := ensure_utc(copy.invalid_at)) is not None), default=None
-        )
-        edge.expired_at = min(
-            (dt for copy in copies if (dt := ensure_utc(copy.expired_at)) is not None), default=None
-        )
-        updates.append(edge)
-
-    return updates
 
 
 async def dedupe_edges_bulk(
