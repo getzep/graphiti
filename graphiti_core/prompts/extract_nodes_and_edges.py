@@ -132,6 +132,7 @@ Turn CURRENT MESSAGES into a knowledge graph: a list of entities and a list of f
 
 # Facts
 - source_entity_name and target_entity_name must be names from extracted_entities. If an endpoint is a value such as a version, add it as an entity.
+- When a fact attaches a concrete measured value to one entity and no other extracted entity fits, add a distinct value/attribute endpoint to extracted_entities and use its name as target_entity_name. Name it for the measure, qualified by its subject and period when stated, not the bare quantity. Keep the value and its unit in the fact text and use a relation_type such as HAS_METRIC. Do not use a self-loop for this case.
 - Connect the actor directly to the thing: "Calvin -> PERFORMED_IN -> Tokyo", "Mira Sen -> RECOMMENDS_METRICS_FOR -> Ember & Oak". Do not route a relationship through descriptive nouns ("city lights -> LOCATED_IN -> Tokyo"), and do not turn an actor's claim into a fact between two nouns that the actor mentioned.
 - Use a self-referencing fact (source and target are the same entity) only when a statement is about one entity and no other extracted entity fits, for example a routine, a feeling, or a health state ("Evan has a knee injury.").
 - When a fact involves two extracted entities, use both as source and target.
