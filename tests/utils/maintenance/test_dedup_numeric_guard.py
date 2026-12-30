@@ -124,5 +124,5 @@ def test_independent_identifier_fields():
 
 def test_unicode_case_and_digit_grouping():
     assert _fuzzy(
-        _LONG_NAME.format('Straße 2024‑0031'), _LONG_NAME.format('STRASSE 20240031')
+        _LONG_NAME.format('Café Straße 2024‑0031'), _LONG_NAME.format('Cafe\u0301 STRASSE 20240031')
     ).resolved_nodes[0]

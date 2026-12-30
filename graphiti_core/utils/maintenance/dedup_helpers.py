@@ -114,14 +114,12 @@ def _compatible_grouping(left: tuple[str, ...], right: tuple[str, ...]) -> bool:
 
 def _compact_identifier(name: str) -> str:
     """Ignore whitespace and Unicode dashes but preserve version punctuation."""
-    return ''.join(
-        ch
-        for ch in unicodedata.normalize('NFC', name)
-        if not ch.isspace() and unicodedata.category(ch) != 'Pd'
-    )
+    return ''.join(ch for ch in name if not ch.isspace() and unicodedata.category(ch) != 'Pd')
 
 
 def _same_identifier(left: str, right: str) -> bool:
+    left = unicodedata.normalize('NFC', left)
+    right = unicodedata.normalize('NFC', right)
     a, b = _compact_identifier(left), _compact_identifier(right)
     if a.lower() == b.lower():
         return True
