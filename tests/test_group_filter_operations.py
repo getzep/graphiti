@@ -130,7 +130,14 @@ def _parameter_value(
         return GROUP_ID
     if name == 'group_ids':
         return GROUP_IDS
-    if name in {'uuid', 'entity_node_uuid', 'node_uuid', 'source_node_uuid', 'target_node_uuid'}:
+    if name in {
+        'uuid',
+        'entity_node_uuid',
+        'episode_uuid',
+        'node_uuid',
+        'source_node_uuid',
+        'target_node_uuid',
+    }:
         return 'record-uuid'
     if name in {'uuids', 'origin_uuids', 'bfs_origin_node_uuids'}:
         return ['record-uuid']
