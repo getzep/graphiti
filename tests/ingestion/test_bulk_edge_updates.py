@@ -83,9 +83,9 @@ async def _ingest_residences(monkeypatch, facts, decision):
     stored = make_edge('stored', 'Pat', 'Rome', 'Pat lives in Rome', episodes=['old'], valid_at=T0)
     h.graph.add(stored)
 
-    async def extract(context, *args, **kwargs):
+    async def extract(episode_context, *args, **kwargs):
         nodes, edges = {}, []
-        for (episode, _), (person, city, _) in zip(context, facts, strict=True):
+        for (episode, _), (person, city, _) in zip(episode_context, facts, strict=True):
             nodes[episode.uuid] = [make_node(person, person), make_node(city, city)]
             edge = make_edge(
                 episode.name,
