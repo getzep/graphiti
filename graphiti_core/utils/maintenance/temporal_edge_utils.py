@@ -53,12 +53,11 @@ _ONGOING_STATE_END_RE = re.compile(
 def _is_future_assertion(fact: str) -> bool:
     for match in _WILL_MODAL_RE.finditer(fact):
         following = match.group(2)
-        # Preserve the name guard except for lower-case modals followed by
-        # acronym verbs (e.g. will RSVP), and the first-person pronoun.
+        uppercase_modal = fact.isupper() and bool(fact[: match.start()].strip())
         if (
             following[0].isupper()
             and following != 'I'
-            and (match.group(1) != 'will' or not following.isupper())
+            and not (following.isupper() and (match.group(1) == 'will' or uppercase_modal))
         ):
             continue
         if _DETERMINER_BEFORE_WILL_RE.search(fact[: match.start()]):

@@ -193,6 +193,13 @@ def test_completed_event_date_is_unchanged():
             None,
         ),
         (
+            'THE TEAM WILL RSVP BY DECEMBER 1',
+            _dt(2026, 12, 1),
+            _dt(2026, 12, 1),
+            _dt(2026, 11, 25),
+            None,
+        ),
+        (
             'The company will IPO by December 1, 2026',
             _dt(2026, 12, 1),
             _dt(2026, 12, 1),
