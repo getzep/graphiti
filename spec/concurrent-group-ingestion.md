@@ -1104,7 +1104,7 @@ not use the sequence. This spec does not change them.
 | Writer | Records that it changes |
 |---|---|
 | `Graphiti.add_triplet` (`graphiti.py` 2033-2172) | One write (2172). Full replace of the source node and the target node, with the summary and the attributes that the caller gave. Create of the edge, or full replace of a stored edge that is a duplicate. Full replace of each stored edge that it invalidates. |
-| `Graphiti.remove_episode` (2174-2251) | Removes the episode from `episodes` of each edge of the episode, with a full replace (2208-2210). Deletes an edge that has no other episode (2212). Deletes a node that only this episode mentions (2213). Deletes the episode node (2214). Builds the summary of each node that stays again, with a full replace (2216-2251). |
+| `Graphiti.remove_episode` (2174-2251) | Removes the episode from `episodes` of each edge of the episode and deletes an edge that has no other episode, in one statement. Deletes a node that only this episode mentions, and checks the mentions again in the statement that deletes it. Deletes the episode node (2214). Builds the summary of each node that stays again, with a full replace (2216-2251). |
 | `graphiti.nodes.entity`: `save`, `save_bulk` (`namespaces/nodes.py` 42-57) | Full replace of a node. |
 | `graphiti.nodes.entity`: `delete`, `delete_by_uuids`, `delete_by_group_id` (`namespaces/nodes.py` 59-80) | Delete of nodes. |
 | `graphiti.edges.entity`: `save`, `save_bulk` (`namespaces/edges.py` 47-62) | Full replace of an edge. |
