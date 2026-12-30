@@ -748,13 +748,13 @@ async def test_remove_episode_rebuilds_summary_from_remaining_episodes(
         pytest.param(
             {'summaries': []},
             False,
-            'Alice summary from removed episode',
+            '',
             id='model_skips_entity-no_remaining_facts',
         ),
         pytest.param(
             {'summaries': [{'name': 'Alicia', 'summary': 'Not the stored name.'}]},
             False,
-            'Alice summary from removed episode',
+            '',
             id='model_names_unknown_entity-no_remaining_facts',
         ),
         pytest.param(
@@ -771,7 +771,7 @@ async def test_remove_episode_rebuilds_summary_from_remaining_episodes(
         ),
     ],
 )
-async def test_remove_episode_keeps_summary_when_rebuild_returns_none(
+async def test_remove_episode_replaces_summary_when_rebuild_returns_none(
     graph_driver,
     mock_llm_client,
     mock_embedder,
@@ -780,17 +780,7 @@ async def test_remove_episode_keeps_summary_when_rebuild_returns_none(
     with_remaining_edge,
     expected_summary,
 ):
-    """A rebuild that produces no summary must not empty the stored summary.
-
-    Regression test for #2260: the rebuild prompt permits the model to skip an
-    entity with no existing summary, and the rebuild clears the summary before
-    calling the model, so a skipped (or unknown-named) entity used to be saved
-    with an empty summary. When the entity still has remaining facts, the
-    summary is now reconstructed from them; only a fact-less entity keeps its
-    old summary. The remaining edge expires in the future even though its
-    expired_at transaction timestamp is already set, so reconstruction must
-    not discard it and restore the removed episode's summary instead.
-    """
+    """An empty rebuild uses current facts or clears the previous summary."""
     if graph_driver.provider == GraphProvider.FALKORDB:
         graph_driver = graph_driver.clone(database=group_id)
 
@@ -887,6 +877,52 @@ async def test_remove_episode_keeps_summary_when_rebuild_returns_none(
         graph_driver, alice.uuid, group_id=group_id
     )
     assert retrieved_alice.summary == expected_summary
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('with_current_fact', [False, True])
+async def test_remove_episode_fallback_only_uses_current_facts(monkeypatch, with_current_fact):
+    now = graphiti_module.utc_now()
+    removed = Mock(uuid='removed', group_id=group_id, entity_edges=['removed-edge'])
+    remaining = Mock(uuid='remaining', group_id=group_id, valid_at=now)
+    node = EntityNode(name='Alice', group_id=group_id, summary='Removed information')
+    edges = [
+        Mock(group_id=group_id, fact='Future information', valid_at=now + timedelta(days=1)),
+    ]
+    if with_current_fact:
+        edges.append(
+            Mock(
+                group_id=group_id,
+                fact='Current information',
+                valid_at=now - timedelta(days=1),
+                invalid_at=now + timedelta(days=1),
+                uuid='current-edge',
+            )
+        )
+    driver = Mock(
+        entity_edge_ops=AsyncMock(),
+        entity_node_ops=AsyncMock(),
+        episode_node_ops=AsyncMock(),
+    )
+    driver.entity_node_ops.get_episode_mention_count.return_value = 2
+    driver.entity_node_ops.delete_mentioned_only_by.return_value = []
+    driver.entity_edge_ops.get_by_node_uuid.return_value = edges
+    driver.episode_node_ops.get_by_entity_node_uuid.return_value = [remaining]
+    graph = Mock(
+        max_coroutines=1,
+        _resolve_request_scope=Mock(return_value=(group_id, driver, Mock())),
+    )
+    monkeypatch.setattr(graphiti_module, 'get_episode_by_uuid', AsyncMock(return_value=removed))
+    monkeypatch.setattr(graphiti_module, 'get_mentioned_nodes', AsyncMock(return_value=[node]))
+    monkeypatch.setattr(graphiti_module, '_extract_entity_summaries_batch', AsyncMock())
+    monkeypatch.setattr(graphiti_module, 'utc_now', lambda: now)
+
+    await Graphiti.remove_episode(graph, removed.uuid, group_id)
+
+    expected = 'Current information' if with_current_fact else ''
+    driver.entity_node_ops.update_summary.assert_awaited_once_with(
+        driver, node.uuid, group_id, expected
+    )
 
 
 @pytest.mark.asyncio
@@ -1009,9 +1045,21 @@ async def test_remove_episode_fallback_skips_superseded_facts(
         valid_at=now - timedelta(days=3),
         group_id=group_id,
     )
+    future_starting_edge = EntityEdge(
+        source_node_uuid=alice.uuid,
+        target_node_uuid=charlie.uuid,
+        created_at=now,
+        name='manages',
+        fact='Alice manages Charlie',
+        episodes=[episode2.uuid],
+        valid_at=now + timedelta(days=1),
+        group_id=group_id,
+    )
     entity_edges = [superseded_edge, future_ending_edge, later_edge, earlier_edge]
     for edge in entity_edges:
         await edge.generate_embedding(mock_embedder)
+    future_starting_edge.fact_embedding = [0.1] * 384
+    entity_edges.append(future_starting_edge)
 
     mention_edges = [
         EpisodicEdge(

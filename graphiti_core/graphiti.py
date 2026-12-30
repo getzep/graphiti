@@ -2467,9 +2467,8 @@ class Graphiti:
                     # superseded facts without discarding future-ending facts.
                     # Survivors are ordered by valid_at, with created_at and uuid
                     # as tiebreakers, so character truncation is consistent across
-                    # backends. Only an entity with no current facts keeps its old
-                    # summary -- which may still mention the removed episode, so
-                    # say that in the log. See #2260 and the discussion there.
+                    # backends. With no current facts, store an empty summary
+                    # rather than reintroducing information from the removed episode.
                     remaining_edges = await driver.entity_edge_ops.get_by_node_uuid(
                         driver, node.uuid, group_id
                     )
@@ -2481,6 +2480,10 @@ class Graphiti:
                             if edge.group_id == group_id
                             and edge.fact
                             and (
+                                (valid_at := ensure_utc(edge.valid_at)) is None
+                                or valid_at <= reference_time
+                            )
+                            and (
                                 edge.invalid_at is None
                                 or (
                                     (invalid_at := ensure_utc(edge.invalid_at)) is not None
@@ -2488,7 +2491,10 @@ class Graphiti:
                                 )
                             )
                         ),
-                        key=lambda edge: (edge.valid_at or edge.created_at, edge.uuid),
+                        key=lambda edge: (
+                            ensure_utc(edge.valid_at or edge.created_at) or reference_time,
+                            edge.uuid,
+                        ),
                     )
                     fact_summary = '\n'.join(edge.fact for edge in current_edges)
                     if fact_summary.strip():
@@ -2501,11 +2507,10 @@ class Graphiti:
                             len(current_edges),
                         )
                     else:
-                        node.summary = old_summary
+                        node.summary = ''
                         logger.warning(
                             'Summary rebuild for entity %s after removal of episode %s returned '
-                            'no summary and the entity has no remaining facts; keeping the '
-                            'previous summary, which may mention the removed episode',
+                            'no summary and the entity has no current facts; clearing the summary',
                             node.uuid,
                             episode.uuid,
                         )
