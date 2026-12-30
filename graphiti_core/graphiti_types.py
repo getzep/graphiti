@@ -36,6 +36,7 @@ class GraphitiClients(BaseModel):
     tracer: Tracer
     llm_runtime: LLMRuntime
     max_coroutines: int | None = None
+    valid_at_fallback_to_reference_time: bool = False
 
     model_config = ConfigDict(arbitrary_types_allowed=True)
 

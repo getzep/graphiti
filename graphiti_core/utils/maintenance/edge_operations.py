@@ -59,6 +59,7 @@ from graphiti_core.utils.maintenance.edge_type_hierarchy import (
 from graphiti_core.utils.maintenance.extraction_utils import build_edge_types_context
 from graphiti_core.utils.maintenance.temporal_edge_utils import (
     apply_extracted_timestamps,
+    apply_valid_at_fallback,
     normalize_future_temporal_bounds,
 )
 from graphiti_core.utils.text_utils import concatenate_episodes
@@ -847,40 +848,43 @@ async def _extract_edge_timestamps(
 ) -> None:
     """Extract valid_at / invalid_at timestamps for an edge via a lightweight LLM call.
 
-    Modifies the edge in place. Skips if the edge already has timestamps set
-    (e.g., from the extraction prompt in the separate-extraction path) or if
-    no reference time is available.
-    """
-    if edge.valid_at is not None or edge.invalid_at is not None:
-        return
+    Modifies the edge in place. Skips the LLM call if the edge already has
+    timestamps set (e.g., from the extraction prompt in the separate-extraction
+    path) or if no reference time is available.
 
+    When ``clients.valid_at_fallback_to_reference_time`` is set, an edge that
+    still has no valid_at afterwards starts at the reference time, unless it
+    ended before then.
+    """
     reference_time = ensure_utc(
         edge.reference_time or (episode.valid_at if episode is not None else None)
     )
-    if reference_time is None:
-        return
 
-    context = {
-        'fact': edge.fact,
-        'reference_time': reference_time.isoformat(),
-    }
-    try:
-        llm_response = await generate_prompt_response(
-            clients,
-            'extract_edges.extract_timestamps',
-            context,
-            response_model=EdgeTimestamps,
-            model_size=ModelSize.small,
-        )
-        timestamps = EdgeTimestamps(**llm_response)
-        apply_extracted_timestamps(
-            edge,
-            timestamps.valid_at,
-            timestamps.invalid_at,
-            reference_time,
-        )
-    except Exception:
-        logger.warning('Failed to extract timestamps for edge %s', edge.uuid, exc_info=True)
+    if edge.valid_at is None and edge.invalid_at is None and reference_time is not None:
+        context = {
+            'fact': edge.fact,
+            'reference_time': reference_time.isoformat(),
+        }
+        try:
+            llm_response = await generate_prompt_response(
+                clients,
+                'extract_edges.extract_timestamps',
+                context,
+                response_model=EdgeTimestamps,
+                model_size=ModelSize.small,
+            )
+            timestamps = EdgeTimestamps(**llm_response)
+            apply_extracted_timestamps(
+                edge,
+                timestamps.valid_at,
+                timestamps.invalid_at,
+                reference_time,
+            )
+        except Exception:
+            logger.warning('Failed to extract timestamps for edge %s', edge.uuid, exc_info=True)
+
+    if clients.valid_at_fallback_to_reference_time:
+        apply_valid_at_fallback(edge, reference_time)
 
 
 async def resolve_extracted_edge(

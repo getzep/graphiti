@@ -94,3 +94,18 @@ def apply_extracted_timestamps(
         edge.valid_at,
         edge.invalid_at,
     )
+
+
+def apply_valid_at_fallback(edge: EntityEdge, reference_time: datetime | None) -> None:
+    """Start an edge that has no valid_at at the reference time.
+
+    An edge that ended before the reference time keeps an empty valid_at, so its
+    interval is never inverted.
+    """
+    reference_utc = ensure_utc(reference_time)
+    if edge.valid_at is not None or reference_utc is None:
+        return
+    invalid_at = ensure_utc(edge.invalid_at)
+    if invalid_at is not None and invalid_at < reference_utc:
+        return
+    edge.valid_at = reference_time

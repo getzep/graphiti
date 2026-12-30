@@ -5,7 +5,7 @@ import pytest
 from pydantic import BaseModel, create_model
 
 from graphiti_core.edges import EntityEdge
-from graphiti_core.nodes import EntityNode, EpisodicNode
+from graphiti_core.nodes import EntityNode, EpisodeType, EpisodicNode
 from graphiti_core.prompts import (
     ChatPrompt,
     SystemMessage,
@@ -2147,3 +2147,127 @@ async def test_extract_edge_timestamps_prefers_edge_reference_time(monkeypatch):
         None,
         edge_reference_time,
     )
+
+
+def _undated_edge(**kwargs):
+    return EntityEdge(
+        source_node_uuid='alice',
+        target_node_uuid='team',
+        name='WORKS_ON',
+        fact='Alice works on the Search team',
+        group_id='group_1',
+        episodes=[],
+        created_at=datetime.now(UTC),
+        **kwargs,
+    )
+
+
+def _episode_at(valid_at):
+    return EpisodicNode(
+        name='episode',
+        group_id='group_1',
+        source=EpisodeType.message,
+        source_description='test',
+        content='Alice works on the Search team',
+        created_at=valid_at,
+        valid_at=valid_at,
+    )
+
+
+def _timestamp_clients(fallback, response=None, error=None):
+    llm_client = MagicMock()
+    llm_client.generate_response = AsyncMock(
+        return_value=response or {'valid_at': None, 'invalid_at': None}, side_effect=error
+    )
+    clients = _clients_for(llm_client)
+    clients.valid_at_fallback_to_reference_time = fallback
+    return clients
+
+
+@pytest.mark.asyncio
+async def test_extract_edge_timestamps_leaves_valid_at_empty_by_default():
+    edge = _undated_edge()
+    reference = datetime(2026, 3, 2, tzinfo=UTC)
+
+    await edge_ops._extract_edge_timestamps(
+        edge, _episode_at(reference), clients=_timestamp_clients(fallback=False)
+    )
+
+    assert edge.valid_at is None
+
+
+@pytest.mark.asyncio
+async def test_extract_edge_timestamps_falls_back_to_reference_time_when_enabled():
+    edge = _undated_edge()
+    reference = datetime(2026, 3, 2, tzinfo=UTC)
+
+    await edge_ops._extract_edge_timestamps(
+        edge, _episode_at(reference), clients=_timestamp_clients(fallback=True)
+    )
+
+    assert edge.valid_at == reference
+    assert edge.invalid_at is None
+
+
+@pytest.mark.asyncio
+async def test_extract_edge_timestamps_falls_back_when_the_llm_call_fails():
+    edge = _undated_edge()
+    reference = datetime(2026, 3, 2, tzinfo=UTC)
+    clients = _timestamp_clients(fallback=True, error=RuntimeError('timeout'))
+
+    await edge_ops._extract_edge_timestamps(edge, _episode_at(reference), clients=clients)
+
+    assert edge.valid_at == reference
+
+
+@pytest.mark.asyncio
+async def test_extract_edge_timestamps_dates_an_edge_that_only_has_a_later_end():
+    reference = datetime(2026, 3, 2, tzinfo=UTC)
+    edge = _undated_edge(invalid_at=datetime(2026, 12, 25, tzinfo=UTC))
+    clients = _timestamp_clients(fallback=True)
+
+    await edge_ops._extract_edge_timestamps(edge, _episode_at(reference), clients=clients)
+
+    assert edge.valid_at == reference
+    clients.llm_client.generate_response.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_extract_edge_timestamps_keeps_valid_at_empty_when_the_edge_ended_earlier():
+    reference = datetime(2026, 3, 2, tzinfo=UTC)
+    edge = _undated_edge(invalid_at=datetime(2026, 1, 5, tzinfo=UTC))
+
+    await edge_ops._extract_edge_timestamps(
+        edge, _episode_at(reference), clients=_timestamp_clients(fallback=True)
+    )
+
+    assert edge.valid_at is None
+
+
+@pytest.mark.asyncio
+async def test_extract_edge_timestamps_keeps_an_extracted_valid_at():
+    reference = datetime(2026, 3, 2, tzinfo=UTC)
+    edge = _undated_edge()
+    clients = _timestamp_clients(
+        fallback=True, response={'valid_at': '2026-02-01T00:00:00Z', 'invalid_at': None}
+    )
+
+    await edge_ops._extract_edge_timestamps(edge, _episode_at(reference), clients=clients)
+
+    assert edge.valid_at == datetime(2026, 2, 1, tzinfo=UTC)
+
+
+@pytest.mark.asyncio
+async def test_valid_at_fallback_lets_an_undated_fact_invalidate_the_old_fact():
+    reference = datetime(2026, 3, 2, tzinfo=UTC)
+    old = _undated_edge(valid_at=datetime(2026, 1, 5, tzinfo=UTC))
+    old.fact = 'Alice works on the Payments team'
+    new = _undated_edge()
+
+    await edge_ops._extract_edge_timestamps(
+        new, _episode_at(reference), clients=_timestamp_clients(fallback=True)
+    )
+    invalidated = edge_ops.apply_temporal_invalidation(new, [old])
+
+    assert invalidated == [old]
+    assert old.invalid_at == reference
