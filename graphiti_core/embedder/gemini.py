@@ -145,8 +145,8 @@ class GeminiEmbedder(EmbedderClient):
                     ),
                 )
 
-                if not result.embeddings or len(result.embeddings) == 0:
-                    raise Exception('No embeddings returned')
+                if not result.embeddings or len(result.embeddings) != len(batch):
+                    raise ValueError('Gemini embedding count does not match the input batch')
 
                 # Process embeddings from this batch. Keep them batch-local so a
                 # failure later in the batch does not leave a valid prefix behind
