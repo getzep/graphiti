@@ -54,6 +54,7 @@ def _fuzzy(existing_name: str, extracted_name: str) -> DedupResolutionState:
         (_LONG_NAME.format('SR-2023-052'), _LONG_NAME.format('SR-2023-053')),
         (_LONG_NAME.format('Firmware 1.23'), _LONG_NAME.format('Firmware 12.3')),
         (_LONG_NAME.format('Pages 1–234'), _LONG_NAME.format('Pages 12–34')),
+        (_LONG_NAME.format('Maße 12-34'), _LONG_NAME.format('Masse 1234')),
     ],
 )
 def test_fuzzy_path_defers_differently_numbered_names_to_llm(existing_name, extracted_name):

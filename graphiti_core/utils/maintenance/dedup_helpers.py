@@ -109,8 +109,23 @@ def _compact_identifier(name: str) -> str:
     """Ignore whitespace and Unicode dashes but preserve version punctuation."""
     return ''.join(
         ch
-        for ch in unicodedata.normalize('NFC', name.casefold())
+        for ch in unicodedata.normalize('NFC', name)
         if not ch.isspace() and unicodedata.category(ch) != 'Pd'
+    )
+
+
+def _same_identifier(left: str, right: str) -> bool:
+    a, b = _compact_identifier(left), _compact_identifier(right)
+    if a.lower() == b.lower():
+        return True
+    # Allow an uppercase spelling (Straße / STRASSE) without folding Maße into Masse.
+    if a.casefold() != b.casefold():
+        return False
+    words_a = re.findall(r'[^\W\d_]+', left)
+    words_b = re.findall(r'[^\W\d_]+', right)
+    return len(words_a) == len(words_b) and all(
+        x.lower() == y.lower() or x.upper() == y or y.upper() == x
+        for x, y in zip(words_a, words_b, strict=True)
     )
 
 
@@ -466,7 +481,7 @@ def _resolve_with_similarity(
             candidate_runs = numeric_tokens(candidate_name)
             if runs != candidate_runs and (
                 not _compatible_grouping(runs, candidate_runs)
-                or _compact_identifier(node.name) != _compact_identifier(best_candidate.name)
+                or not _same_identifier(node.name, best_candidate.name)
             ):
                 state.unresolved_indices.append(idx)
                 continue
