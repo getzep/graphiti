@@ -11,10 +11,14 @@ sys.path.insert(0, str(Path(__file__).parent.parent / 'src'))
 
 from graphiti_core.llm_client import OpenAIClient
 from graphiti_core.llm_client.azure_openai_client import AzureOpenAILLMClient
+from graphiti_core.llm_client.config import DEFAULT_MAX_TOKENS
 from graphiti_core.llm_client.openai_generic_client import OpenAIGenericClient
 
 from config.schema import (
     AzureOpenAIProviderConfig,
+    GeminiProviderConfig,
+    GraphitiConfig,
+    GroqProviderConfig,
     LLMConfig,
     LLMProvidersConfig,
     OpenAIProviderConfig,
@@ -75,6 +79,47 @@ class TestLLMClientFactoryRouting:
         assert isinstance(client, OpenAIClient)
         assert not isinstance(client, OpenAIGenericClient)
 
+    @pytest.mark.parametrize('model', ['gpt-4.1-mini', 'gpt-5.5'])
+    @pytest.mark.parametrize('limit', [None, 4096, 32768])
+    def test_official_openai_max_tokens(self, model, limit):
+        config = self._config('https://api.openai.com/v1')
+        config.model = model
+        if limit is not None:
+            config.max_tokens = limit
+
+        client = LLMClientFactory.create(config)
+
+        assert client.max_tokens == (DEFAULT_MAX_TOKENS if limit is None else limit)
+
+    @pytest.mark.parametrize('limit', [None, 4096, 32768])
+    def test_gemini_max_tokens(self, limit):
+        pytest.importorskip('google.genai')
+        config = LLMConfig(
+            provider='gemini',
+            model='gemini-2.5-flash',
+            providers=LLMProvidersConfig(gemini=GeminiProviderConfig(api_key='test-key')),
+        )
+        if limit is not None:
+            config.max_tokens = limit
+
+        client = LLMClientFactory.create(config)
+
+        assert client.max_tokens == limit
+
+    @pytest.mark.parametrize(
+        'path', sorted((Path(__file__).parents[1] / 'config').glob('config*.yaml'))
+    )
+    def test_bundled_config_preserves_openai_default(self, path, monkeypatch):
+        monkeypatch.setenv('CONFIG_PATH', str(path))
+        monkeypatch.setenv('OPENAI_API_KEY', 'test-key')
+        monkeypatch.setenv('LLM__PROVIDER', 'openai')
+        monkeypatch.setenv('LLM__PROVIDERS__OPENAI__API_URL', 'https://api.openai.com/v1')
+        monkeypatch.delenv('LLM__MAX_TOKENS', raising=False)
+        assert LLMClientFactory.create(GraphitiConfig().llm).max_tokens == DEFAULT_MAX_TOKENS
+
+        monkeypatch.setenv('LLM__MAX_TOKENS', '32768')
+        assert LLMClientFactory.create(GraphitiConfig().llm).max_tokens == 32768
+
     def test_llm_config_defaults_to_gpt_6_luna(self):
         assert LLMConfig().model == 'gpt-6-luna'
 
@@ -90,6 +135,18 @@ class TestLLMClientFactoryRouting:
     def test_generic_client_uses_configured_structured_output_mode(self):
         config = self._config('http://localhost:11434/v1')
         config.structured_output_mode = 'json_object'
+
+        client = LLMClientFactory.create(config)
+
+        assert isinstance(client, OpenAIGenericClient)
+        assert client.structured_output_mode == 'json_object'
+
+    def test_groq_uses_generic_client_with_json_object(self):
+        config = LLMConfig(
+            provider='groq',
+            model='llama-3.3-70b-versatile',
+            providers=LLMProvidersConfig(groq=GroqProviderConfig(api_key='test-key')),
+        )
 
         client = LLMClientFactory.create(config)
 
@@ -140,7 +197,7 @@ class TestReasoningEffortForModel:
             ('gpt-5-mini', 'minimal'),
             ('gpt-5-nano', 'minimal'),
             ('gpt-5-2025-08-07', 'minimal'),
-            ('o1', 'minimal'),
+            ('o1', None),
             ('o3', 'minimal'),
             ('o3-mini', 'minimal'),
             ('gpt-4.1', None),

@@ -1,14 +1,20 @@
 """Factory classes for creating LLM, Embedder, and Database clients."""
 
 import re
+from typing import TYPE_CHECKING
 
 from graphiti_core.cross_encoder.client import CrossEncoderClient
 from graphiti_core.embedder import EmbedderClient, OpenAIEmbedder
 from graphiti_core.llm_client import LLMClient, OpenAIClient
+from graphiti_core.llm_client.config import DEFAULT_MAX_TOKENS
 from graphiti_core.llm_client.config import LLMConfig as GraphitiLLMConfig
 from graphiti_core.llm_client.openai_generic_client import OpenAIGenericClient
 
-from config.schema import DatabaseConfig, EmbedderConfig, LLMConfig
+from config.schema import DatabaseConfig, EmbedderConfig, LLMConfig, RerankerConfig
+
+if TYPE_CHECKING:
+    from openai import AsyncOpenAI
+
 
 # Try to import FalkorDriver if available
 try:
@@ -61,13 +67,6 @@ try:
 except ImportError:
     HAS_GEMINI = False
 
-try:
-    from graphiti_core.llm_client.groq_client import GroqClient
-
-    HAS_GROQ = True
-except ImportError:
-    HAS_GROQ = False
-
 
 def _validate_api_key(provider_name: str, api_key: str | None, logger) -> str:
     """Validate API key is present.
@@ -93,6 +92,18 @@ def _validate_api_key(provider_name: str, api_key: str | None, logger) -> str:
     return api_key
 
 
+def _azure_v1_client(api_url: str, api_key: str | None) -> tuple['AsyncOpenAI', str]:
+    from openai import AsyncOpenAI
+
+    base_url = api_url
+    if not base_url.endswith('/'):
+        base_url += '/'
+    if not base_url.endswith('openai/v1/'):
+        base_url += 'openai/v1/'
+
+    return AsyncOpenAI(base_url=base_url, api_key=api_key), base_url
+
+
 def is_non_openai_provider(base_url: str | None) -> bool:
     """
     Detect if the base_url points to a non-OpenAI provider.
@@ -111,12 +122,11 @@ def is_non_openai_provider(base_url: str | None) -> bool:
 
 
 def reasoning_effort_for_model(model: str) -> str | None:
-    """Reasoning effort for reasoning models, or None for non-reasoning models.
+    """Select the reasoning effort for an OpenAI-compatible model.
 
-    GPT 5.1+ and later major versions use 'none'. Other GPT-5 versions and
-    o-series models use 'minimal'.
+    GPT-5.1 and later versions use 'none'. Earlier GPT-5 versions and o3 models use 'minimal'.
     """
-    if model.startswith(('o1', 'o3')):
+    if model.startswith('o3'):
         return 'minimal'
     version = re.match(r'gpt-(\d+)(?:\.(\d+))?', model)
     if version is None or int(version.group(1)) < 5:
@@ -139,6 +149,8 @@ class LLMClientFactory:
         logger = logging.getLogger(__name__)
 
         provider = config.provider.lower()
+        # Official OpenAI and Gemini use their own defaults when no limit was supplied.
+        explicit_limit = config.max_tokens if 'max_tokens' in config.model_fields_set else None
 
         match provider:
             case 'openai':
@@ -177,11 +189,17 @@ class LLMClientFactory:
                     )
                 else:
                     # Use OpenAIClient for official OpenAI API (supports Responses API).
+                    limit = DEFAULT_MAX_TOKENS if explicit_limit is None else explicit_limit
                     # Reasoning models get a reasoning effort; others must not.
                     effort = reasoning_effort_for_model(config.model)
                     if effort is not None:
-                        return OpenAIClient(config=llm_config, reasoning=effort, verbosity='low')
-                    return OpenAIClient(config=llm_config)
+                        return OpenAIClient(
+                            config=llm_config,
+                            max_tokens=limit,
+                            reasoning=effort,
+                            verbosity='low',
+                        )
+                    return OpenAIClient(config=llm_config, max_tokens=limit)
 
             case 'azure_openai':
                 if not HAS_AZURE_LLM:
@@ -196,25 +214,10 @@ class LLMClientFactory:
                     raise ValueError('Azure OpenAI API URL is required')
 
                 # Currently using API key authentication
-                # TODO: Add Azure AD authentication support for v1 API compatibility
                 api_key = azure_config.api_key
                 _validate_api_key('Azure OpenAI', api_key, logger)
 
-                # Azure OpenAI should use the standard AsyncOpenAI client with v1 compatibility endpoint
-                # See: https://github.com/getzep/graphiti README Azure OpenAI section
-                from openai import AsyncOpenAI
-
-                # Ensure the base_url ends with /openai/v1/ for Azure v1 compatibility
-                base_url = azure_config.api_url
-                if not base_url.endswith('/'):
-                    base_url += '/'
-                if not base_url.endswith('openai/v1/'):
-                    base_url += 'openai/v1/'
-
-                azure_client = AsyncOpenAI(
-                    base_url=base_url,
-                    api_key=api_key,
-                )
+                azure_client, base_url = _azure_v1_client(azure_config.api_url, api_key)
 
                 # Then create the LLMConfig
                 from graphiti_core.llm_client.config import LLMConfig as CoreLLMConfig
@@ -278,11 +281,9 @@ class LLMClientFactory:
                     temperature=config.temperature,  # type: ignore[arg-type]
                     max_tokens=config.max_tokens,
                 )
-                return GeminiClient(config=llm_config)
+                return GeminiClient(config=llm_config, max_tokens=explicit_limit)
 
             case 'groq':
-                if not HAS_GROQ:
-                    raise ValueError('Groq client not available in current graphiti-core version')
                 if not config.providers.groq:
                     raise ValueError('Groq provider configuration not found')
 
@@ -298,7 +299,11 @@ class LLMClientFactory:
                     temperature=config.temperature,  # type: ignore[arg-type]
                     max_tokens=config.max_tokens,
                 )
-                return GroqClient(config=llm_config)
+                return OpenAIGenericClient(
+                    config=llm_config,
+                    max_tokens=config.max_tokens,
+                    structured_output_mode='json_object',
+                )
 
             case _:
                 raise ValueError(f'Unsupported LLM provider: {provider}')
@@ -347,25 +352,10 @@ class EmbedderFactory:
                     raise ValueError('Azure OpenAI API URL is required')
 
                 # Currently using API key authentication
-                # TODO: Add Azure AD authentication support for v1 API compatibility
                 api_key = azure_config.api_key
                 _validate_api_key('Azure OpenAI Embedder', api_key, logger)
 
-                # Azure OpenAI should use the standard AsyncOpenAI client with v1 compatibility endpoint
-                # See: https://github.com/getzep/graphiti README Azure OpenAI section
-                from openai import AsyncOpenAI
-
-                # Ensure the base_url ends with /openai/v1/ for Azure v1 compatibility
-                base_url = azure_config.api_url
-                if not base_url.endswith('/'):
-                    base_url += '/'
-                if not base_url.endswith('openai/v1/'):
-                    base_url += 'openai/v1/'
-
-                azure_client = AsyncOpenAI(
-                    base_url=base_url,
-                    api_key=api_key,
-                )
+                azure_client, _ = _azure_v1_client(azure_config.api_url, api_key)
 
                 return AzureOpenAIEmbedderClient(
                     azure_client=azure_client,
@@ -387,7 +377,7 @@ class EmbedderFactory:
 
                 gemini_config = GeminiEmbedderConfig(
                     api_key=api_key,
-                    embedding_model=config.model or 'models/text-embedding-004',
+                    embedding_model=config.model or 'gemini-embedding-001',
                     embedding_dim=config.dimensions or 768,
                 )
                 return GeminiEmbedder(config=gemini_config)
@@ -420,25 +410,71 @@ class CrossEncoderFactory:
     """Factory for creating cross-encoder (reranker) clients based on configuration.
 
     Graphiti defaults the cross_encoder to OpenAIRerankerClient, which needs an OpenAI API key.
-    To keep the server usable on non-OpenAI setups, pick a reranker from the LLM provider, then
-    the embedder provider, and fall back to the local BGE reranker.
+    To keep the server usable on non-OpenAI setups, honor an explicit reranker provider when
+    configured. Otherwise, pick one from the LLM provider, then the embedder provider, and fall
+    back to the local BGE reranker.
     """
 
     @staticmethod
-    def create(llm_config: LLMConfig, embedder_config: EmbedderConfig) -> CrossEncoderClient:
+    def create(
+        llm_config: LLMConfig,
+        embedder_config: EmbedderConfig,
+        reranker_config: RerankerConfig | None = None,
+    ) -> CrossEncoderClient:
         """Create a cross-encoder client based on the configured providers."""
         import logging
 
         logger = logging.getLogger(__name__)
 
+        provider = reranker_config.provider if reranker_config is not None else 'auto'
+        model = reranker_config.model if reranker_config is not None else None
+        if provider != 'auto':
+            if provider == 'bge':
+                return CrossEncoderFactory._local_reranker(logger)
+
+            # An unset ${VAR} leaves a provider entry with api_key=None. Try entries that carry a
+            # key first (keeping LLM-before-embedder order) so an empty LLM entry cannot hide a
+            # configured embedder entry; keyless entries stay a fallback for clients that read
+            # the key from the environment.
+            sources = sorted(
+                (('LLM', llm_config), ('embedder', embedder_config)),
+                key=lambda source: not CrossEncoderFactory._has_api_key(source[1], provider),
+            )
+            for source, config in sources:
+                explicit_config = config.model_copy(update={'provider': provider})
+                reranker = CrossEncoderFactory._reranker_for_provider(
+                    source, explicit_config, logger, model
+                )
+                if reranker is not None:
+                    return reranker
+
+            if provider == 'azure_openai':
+                raise ValueError(
+                    "Reranker provider 'azure_openai' requires an API key and endpoint "
+                    'in the same llm.providers or embedder.providers entry'
+                )
+            raise ValueError(
+                f"Reranker provider '{provider}' is not configured under "
+                'llm.providers or embedder.providers'
+            )
+
         # Try the LLM provider first, then the embedder, before falling back to a local model.
         for source, config in (('LLM', llm_config), ('embedder', embedder_config)):
-            reranker = CrossEncoderFactory._reranker_for_provider(source, config, logger)
+            reranker = CrossEncoderFactory._reranker_for_provider(source, config, logger, model)
             if reranker is not None:
                 return reranker
 
-        # No provider reranker available (e.g. Anthropic LLM + Voyage embedder), so use the
-        # local BGE cross-encoder, which needs no API key.
+        return CrossEncoderFactory._local_reranker(logger)
+
+    @staticmethod
+    def _has_api_key(config: LLMConfig | EmbedderConfig, provider: str) -> bool:
+        """Return whether the config's entry for this provider carries an API key."""
+        entry = getattr(config.providers, provider, None)
+        return bool(getattr(entry, 'api_key', None))
+
+    @staticmethod
+    def _local_reranker(logger) -> CrossEncoderClient:
+        """Create the local BGE fallback reranker."""
         logger.warning(
             'No provider reranker available, using local BGERerankerClient '
             '(downloads BAAI/bge-reranker-v2-m3, ~2.3 GB, on first run)'
@@ -459,7 +495,10 @@ class CrossEncoderFactory:
 
     @staticmethod
     def _reranker_for_provider(
-        source: str, config: LLMConfig | EmbedderConfig, logger
+        source: str,
+        config: LLMConfig | EmbedderConfig,
+        logger,
+        model: str | None = None,
     ) -> CrossEncoderClient | None:
         """Return a reranker for this provider, or None if it has no native one."""
         provider = config.provider.lower()
@@ -477,16 +516,20 @@ class CrossEncoderFactory:
                     config=GraphitiLLMConfig(
                         api_key=config.providers.openai.api_key,
                         base_url=config.providers.openai.api_url,
+                        model=model,
                     )
                 )
 
             case 'azure_openai':
                 azure_config = config.providers.azure_openai
-                if not azure_config or not azure_config.api_url:
+                if azure_config is None:
+                    return None
+                base_url = (azure_config.api_url or '').strip()
+                api_key = (azure_config.api_key or '').strip()
+                if not base_url or not api_key:
                     return None
                 from openai import AsyncOpenAI
 
-                base_url = azure_config.api_url
                 if not base_url.endswith('/'):
                     base_url += '/'
                 if not base_url.endswith('openai/v1/'):
@@ -497,7 +540,8 @@ class CrossEncoderFactory:
 
                 logger.info(f'Using OpenAIRerankerClient (Azure) from {source} provider')
                 return OpenAIRerankerClient(
-                    client=AsyncOpenAI(base_url=base_url, api_key=azure_config.api_key)
+                    config=GraphitiLLMConfig(model=model),
+                    client=AsyncOpenAI(base_url=base_url, api_key=api_key),
                 )
 
             case 'gemini':
@@ -509,7 +553,10 @@ class CrossEncoderFactory:
 
                 logger.info(f'Using GeminiRerankerClient from {source} provider')
                 return GeminiRerankerClient(
-                    config=GraphitiLLMConfig(api_key=config.providers.gemini.api_key)
+                    config=GraphitiLLMConfig(
+                        api_key=config.providers.gemini.api_key,
+                        model=model,
+                    )
                 )
 
             case _:
@@ -543,18 +590,16 @@ class DatabaseDriverFactory:
                 # Check for environment variable overrides (for CI/CD compatibility)
                 import os
 
-                uri = os.environ.get('NEO4J_URI', neo4j_config.uri)
+                uri = os.environ.get('NEO4J_URI') or neo4j_config.uri
                 username = os.environ.get('NEO4J_USER', neo4j_config.username)
                 password = os.environ.get('NEO4J_PASSWORD', neo4j_config.password)
-                database = os.environ.get('NEO4J_DATABASE', neo4j_config.database)
+                database = os.environ.get('NEO4J_DATABASE') or neo4j_config.database
 
                 return {
                     'uri': uri,
                     'user': username,
                     'password': password,
                     'database': database,
-                    # Note: use_parallel_runtime would need to be passed
-                    # to the driver after initialization if supported
                 }
 
             case 'falkordb':
@@ -576,10 +621,10 @@ class DatabaseDriverFactory:
                 import os
                 from urllib.parse import urlparse
 
-                uri = os.environ.get('FALKORDB_URI', falkor_config.uri)
+                uri = os.environ.get('FALKORDB_URI') or falkor_config.uri
                 username = os.environ.get('FALKORDB_USERNAME')
                 password = os.environ.get('FALKORDB_PASSWORD', falkor_config.password)
-                database = os.environ.get('FALKORDB_DATABASE', falkor_config.database)
+                database = os.environ.get('FALKORDB_DATABASE') or falkor_config.database
 
                 # Parse the URI to extract host and port
                 parsed = urlparse(uri)
@@ -588,7 +633,6 @@ class DatabaseDriverFactory:
                 username = username or parsed.username or falkor_config.username
 
                 return {
-                    'driver': 'falkordb',
                     'host': host,
                     'port': port,
                     'username': username,

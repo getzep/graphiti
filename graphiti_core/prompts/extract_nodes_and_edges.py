@@ -15,11 +15,11 @@ limitations under the License.
 """
 
 from abc import ABC, abstractmethod
-from typing import Any, Protocol, TypedDict
+from typing import Any
 
 from pydantic import BaseModel, Field
 
-from .models import ChatPrompt, Message, PromptFunction, PromptVersion
+from .models import ChatPrompt, Message
 from .prompt_helpers import to_prompt_json
 
 
@@ -74,14 +74,6 @@ class CombinedExtraction(BaseModel):
     edges: list[CombinedFact] = Field(..., description='List of extracted relationship facts')
 
 
-class Prompt(Protocol):
-    extract_message: PromptVersion
-
-
-class Versions(TypedDict):
-    extract_message: PromptFunction
-
-
 def _build_edge_types_section(
     edge_types: list[dict] | None, strict_edge_types: bool = False
 ) -> str:
@@ -123,7 +115,7 @@ CUSTOM INSTRUCTION RULES:
 _SYSTEM_PROMPT = 'You build the long-term memory of an AI agent. From each conversation you extract the entities and the relationship facts that the agent will need later to answer questions, personalize responses, and continue work. The original conversation will not be available later: only your entities and facts will remain, so each fact must stand alone.'
 
 
-_C2_INSTRUCTION_TEXT = """# Goal
+_COMBINED_EXTRACTION_INSTRUCTIONS = """# Goal
 Turn CURRENT MESSAGES into a knowledge graph: a list of entities and a list of facts (edges) between them. A good result lets an agent answer "who said, did, wants, owns, plans, feels, recommends, or knows what" without the source text.
 
 # What good output looks like
@@ -140,6 +132,7 @@ Turn CURRENT MESSAGES into a knowledge graph: a list of entities and a list of f
 
 # Facts
 - source_entity_name and target_entity_name must be names from extracted_entities. If an endpoint is a value such as a version, add it as an entity.
+- When a fact attaches a concrete measured value to one entity and no other extracted entity fits, add a distinct value/attribute endpoint to extracted_entities and use its name as target_entity_name. Name it for the measure, qualified by its subject and period when stated, not the bare quantity. Keep the value and its unit in the fact text and use a relation_type such as HAS_METRIC. Do not use a self-loop for this case.
 - Connect the actor directly to the thing: "Calvin -> PERFORMED_IN -> Tokyo", "Mira Sen -> RECOMMENDS_METRICS_FOR -> Ember & Oak". Do not route a relationship through descriptive nouns ("city lights -> LOCATED_IN -> Tokyo"), and do not turn an actor's claim into a fact between two nouns that the actor mentioned.
 - Use a self-referencing fact (source and target are the same entity) only when a statement is about one entity and no other extracted entity fits, for example a routine, a feeling, or a health state ("Evan has a knee injury.").
 - When a fact involves two extracted entities, use both as source and target.
@@ -153,7 +146,7 @@ Return only the JSON object: {"extracted_entities":[{"name":"...","entity_type_i
 
 
 def _build_extract_user_prompt(context: dict[str, Any]) -> str:
-    return f"""{_C2_INSTRUCTION_TEXT}
+    return f"""{_COMBINED_EXTRACTION_INSTRUCTIONS}
 
 <ENTITY TYPES>
 {context['entity_types']}
@@ -175,11 +168,6 @@ def extract_message(context: dict[str, Any]) -> list[Message]:
         Message(role='system', content=_SYSTEM_PROMPT),
         Message(role='user', content=_build_extract_user_prompt(context)),
     ]
-
-
-versions: Versions = {
-    'extract_message': extract_message,
-}
 
 
 class ExtractNodesAndEdgesPrompts(ABC):

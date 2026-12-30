@@ -26,12 +26,10 @@ class ModelSize(Enum):
 
 
 class LLMConfig:
-    """
-    Configuration class for the Language Learning Model (LLM).
+    """Store configuration values for an LLM client.
 
-    This class encapsulates the necessary parameters to interact with an LLM API,
-    such as OpenAI's GPT models. It stores the API key, model name, and base URL
-    for making requests to the LLM service.
+    It holds an optional API key, model names, a base URL, a temperature, and a
+    token limit.
     """
 
     def __init__(

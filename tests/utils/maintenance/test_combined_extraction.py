@@ -1,3 +1,20 @@
+"""
+Copyright 2026, Zep Software, Inc.
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+"""
+
+import json
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
@@ -5,15 +22,18 @@ from pydantic import BaseModel
 
 from graphiti_core.graphiti_types import GraphitiClients
 from graphiti_core.nodes import EpisodeType, EpisodicNode
+from graphiti_core.prompts.extract_edges import BatchEdgeTimestamps, EdgeTimestamps
 from graphiti_core.prompts.extract_nodes_and_edges import (
     _build_extract_user_prompt,
     extract_message,
 )
 from graphiti_core.utils.datetime_utils import utc_now
 from graphiti_core.utils.maintenance.combined_extraction import (
+    TIMESTAMP_BATCH_ATTEMPTS,
     TIMESTAMP_BATCH_SIZE,
     extract_nodes_and_edges,
 )
+from tests.llm_runtime_helpers import make_llm_runtime
 
 
 def _make_clients():
@@ -28,7 +48,7 @@ def _make_clients():
         driver=driver,
         embedder=embedder,
         cross_encoder=cross_encoder,
-        llm_client=llm_client,
+        llm_runtime=make_llm_runtime(llm_client),
     )
 
     return clients, llm_generate
@@ -417,86 +437,6 @@ async def test_combined_extraction_pairwise_keeps_an_end_before_its_start():
 
 
 @pytest.mark.asyncio
-async def test_combined_extraction_renders_timeline_with_context_turns():
-    clients, llm_generate = _make_clients()
-    llm_generate.side_effect = [
-        {
-            'extracted_entities': [{'name': 'Acme Robotics', 'entity_type_id': 0}],
-            'edges': [],
-        },
-        {'timestamps': [{'valid_at': None, 'invalid_at': None}]},
-    ]
-
-    target_a = _make_episode()
-    target_a.content = 'user turn one'
-    context_b = _make_episode()
-    context_b.content = 'ignored assistant turn'
-    target_c = _make_episode()
-    target_c.content = 'user turn two'
-
-    await extract_nodes_and_edges(
-        clients,
-        [target_a, target_c],
-        previous_episodes=[],
-        timeline=[target_a, context_b, target_c],
-    )
-
-    prompt_text = '\n'.join(message.content for message in llm_generate.call_args_list[0].args[0])
-    episode_0 = prompt_text.index('[Episode 0]')
-    context = prompt_text.index('[CONTEXT EPISODE] (timestamp:')
-    episode_1 = prompt_text.index('[Episode 1]')
-    assert episode_0 < context < episode_1
-    assert 'ignored assistant turn' in prompt_text
-    assert '[CONTEXT EPISODE] are not numbered episodes' in prompt_text
-    assert 'PREVIOUS MESSAGES and [CONTEXT EPISODE] messages to resolve' in prompt_text
-    assert 'CONTEXT EPISODES:' not in prompt_text
-
-
-@pytest.mark.asyncio
-async def test_combined_extraction_timeline_indices_attribute_to_targets_only():
-    """Indices in the LLM response point at numbered targets, not context turns."""
-    clients, llm_generate = _make_clients()
-    llm_generate.side_effect = [
-        {
-            'extracted_entities': [
-                {'name': 'Acme Robotics', 'entity_type_id': 0},
-                {'name': 'Atlas launch', 'entity_type_id': 0},
-            ],
-            'edges': [
-                {
-                    'source_entity_name': 'Acme Robotics',
-                    'target_entity_name': 'Atlas launch',
-                    'relation_type': 'ANNOUNCED',
-                    'fact': 'Acme Robotics announced the Atlas launch.',
-                    'episode_indices': [1],
-                }
-            ],
-        },
-        {'timestamps': [{'valid_at': None, 'invalid_at': None}]},
-    ]
-
-    target_a = _make_episode()
-    target_a.content = 'user turn one'
-    context_b = _make_episode()
-    context_b.content = 'ignored assistant turn'
-    target_c = _make_episode()
-    target_c.content = 'user turn two'
-
-    _nodes, edges, node_episode_index_map = await extract_nodes_and_edges(
-        clients,
-        [target_a, target_c],
-        previous_episodes=[],
-        timeline=[target_a, context_b, target_c],
-    )
-
-    assert len(edges) == 1
-    assert edges[0].episodes == [target_c.uuid]
-    assert context_b.uuid not in edges[0].episodes
-    assert node_episode_index_map
-    assert all(indices == [1] for indices in node_episode_index_map.values())
-
-
-@pytest.mark.asyncio
 async def test_combined_extraction_renders_custom_instructions_after_fact_types():
     class Product(BaseModel):
         """A named product."""
@@ -624,10 +564,8 @@ async def test_combined_extraction_omits_custom_instructions_block_when_empty():
     assert '<CUSTOM INSTRUCTIONS>' not in prompt_text
 
 
-@pytest.mark.asyncio
-async def test_combined_extraction_dates_facts_in_groups():
-    fact_count = TIMESTAMP_BATCH_SIZE + 5
-    extract_response = {
+def _linked_facts(fact_count: int):
+    return {
         'extracted_entities': [
             {'name': f'Entity {i}', 'entity_type_id': 0} for i in range(fact_count + 1)
         ],
@@ -642,15 +580,22 @@ async def test_combined_extraction_dates_facts_in_groups():
             for i in range(fact_count)
         ],
     }
-    group_sizes: list[int] = []
+
+
+@pytest.mark.asyncio
+async def test_combined_extraction_dates_facts_in_groups():
+    fact_count = TIMESTAMP_BATCH_SIZE + 5
+    extract_response = _linked_facts(fact_count)
+    group_indices: list[list[int]] = []
 
     async def generate(messages, **kwargs):
         if kwargs['prompt_name'] != 'extract_edges.extract_timestamps_batch':
             return extract_response
         prompt = '\n'.join(message.content for message in messages)
-        size = sum(f'Entity {i} links to Entity' in prompt for i in range(fact_count))
-        group_sizes.append(size)
-        if len(group_sizes) == 1:
+        facts = json.loads(prompt.split('<FACTS>')[1].split('</FACTS>')[0])
+        size = len(facts)
+        group_indices.append([fact.get('fact_index') for fact in facts])
+        if len(group_indices) == 1:
             raise RuntimeError('batch timestamps failed')
         return {'timestamps': [{'valid_at': '2024-01-01T00:00:00Z', 'invalid_at': None}] * size}
 
@@ -664,5 +609,72 @@ async def test_combined_extraction_dates_facts_in_groups():
     )
 
     assert len(edges) == fact_count
+    group_sizes = [len(indices) for indices in group_indices]
     assert sorted(group_sizes) == sorted([TIMESTAMP_BATCH_SIZE, TIMESTAMP_BATCH_SIZE, 5])
+    assert all(indices == list(range(len(indices))) for indices in group_indices)
     assert all(edge.valid_at is not None for edge in edges)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('include_middle', [False, True])
+async def test_batch_timestamps_follow_fact_indices_across_gaps_and_reordering(include_middle):
+    clients, generate = _make_clients()
+    rows = [
+        {'fact_index': 2, 'invalid_at': '2024-03-01T00:00:00Z'},
+        {'fact_index': 0, 'valid_at': '2024-01-01T00:00:00Z'},
+    ]
+    if include_middle:
+        rows.append({'fact_index': 1})
+    generate.side_effect = [_linked_facts(3), {'timestamps': rows}]
+
+    _, edges, _ = await extract_nodes_and_edges(clients, _make_episode(), previous_episodes=[])
+
+    first, middle, last = edges
+    assert first.valid_at is not None and first.invalid_at is None
+    assert first.valid_at.isoformat() == '2024-01-01T00:00:00+00:00'
+    assert middle.valid_at is None and middle.invalid_at is None
+    assert last.invalid_at is not None and last.valid_at is None
+    assert last.invalid_at.isoformat() == '2024-03-01T00:00:00+00:00'
+    assert generate.await_count == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    'indices',
+    [[None, None], [None] * 4, [0, 0, 2], [0, None, 2], [0, 1, -1], [0, 1, 3], [0, True, 2]],
+)
+async def test_ambiguous_batch_timestamps_never_overwrite_other_facts(indices):
+    clients, generate = _make_clients()
+    rows = [
+        {'valid_at': '2024-01-01T00:00:00Z', **({'fact_index': i} if i is not None else {})}
+        for i in indices
+    ]
+    generate.side_effect = [_linked_facts(3)] + [{'timestamps': rows}] * TIMESTAMP_BATCH_ATTEMPTS
+
+    _, edges, _ = await extract_nodes_and_edges(clients, _make_episode(), previous_episodes=[])
+
+    assert len(edges) == 3
+    assert all(edge.valid_at is None and edge.invalid_at is None for edge in edges)
+    assert generate.await_count == 1 + TIMESTAMP_BATCH_ATTEMPTS
+
+
+@pytest.mark.asyncio
+async def test_short_legacy_batch_retries_before_applying_any_dates():
+    clients, generate = _make_clients()
+    end = {'invalid_at': '2024-03-01T00:00:00Z'}
+    generate.side_effect = [
+        _linked_facts(3),
+        {'timestamps': [{}, end]},
+        {'timestamps': [{}, {}, end]},
+    ]
+
+    _, edges, _ = await extract_nodes_and_edges(clients, _make_episode(), previous_episodes=[])
+
+    assert [edge.invalid_at is not None for edge in edges] == [False, False, True]
+    assert generate.await_count == 3
+
+
+def test_batch_timestamps_accept_existing_edge_timestamp_objects():
+    row = EdgeTimestamps(valid_at='2024-01-01T00:00:00Z')
+    batch = BatchEdgeTimestamps.model_validate({'timestamps': [row]})
+    assert batch.timestamps[0].valid_at == row.valid_at

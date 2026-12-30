@@ -8,8 +8,8 @@ Paul Paliychuk
 
 ## 1. Overview
 
-`LLMRuntime` is an opt-in object that routes prompts to models across one or
-more provider transports. It contains:
+`LLMRuntime` is the only LLM configuration of `Graphiti`. It routes prompts to
+models across one or more provider transports. It contains:
 
 1. A required default `LLMModel` (omitting it is a type error)
 2. Optional `PromptRoutes` (per-group `LLMModel` or nested group class)
@@ -25,21 +25,21 @@ There are no caller-invented model nicknames. Bind `LLMModel` instances to local
 Python variables and pass those variables into `PromptRoutes`.
 
 Unknown prompt names are constructor / type errors on the nested dataclasses.
-Graphiti keeps the legacy module-level prompt path when no chat library or runtime is configured.
-The package-level `prompt_library` also keeps its `list[Message]` builders.
-The runtime uses the separate `ChatPromptLibrary` API.
+The runtime uses the `ChatPromptLibrary` API for all prompt construction.
 
-## 2. Constructor precedence
+## 2. Constructor
 
 ```text
-Graphiti(..., llm_client=..., prompt_library=..., llm_runtime=...)
+Graphiti(graph_driver=driver, llm_runtime=...)
 ```
 
-- `llm_runtime` with `llm_client` or `prompt_library` → `ValueError`
-- Only `llm_runtime` → runtime owns the transports and prompts
-- Only `prompt_library` → legacy `llm_client` + configured chat library
-- Neither → legacy `llm_client` + module-level prompt builders; Graphiti keeps
-  `prompt_library` unset
+- `Graphiti` has no `llm_client` or `prompt_library` parameter. All parameters
+  after `graph_driver` are keyword-only.
+- `llm_runtime` given → the runtime owns the transports, the routes, and the prompts.
+- `llm_runtime` omitted → Graphiti makes a runtime with a default `OpenAIClient`
+  and its default model ID.
+- `Graphiti.llm_client` and `GraphitiClients.llm_client` are read-only aliases of
+  `llm_runtime.client` (the client of the default model).
 
 ## 3. Builder resolution
 
@@ -47,21 +47,21 @@ For prompt `P` routed to model `M`:
 
 1. `M.prompt_overrides` for `P` if present
 2. Else general `prompt_overrides` for `P`
-3. Else default `ChatPromptLibrary` method
+3. Else the runtime `library` method (`create_prompt_library()` by default)
 
 Builders must return `ChatPrompt`. Schemas are never overridable.
 
 ## 4. Facade
 
-`GraphitiClients.complete_prompt` routes to `LLMRuntime.complete` when a runtime is set.
-`model_size` and `attribute_extraction` are forwarded on both paths. The runtime
-selects the model ID from the prompt route or the default model. For string-model
-transports, `ModelSize.small` does not select `LLMConfig.small_model`. Route a
-prompt to a smaller model when the prompt requires one. Legacy calls without a
-runtime keep `LLMConfig.small_model` behavior.
+`GraphitiClients.llm_runtime` is required. `GraphitiClients.complete_prompt`
+always routes to `LLMRuntime.complete`. `model_size` and `attribute_extraction`
+are forwarded. The runtime selects the model ID from the prompt route or the
+default model. `ModelSize.small` does not select `LLMConfig.small_model`. Route a
+prompt to a smaller model when the prompt requires one.
 
 GLiNER2 binds model objects at initialization. It does not support per-prompt
-model routing.
+model routing. Use the model ID of the delegate client as the `LLMModel.id`,
+because the runtime sends that ID with each delegated call.
 
 ## 5. Public API
 
