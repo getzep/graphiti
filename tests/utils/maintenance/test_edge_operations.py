@@ -2147,3 +2147,224 @@ async def test_extract_edge_timestamps_prefers_edge_reference_time(monkeypatch):
         None,
         edge_reference_time,
     )
+
+
+@pytest.mark.asyncio
+async def test_extract_edge_timestamps_falls_back_to_reference_time_when_valid_at_missing(
+    monkeypatch,
+):
+    reference_time = datetime(2026, 3, 2, tzinfo=UTC)
+    edge = EntityEdge(
+        source_node_uuid='source_uuid',
+        target_node_uuid='target_uuid',
+        name='WORKS_ON',
+        group_id='group_1',
+        fact='Alice works on the Search team.',
+        episodes=['episode_1'],
+        created_at=datetime.now(UTC),
+        reference_time=reference_time,
+    )
+    prompt = MagicMock(
+        return_value=ChatPrompt(system=SystemMessage(content='s'), user=UserMessage(content='u'))
+    )
+    monkeypatch.setattr(default_chat_prompt_library.extract_edges, 'extract_timestamps', prompt)
+    llm_client = MagicMock()
+    llm_client.generate_response = AsyncMock(return_value={'valid_at': None, 'invalid_at': None})
+
+    await edge_ops._extract_edge_timestamps(edge, episode=None, clients=_clients_for(llm_client))
+
+    assert edge.valid_at == reference_time
+
+
+@pytest.mark.asyncio
+async def test_extract_edge_timestamps_skips_valid_at_fallback_when_invalid_at_precedes_reference(
+    monkeypatch,
+):
+    reference_time = datetime(2026, 3, 2, tzinfo=UTC)
+    invalid_at = datetime(2026, 1, 10, tzinfo=UTC)
+    edge = EntityEdge(
+        source_node_uuid='source_uuid',
+        target_node_uuid='target_uuid',
+        name='WORKS_ON',
+        group_id='group_1',
+        fact='Alice left the Payments team.',
+        episodes=['episode_1'],
+        created_at=datetime.now(UTC),
+        reference_time=reference_time,
+    )
+    prompt = MagicMock(
+        return_value=ChatPrompt(system=SystemMessage(content='s'), user=UserMessage(content='u'))
+    )
+    monkeypatch.setattr(default_chat_prompt_library.extract_edges, 'extract_timestamps', prompt)
+    llm_client = MagicMock()
+    llm_client.generate_response = AsyncMock(
+        return_value={'valid_at': None, 'invalid_at': invalid_at.isoformat()}
+    )
+
+    await edge_ops._extract_edge_timestamps(edge, episode=None, clients=_clients_for(llm_client))
+
+    assert edge.valid_at is None
+    assert edge.invalid_at == invalid_at
+
+
+def test_apply_temporal_invalidation_uses_reference_time_when_valid_at_missing():
+    jan = datetime(2026, 1, 5, tzinfo=UTC)
+    mar = datetime(2026, 3, 2, tzinfo=UTC)
+
+    old_dated = EntityEdge(
+        source_node_uuid='alice',
+        target_node_uuid='team',
+        name='WORKS_ON',
+        fact='Alice works on the Payments team',
+        group_id='demo',
+        episodes=[],
+        created_at=jan,
+        valid_at=jan,
+    )
+    new_undated = EntityEdge(
+        source_node_uuid='alice',
+        target_node_uuid='team',
+        name='WORKS_ON',
+        fact='Alice works on the Search team',
+        group_id='demo',
+        episodes=[],
+        created_at=mar,
+        reference_time=mar,
+    )
+    invalidated = edge_ops.apply_temporal_invalidation(new_undated, [old_dated])
+    assert invalidated == [old_dated]
+    assert old_dated.invalid_at == mar
+
+    old_undated = EntityEdge(
+        source_node_uuid='alice',
+        target_node_uuid='team',
+        name='WORKS_ON',
+        fact='Alice works on the Payments team',
+        group_id='demo',
+        episodes=[],
+        created_at=jan,
+        reference_time=jan,
+    )
+    new_dated = EntityEdge(
+        source_node_uuid='alice',
+        target_node_uuid='team',
+        name='WORKS_ON',
+        fact='Alice works on the Search team',
+        group_id='demo',
+        episodes=[],
+        created_at=mar,
+        valid_at=mar,
+    )
+    invalidated2 = edge_ops.apply_temporal_invalidation(new_dated, [old_undated])
+    assert invalidated2 == [old_undated]
+    assert old_undated.invalid_at == mar
+
+
+@pytest.mark.parametrize('historical_is_resolved', [False, True])
+def test_apply_temporal_invalidation_preserves_ended_undated_history(historical_is_resolved):
+    jan = datetime(2026, 1, 10, tzinfo=UTC)
+    feb = datetime(2026, 2, 1, tzinfo=UTC)
+    mar = datetime(2026, 3, 2, tzinfo=UTC)
+    current = EntityEdge(
+        source_node_uuid='source',
+        target_node_uuid='target',
+        name='WORKS_ON',
+        fact='The current assignment began in February.',
+        group_id='history',
+        episodes=[],
+        created_at=feb,
+        valid_at=feb,
+        reference_time=feb,
+    )
+    historical = EntityEdge(
+        source_node_uuid='source',
+        target_node_uuid='target',
+        name='WORKS_ON',
+        fact='The previous assignment ended in January, reported in March.',
+        group_id='history',
+        episodes=[],
+        created_at=mar,
+        valid_at=None,
+        invalid_at=jan,
+        expired_at=mar,
+        reference_time=mar,
+    )
+
+    if historical_is_resolved:
+        invalidated = edge_ops.apply_temporal_invalidation(historical, [current])
+    else:
+        invalidated = edge_ops.apply_temporal_invalidation(current, [historical])
+
+    assert invalidated == []
+    assert current.invalid_at is None
+    assert current.expired_at is None
+    assert historical.valid_at is None
+    assert historical.invalid_at == jan
+    assert historical.expired_at == mar
+
+
+@pytest.mark.parametrize('end_offset', [timedelta(0), timedelta(days=1)])
+def test_apply_temporal_invalidation_allows_reference_time_within_interval(end_offset):
+    jan = datetime(2026, 1, 10, tzinfo=UTC)
+    mar = datetime(2026, 3, 2, tzinfo=UTC)
+    old = EntityEdge(
+        source_node_uuid='source',
+        target_node_uuid='target',
+        name='WORKS_ON',
+        fact='The old assignment began in January.',
+        group_id='history',
+        episodes=[],
+        created_at=jan,
+        valid_at=jan,
+    )
+    new = EntityEdge(
+        source_node_uuid='source',
+        target_node_uuid='target',
+        name='WORKS_ON',
+        fact='The later assignment was reported before it ended.',
+        group_id='history',
+        episodes=[],
+        created_at=mar,
+        reference_time=mar,
+        invalid_at=mar + end_offset,
+        expired_at=mar + timedelta(days=2),
+    )
+
+    assert edge_ops.apply_temporal_invalidation(new, [old]) == [old]
+    assert old.invalid_at == mar
+    assert new.valid_at is None
+    assert new.invalid_at == mar + end_offset
+    assert new.expired_at == mar + timedelta(days=2)
+
+
+def test_apply_temporal_invalidation_prefers_explicit_valid_at_to_later_reference():
+    jan = datetime(2026, 1, 10, tzinfo=UTC)
+    feb = datetime(2026, 2, 1, tzinfo=UTC)
+    mar = datetime(2026, 3, 2, tzinfo=UTC)
+    old = EntityEdge(
+        source_node_uuid='source',
+        target_node_uuid='target',
+        name='WORKS_ON',
+        fact='The old assignment began in January, reported in March.',
+        group_id='history',
+        episodes=[],
+        created_at=mar,
+        valid_at=jan,
+        reference_time=mar,
+    )
+    current = EntityEdge(
+        source_node_uuid='source',
+        target_node_uuid='target',
+        name='WORKS_ON',
+        fact='The current assignment began in February.',
+        group_id='history',
+        episodes=[],
+        created_at=feb,
+        valid_at=feb,
+    )
+
+    assert edge_ops.apply_temporal_invalidation(current, [old]) == [old]
+    assert current.invalid_at is None
+    assert current.expired_at is None
+    assert old.valid_at == jan
+    assert old.invalid_at == feb

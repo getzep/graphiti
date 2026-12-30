@@ -768,6 +768,17 @@ def enforce_edge_type_signatures(
     return kept_edges, kept_edge_types
 
 
+def _effective_valid_at(edge: EntityEdge) -> datetime | None:
+    """Use reference_time for undated edges only when it does not postdate their end."""
+    if edge.valid_at is not None:
+        return ensure_utc(edge.valid_at)
+    reference_time = ensure_utc(edge.reference_time)
+    invalid_at = ensure_utc(edge.invalid_at)
+    if reference_time is not None and invalid_at is not None and invalid_at < reference_time:
+        return None
+    return reference_time
+
+
 def apply_temporal_invalidation(
     resolved_edge: EntityEdge,
     invalidation_candidates: list[EntityEdge],
@@ -785,16 +796,18 @@ def apply_temporal_invalidation(
 
     # A candidate that starts later supersedes this edge, so expire this one instead.
     if resolved_edge.expired_at is None:
-        invalidation_candidates.sort(key=lambda c: (c.valid_at is None, ensure_utc(c.valid_at)))
+        invalidation_candidates.sort(
+            key=lambda c: (_effective_valid_at(c) is None, _effective_valid_at(c))
+        )
         for candidate in invalidation_candidates:
-            candidate_valid_at_utc = ensure_utc(candidate.valid_at)
-            resolved_edge_valid_at_utc = ensure_utc(resolved_edge.valid_at)
+            candidate_valid_at_utc = _effective_valid_at(candidate)
+            resolved_edge_valid_at_utc = _effective_valid_at(resolved_edge)
             if (
                 candidate_valid_at_utc is not None
                 and resolved_edge_valid_at_utc is not None
                 and candidate_valid_at_utc > resolved_edge_valid_at_utc
             ):
-                resolved_edge.invalid_at = candidate.valid_at
+                resolved_edge.invalid_at = candidate.valid_at or candidate.reference_time
                 resolved_edge.expired_at = now
                 break
 
@@ -812,8 +825,8 @@ def resolve_edge_contradictions(
     for edge in invalidation_candidates:
         # (Edge invalid before new edge becomes valid) or (new edge invalid before edge becomes valid)
         edge_invalid_at_utc = ensure_utc(edge.invalid_at)
-        resolved_edge_valid_at_utc = ensure_utc(resolved_edge.valid_at)
-        edge_valid_at_utc = ensure_utc(edge.valid_at)
+        resolved_edge_valid_at_utc = _effective_valid_at(resolved_edge)
+        edge_valid_at_utc = _effective_valid_at(edge)
         resolved_edge_invalid_at_utc = ensure_utc(resolved_edge.invalid_at)
 
         if (
@@ -832,7 +845,7 @@ def resolve_edge_contradictions(
             and resolved_edge_valid_at_utc is not None
             and edge_valid_at_utc < resolved_edge_valid_at_utc
         ):
-            edge.invalid_at = resolved_edge.valid_at
+            edge.invalid_at = resolved_edge.valid_at or resolved_edge.reference_time
             edge.expired_at = edge.expired_at if edge.expired_at is not None else utc_now()
             invalidated_edges.append(edge)
 
@@ -881,6 +894,11 @@ async def _extract_edge_timestamps(
         )
     except Exception:
         logger.warning('Failed to extract timestamps for edge %s', edge.uuid, exc_info=True)
+    finally:
+        if edge.valid_at is None:
+            invalid_at_utc = ensure_utc(edge.invalid_at)
+            if invalid_at_utc is None or invalid_at_utc >= reference_time:
+                edge.valid_at = reference_time
 
 
 async def resolve_extracted_edge(
