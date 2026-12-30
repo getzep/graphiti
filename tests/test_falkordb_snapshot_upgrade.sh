@@ -33,7 +33,8 @@ for layout in docker-compose.yml mcp_server/docker/docker-compose-falkordb.yml; 
     docker rm -f "$project"
 
     # The default startup must stop before Redis can replace the snapshot.
-    for args in "--appendonly yes" "--appendonly yes --appendfsync always"; do
+    for args in "--appendonly yes" "--appendonly yes --appendfsync always" \
+        "--appendonly yes --dbfilename graph.rdb"; do
         REDIS_ARGS="$args" compose run -d --name "$project" falkordb
         [[ $(timeout 10 docker wait "$project") == 1 ]]
         docker logs "$project" 2>&1 | grep 'Snapshot without an AOF base'
@@ -53,6 +54,16 @@ for layout in docker-compose.yml mcp_server/docker/docker-compose-falkordb.yml; 
     docker rm "$project"
     start
     [[ $(docker exec "$project" redis-cli get marker) == snapshot ]]
+    cleanup
+
+    # Keep custom snapshot settings when AOF is explicitly disabled.
+    export REDIS_ARGS="--appendonly no --dbfilename graph.rdb"
+    start
+    docker exec "$project" redis-cli -e set marker custom
+    docker exec "$project" redis-cli -e save
+    docker rm -f "$project"
+    start
+    [[ $(docker exec "$project" redis-cli get marker) == custom ]]
     cleanup
 
     # The AOF can contain writes newer than the last snapshot.
