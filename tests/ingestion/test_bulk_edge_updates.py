@@ -184,5 +184,7 @@ async def test_bulk_restatement_survives_invalidation_of_the_same_stored_edge(mo
         await graphiti.remove_episode('old', group_id=GROUP)
         [remaining] = await driver.entity_edge_ops.get_by_uuids(driver, ['stored'], group_id=GROUP)
         assert remaining.episodes == [restatement.uuid]
+        assert remaining.valid_at == T0
+        assert remaining.invalid_at == T1
     finally:
         await driver.close()
