@@ -714,6 +714,46 @@ async def test_resolve_parent_edge_with_stored_subtype_keeps_subtype_attributes(
 
 
 @pytest.mark.asyncio
+async def test_decide_edge_contradiction_wins_over_duplicate(monkeypatch):
+    """Same related edge in duplicate_facts and contradicted_facts (#2397).
+
+    Resolving to the old edge as a duplicate and then invalidating it as
+    contradicted would drop the new fact entirely, so the duplicate entry
+    must be discarded and only the contradiction kept.
+    """
+    extracted_edge = EntityEdge(
+        source_node_uuid='source_uuid',
+        target_node_uuid='target_uuid',
+        name='WORKS_FOR',
+        group_id='group_1',
+        fact='Dana Reyes works at Northwind Freight as a senior software engineer.',
+        created_at=datetime.now(UTC),
+        valid_at=datetime.now(UTC),
+    )
+    related_edge = EntityEdge(
+        source_node_uuid='source_uuid',
+        target_node_uuid='target_uuid',
+        name='WORKS_FOR',
+        group_id='group_1',
+        fact='Dana Reyes works at Northwind Freight as a software engineer.',
+        created_at=datetime.now(UTC) - timedelta(days=1),
+        valid_at=datetime.now(UTC) - timedelta(days=1),
+    )
+    monkeypatch.setattr(
+        edge_ops,
+        'generate_prompt_response',
+        AsyncMock(return_value={'duplicate_facts': [0], 'contradicted_facts': [0]}),
+    )
+
+    decision = await edge_ops.decide_edge_against_candidates(
+        extracted_edge, [related_edge], [], clients=_clients_for()
+    )
+
+    assert decision.duplicates == []
+    assert decision.contradicted == [related_edge]
+
+
+@pytest.mark.asyncio
 async def test_resolve_extracted_edge_uses_integer_indices_for_duplicates(mock_llm_client):
     """Test that resolve_extracted_edge correctly uses integer indices for LLM duplicate detection."""
     # Mock LLM to return duplicate_facts with integer indices
