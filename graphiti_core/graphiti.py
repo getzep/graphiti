@@ -2434,9 +2434,10 @@ class Graphiti:
                         edges_by_node={},
                         skip_fact_appending=True,
                     )
-                node_ops = driver.entity_node_ops
-                await node_ops.load_embeddings(driver, node, node.group_id)
-                await node_ops.save(driver, node)
+                # A concurrent add may have changed other fields since we read this node.
+                await driver.entity_node_ops.update_summary(
+                    driver, node.uuid, group_id, node.summary
+                )
             except Exception:
                 node.summary = old_summary
                 logger.exception(
