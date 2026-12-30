@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING
 from graphiti_core.cross_encoder.client import CrossEncoderClient
 from graphiti_core.embedder import EmbedderClient, OpenAIEmbedder
 from graphiti_core.llm_client import LLMClient, OpenAIClient
+from graphiti_core.llm_client.config import DEFAULT_MAX_TOKENS
 from graphiti_core.llm_client.config import LLMConfig as GraphitiLLMConfig
 from graphiti_core.llm_client.openai_generic_client import OpenAIGenericClient
 
@@ -148,6 +149,8 @@ class LLMClientFactory:
         logger = logging.getLogger(__name__)
 
         provider = config.provider.lower()
+        # Official OpenAI and Gemini use their own defaults when no limit was supplied.
+        explicit_limit = config.max_tokens if 'max_tokens' in config.model_fields_set else None
 
         match provider:
             case 'openai':
@@ -186,11 +189,17 @@ class LLMClientFactory:
                     )
                 else:
                     # Use OpenAIClient for official OpenAI API (supports Responses API).
+                    limit = DEFAULT_MAX_TOKENS if explicit_limit is None else explicit_limit
                     # Reasoning models get a reasoning effort; others must not.
                     effort = reasoning_effort_for_model(config.model)
                     if effort is not None:
-                        return OpenAIClient(config=llm_config, reasoning=effort, verbosity='low')
-                    return OpenAIClient(config=llm_config)
+                        return OpenAIClient(
+                            config=llm_config,
+                            max_tokens=limit,
+                            reasoning=effort,
+                            verbosity='low',
+                        )
+                    return OpenAIClient(config=llm_config, max_tokens=limit)
 
             case 'azure_openai':
                 if not HAS_AZURE_LLM:
@@ -272,7 +281,7 @@ class LLMClientFactory:
                     temperature=config.temperature,  # type: ignore[arg-type]
                     max_tokens=config.max_tokens,
                 )
-                return GeminiClient(config=llm_config)
+                return GeminiClient(config=llm_config, max_tokens=explicit_limit)
 
             case 'groq':
                 if not config.providers.groq:
@@ -581,10 +590,10 @@ class DatabaseDriverFactory:
                 # Check for environment variable overrides (for CI/CD compatibility)
                 import os
 
-                uri = os.environ.get('NEO4J_URI', neo4j_config.uri)
+                uri = os.environ.get('NEO4J_URI') or neo4j_config.uri
                 username = os.environ.get('NEO4J_USER', neo4j_config.username)
                 password = os.environ.get('NEO4J_PASSWORD', neo4j_config.password)
-                database = os.environ.get('NEO4J_DATABASE', neo4j_config.database)
+                database = os.environ.get('NEO4J_DATABASE') or neo4j_config.database
 
                 return {
                     'uri': uri,
@@ -612,10 +621,10 @@ class DatabaseDriverFactory:
                 import os
                 from urllib.parse import urlparse
 
-                uri = os.environ.get('FALKORDB_URI', falkor_config.uri)
+                uri = os.environ.get('FALKORDB_URI') or falkor_config.uri
                 username = os.environ.get('FALKORDB_USERNAME')
                 password = os.environ.get('FALKORDB_PASSWORD', falkor_config.password)
-                database = os.environ.get('FALKORDB_DATABASE', falkor_config.database)
+                database = os.environ.get('FALKORDB_DATABASE') or falkor_config.database
 
                 # Parse the URI to extract host and port
                 parsed = urlparse(uri)

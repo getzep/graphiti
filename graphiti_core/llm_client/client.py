@@ -58,6 +58,16 @@ def is_server_or_retry_error(exception):
     )
 
 
+def is_non_retryable_client_error(exception: BaseException) -> bool:
+    """A 4xx response other than 408, 409 and 429 fails the same way on every attempt."""
+    status_code = getattr(exception, 'status_code', None)
+    return (
+        isinstance(status_code, int)
+        and 400 <= status_code < 500
+        and status_code not in (408, 409, 429)
+    )
+
+
 class LLMClient(ABC):
     def __init__(self, config: LLMConfig | None):
         if config is None:
