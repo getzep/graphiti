@@ -109,7 +109,7 @@ def _compact_identifier(name: str) -> str:
     """Ignore whitespace and Unicode dashes but preserve version punctuation."""
     return ''.join(
         ch
-        for ch in normalize_string_exact(name)
+        for ch in unicodedata.normalize('NFC', name.casefold())
         if not ch.isspace() and unicodedata.category(ch) != 'Pd'
     )
 
