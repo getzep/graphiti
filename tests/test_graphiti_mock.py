@@ -23,6 +23,7 @@ import pytest
 
 from graphiti_core import graphiti as graphiti_module
 from graphiti_core.cross_encoder.client import CrossEncoderClient
+from graphiti_core.driver.operations.search_ops import SearchOperations
 from graphiti_core.edges import CommunityEdge, EntityEdge, EpisodicEdge
 from graphiti_core.errors import GroupIdValidationError
 from graphiti_core.graphiti import Graphiti
@@ -1062,6 +1063,7 @@ async def test_remove_episode_keeps_entities_mentioned_by_concurrent_add(
         labels=['Entity', 'Person'],
         created_at=now,
         summary='Alice has marker OLD_MARKER',
+        attributes={'location': 'London'},
     )
     bob = EntityNode(
         name='Bob',
@@ -1149,6 +1151,7 @@ async def test_remove_episode_keeps_entities_mentioned_by_concurrent_add(
     async def add_after_count():
         await asyncio.wait_for(counted.wait(), timeout=30)
         try:
+            alice.attributes['location'] = 'Paris'
             await add_nodes_and_edges_bulk(
                 graph_driver,
                 [added_episode],
@@ -1157,6 +1160,8 @@ async def test_remove_episode_keeps_entities_mentioned_by_concurrent_add(
                 [added_edge],
                 mock_embedder,
             )
+            updated = await node_ops.get_by_uuid(graph_driver, alice.uuid, group_id=group_id)
+            assert updated.attributes['location'] == 'Paris'
         finally:
             written.set()
 
@@ -1187,6 +1192,7 @@ async def test_remove_episode_keeps_entities_mentioned_by_concurrent_add(
         graph_driver, alice.uuid, group_id=group_id
     )
     assert retrieved_alice.summary == 'Alice reviewed the report of Bob.'
+    assert retrieved_alice.attributes['location'] == 'Paris'
 
 
 @pytest.mark.asyncio
@@ -2055,6 +2061,42 @@ async def test_node_similarity_search(graph_driver, mock_embedder):
 
 
 @pytest.mark.asyncio
+async def test_node_bfs_search_returns_each_node_once(graph_driver):
+    driver = graph_driver
+    if driver.provider == GraphProvider.FALKORDB:
+        driver = driver.clone(database=group_id)
+
+    now = datetime.now()
+    nodes = [
+        EntityNode(name=name, group_id=group_id, created_at=now)
+        for name in ('first', 'second', 'third', 'hub', 'leaf')
+    ]
+    for node in nodes:
+        node.name_embedding = [1.0] * 1024
+        await driver.entity_node_ops.save(driver, node)
+
+    first, second, third, hub, leaf = nodes
+    for source, target in [(first, hub), (second, hub), (third, leaf)]:
+        edge = EntityEdge(
+            source_node_uuid=source.uuid,
+            target_node_uuid=target.uuid,
+            name='RELATES_TO',
+            fact=f'{source.name} relates to {target.name}',
+            group_id=group_id,
+            created_at=now,
+        )
+        edge.fact_embedding = [1.0] * 1024
+        await driver.entity_edge_ops.save(driver, edge)
+
+    origins = [first.uuid, second.uuid, third.uuid]
+    for limit in (2, 3):
+        found = await node_bfs_search(
+            driver, origins, SearchFilters(), 1, group_ids=[group_id], limit=limit
+        )
+        assert sorted(node.uuid for node in found) == sorted([hub.uuid, leaf.uuid])
+
+
+@pytest.mark.asyncio
 async def test_node_bfs_search(graph_driver, mock_embedder):
     if graph_driver.provider == GraphProvider.FALKORDB:
         pytest.skip('Skipping as tests fail on Falkordb')
@@ -2502,3 +2544,14 @@ async def test_get_embeddings_for_communities(graph_driver, mock_embedder):
     assert len(embeddings) == 1
     assert community_node_1.uuid in embeddings
     assert np.allclose(embeddings[community_node_1.uuid], community_node_1.name_embedding)
+
+
+@pytest.mark.asyncio
+async def test_neptune_bfs_deduplicates_before_limit():
+    driver = Mock(provider=GraphProvider.NEPTUNE)
+    driver.execute_query = AsyncMock(return_value=([], None, None))
+    await SearchOperations().node_bfs_search(
+        driver, ['first', 'second'], SearchFilters(), 1, group_ids=[group_id], limit=2
+    )
+    query = driver.execute_query.await_args.args[0]
+    assert query.index('WITH DISTINCT n') < query.index('LIMIT $limit')

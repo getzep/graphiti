@@ -91,6 +91,7 @@ from graphiti_core.tracer import Tracer, create_tracer
 from graphiti_core.utils.bulk_utils import (
     RawEpisode,
     add_nodes_and_edges_bulk,
+    coalesce_bulk_edge_updates,
     dedupe_edges_bulk,
     dedupe_nodes_bulk,
     extract_nodes_and_edges_bulk,
@@ -543,7 +544,9 @@ class Graphiti:
           the next run picks up any episode whose ``created_at`` is greater
           than this value. It advances only to the latest episode actually
           included in the summary prompt, so byte-budgeted episodes remain
-          reachable on subsequent runs.
+          reachable on subsequent runs. ``last_summarized_episode_uuid``
+          breaks ties between episodes that share the watermark's
+          ``created_at``.
         - ``last_summarized_episode_valid_at`` is the *temporal* watermark:
           the maximum ``valid_at`` (episode reference time) across the
           episodes covered by the current summary. Consumers asking "how
@@ -589,17 +592,20 @@ class Graphiti:
         # eligible because last_summarized_at advances only through this batch.
         max_episodes = MAX_SAGA_EPISODES_FOR_SUMMARY
         since = saga.last_summarized_at
+        after_uuid = saga.last_summarized_episode_uuid
         existing_summary = truncate_at_sentence(saga.summary or '', SAGA_SUMMARY_MAX_CHARS)
 
         records = await driver.saga_node_ops.get_episodes_for_summary(
-            driver, saga_id, group_id, since, max_episodes
+            driver, saga_id, group_id, since, limit=max_episodes, after_uuid=after_uuid
         )
         episodes_data: list[tuple[str, datetime | None, datetime]] = []
+        episode_uuids: list[str | None] = []
         for r in records:
             content = r.get('content')
             created_at = parse_db_date(r.get('created_at'))
             if content and created_at is not None:
                 episodes_data.append((content, parse_db_date(r.get('valid_at')), created_at))
+                episode_uuids.append(r.get('uuid'))
 
         if not episodes_data:
             saga._summary_episodes_fetched = 0
@@ -684,6 +690,7 @@ class Graphiti:
             return saga
         valid_ats = [valid_at for _, valid_at, _ in episodes_data if valid_at is not None]
         summarized_created_ats = [created_at for _, _, created_at in episodes_data]
+        last_selected_episode_uuid = episode_uuids[len(episodes_data) - 1]
 
         context = _prompt_context(episodes_data)
 
@@ -709,6 +716,11 @@ class Graphiti:
         # through the episodes that were actually sent to the summary prompt so
         # byte-budgeted later episodes remain reachable on subsequent runs.
         saga.last_summarized_at = max(summarized_created_ats) if summarized_created_ats else None
+        # The uuid tie-breaker advances with the same selected batch as the
+        # created_at watermark, so tied episodes left in the backlog stay
+        # reachable on the next run.
+        if last_selected_episode_uuid is not None:
+            saga.last_summarized_episode_uuid = last_selected_episode_uuid
         # Episode-time watermark for public/temporal consumers: advance only
         # forward to the latest reference time we just summarized. If no
         # episode in this batch carried a valid_at, leave the previous value unchanged.
@@ -1904,13 +1916,11 @@ class Graphiti:
                 # Resolved pointers for episodic edges
                 resolved_episodic_edges = resolve_edge_pointers(episodic_edges, final_uuid_map)
 
-                edges_to_save = resolved_edges + invalidated_edges
+                edges_to_save = coalesce_bulk_edge_updates(resolved_edges, invalidated_edges)
                 for episode in episodes:
-                    episode.entity_edges = list(
-                        dict.fromkeys(
-                            edge.uuid for edge in edges_to_save if episode.uuid in edge.episodes
-                        )
-                    )
+                    episode.entity_edges = [
+                        edge.uuid for edge in edges_to_save if episode.uuid in edge.episodes
+                    ]
 
                 # save data to KG
                 await add_nodes_and_edges_bulk(
@@ -1982,7 +1992,7 @@ class Graphiti:
                     {
                         'group_id': group_id,
                         'node.count': len(final_hydrated_nodes),
-                        'edge.count': len(resolved_edges + invalidated_edges),
+                        'edge.count': len(edges_to_save),
                         'duration_ms': (end - start) * 1000,
                     }
                 )
@@ -1993,7 +2003,7 @@ class Graphiti:
                     episodes=episodes,
                     episodic_edges=resolved_episodic_edges,
                     nodes=final_hydrated_nodes,
-                    edges=resolved_edges + invalidated_edges,
+                    edges=edges_to_save,
                     communities=[],
                     community_edges=[],
                 )
@@ -2255,14 +2265,22 @@ class Graphiti:
         if resolved_target.group_id != edge.group_id:
             raise NodeNotFoundError(target_node.uuid)
 
+        same_entity = resolved_source.uuid == resolved_target.uuid
         nodes = [resolved_source, resolved_target]
 
         # Merge user-provided properties from original nodes into resolved nodes (excluding uuid)
-        # Update attributes dictionary (merge rather than replace)
-        if source_node.attributes:
+        if same_entity:
+            # Both lookups return snapshots of the same stored node. Merge the
+            # snapshots first, then apply caller updates in source-then-target
+            # order so a stale snapshot cannot overwrite either update.
+            resolved_source.attributes.update(resolved_target.attributes)
             resolved_source.attributes.update(source_node.attributes)
-        if target_node.attributes:
-            resolved_target.attributes.update(target_node.attributes)
+            resolved_source.attributes.update(target_node.attributes)
+        else:
+            if source_node.attributes:
+                resolved_source.attributes.update(source_node.attributes)
+            if target_node.attributes:
+                resolved_target.attributes.update(target_node.attributes)
 
         # Update summary if provided by user (non-empty string)
         if source_node.summary:
@@ -2275,6 +2293,15 @@ class Graphiti:
             resolved_source.labels = list(set(resolved_source.labels) | set(source_node.labels))
         if target_node.labels:
             resolved_target.labels = list(set(resolved_target.labels) | set(target_node.labels))
+
+        if same_entity:
+            # Both endpoints resolve to the same entity. Persisting both node
+            # objects would make the second full-property-map write overwrite
+            # fields merged into the first one.
+            if target_node.summary:
+                resolved_source.summary = resolved_target.summary
+            resolved_source.labels = list(set(resolved_source.labels) | set(resolved_target.labels))
+            nodes = [resolved_source]
 
         edge.source_node_uuid = resolved_source.uuid
         edge.target_node_uuid = resolved_target.uuid
@@ -2423,9 +2450,10 @@ class Graphiti:
                         edges_by_node={},
                         skip_fact_appending=True,
                     )
-                node_ops = driver.entity_node_ops
-                await node_ops.load_embeddings(driver, node, node.group_id)
-                await node_ops.save(driver, node)
+                # A concurrent add may have changed other fields since we read this node.
+                await driver.entity_node_ops.update_summary(
+                    driver, node.uuid, group_id, node.summary
+                )
             except Exception:
                 node.summary = old_summary
                 logger.exception(
