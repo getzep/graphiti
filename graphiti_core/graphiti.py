@@ -2421,6 +2421,7 @@ class Graphiti:
             )
         )
         surviving_nodes = [node for node in nodes if node.uuid not in deleted_node_uuids]
+        await driver.saga_node_ops.forget_episode(driver, episode.uuid, group_id)
         await driver.episode_node_ops.delete(driver, episode)
 
         async def rebuild_node_summary(node: EntityNode) -> None:
