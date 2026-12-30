@@ -1626,6 +1626,87 @@ async def test_get_communities_by_nodes(graph_driver, mock_embedder):
 
 
 @pytest.mark.asyncio
+async def test_remove_episode_deletes_only_communities_left_empty(
+    graph_driver, mock_llm_client, mock_embedder, mock_cross_encoder_client
+):
+    if graph_driver.provider == GraphProvider.FALKORDB:
+        graph_driver = graph_driver.clone(database=group_id)
+
+    mock_llm_client.generate_response = AsyncMock(return_value={'summaries': []})
+    graphiti = Graphiti(
+        graph_driver=graph_driver,
+        llm_runtime=make_llm_runtime(mock_llm_client),
+        embedder=mock_embedder,
+        cross_encoder=mock_cross_encoder_client,
+    )
+    await graphiti.build_indices_and_constraints()
+
+    now = datetime.now()
+    removed_episode, kept_episode = (
+        EpisodicNode(
+            name=name,
+            group_id=group_id,
+            labels=[],
+            created_at=now,
+            source=EpisodeType.message,
+            source_description='conversation message',
+            content=name,
+            valid_at=now,
+        )
+        for name in ('removed', 'kept')
+    )
+    alice, bob, charlie = (
+        EntityNode(name=name, group_id=group_id, labels=[], created_at=now)
+        for name in ('Alice', 'Bob', 'Charlie')
+    )
+    emptied, shared, unrelated = (
+        CommunityNode(name=name, group_id=group_id, labels=[], created_at=now)
+        for name in ('test_community_1', 'test_community_2', 'test_community_1')
+    )
+    for episode in (removed_episode, kept_episode):
+        await graph_driver.episode_node_ops.save(graph_driver, episode)
+    for entity in (alice, bob, charlie):
+        await entity.generate_name_embedding(mock_embedder)
+        await graph_driver.entity_node_ops.save(graph_driver, entity)
+    for community in (emptied, shared, unrelated):
+        await community.generate_name_embedding(mock_embedder)
+        await graph_driver.community_node_ops.save(graph_driver, community)
+    # Only the removed episode mentions Alice and Bob.
+    for episode, entity in (
+        (removed_episode, alice),
+        (removed_episode, bob),
+        (kept_episode, charlie),
+    ):
+        await graph_driver.episodic_edge_ops.save(
+            graph_driver,
+            EpisodicEdge(
+                source_node_uuid=episode.uuid,
+                target_node_uuid=entity.uuid,
+                created_at=now,
+                group_id=group_id,
+            ),
+        )
+    # The unrelated community has no members, like one that build_communities is saving.
+    for community, entity in ((emptied, alice), (shared, bob), (shared, charlie)):
+        await graph_driver.community_edge_ops.save(
+            graph_driver,
+            CommunityEdge(
+                source_node_uuid=community.uuid,
+                target_node_uuid=entity.uuid,
+                created_at=now,
+                group_id=group_id,
+            ),
+        )
+
+    await graphiti.remove_episode(removed_episode.uuid, group_id=group_id)
+
+    communities = await graph_driver.community_node_ops.get_by_uuids(
+        graph_driver, [emptied.uuid, shared.uuid, unrelated.uuid], group_id
+    )
+    assert {community.uuid for community in communities} == {shared.uuid, unrelated.uuid}
+
+
+@pytest.mark.asyncio
 async def test_edge_fulltext_search(
     graph_driver, mock_embedder, mock_llm_client, mock_cross_encoder_client
 ):
