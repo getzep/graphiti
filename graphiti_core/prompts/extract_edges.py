@@ -17,7 +17,7 @@ limitations under the License.
 from abc import ABC, abstractmethod
 from typing import Any
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field, StrictInt
 
 from .models import ChatPrompt, Message
 from .prompt_helpers import to_prompt_json
@@ -70,10 +70,19 @@ class EdgeTimestamps(BaseModel):
     )
 
 
+class IndexedEdgeTimestamps(EdgeTimestamps):
+    # Custom clients may pass already parsed EdgeTimestamps objects.
+    model_config = ConfigDict(from_attributes=True)
+
+    fact_index: StrictInt | None = Field(
+        None, description='Copy the zero-based fact_index from the input fact.'
+    )
+
+
 class BatchEdgeTimestamps(BaseModel):
     """Temporal bounds for a batch of facts."""
 
-    timestamps: list[EdgeTimestamps] = Field(
+    timestamps: list[IndexedEdgeTimestamps] = Field(
         ..., description='Timestamps for each fact, in the same order as the input facts'
     )
 
@@ -165,7 +174,8 @@ You may use information from the PREVIOUS MESSAGES only to disambiguate referenc
 # DATETIME RULES
 
 - Use ISO 8601 with "Z" suffix (UTC) (e.g., 2025-04-30T00:00:00Z).
-- If the fact is ongoing (present tense), set `valid_at` to the timestamp of the episode the fact originates from. If no per-episode timestamp is available, use REFERENCE_TIME.
+- If the fact states an explicit start date that is not later than REFERENCE_TIME ("effective June 1, 2026", "since 2023", "as of March 3"), set valid_at to that date, even when the fact is in the present tense.
+- If the fact is ongoing (present tense) and states no start date, set `valid_at` to the timestamp of the episode the fact originates from. If no per-episode timestamp is available, use REFERENCE_TIME.
 - If the fact is a future-tense plan, promise, scheduled event, or deadline, set `valid_at` to the episode timestamp / REFERENCE_TIME. Do NOT set `valid_at` to the future occurrence date.
 - Preserve future occurrence dates and deadlines in the `fact` text. Do NOT use a soft deadline ("by March 2026", "by the end of Q3 2025") as `invalid_at`.
 - Use a future date as `invalid_at` only when the fact describes an ongoing state that ends then (for example, "is unavailable until December 25, 2024" or "works at Acme until January 15, 2027").
@@ -268,7 +278,8 @@ def extract_timestamps(context: dict[str, Any]) -> list[Message]:
 
 Rules:
 - Resolve relative expressions ("last week", "2 years ago", "yesterday") using REFERENCE TIME.
-- If the fact is ongoing (present tense), set valid_at to REFERENCE TIME.
+- If the fact states an explicit start date that is not later than REFERENCE_TIME ("effective June 1, 2026", "since 2023", "as of March 3"), set valid_at to that date, even when the fact is in the present tense.
+- If the fact is ongoing (present tense) and states no start date, set valid_at to REFERENCE_TIME.
 - If the fact is a future-tense plan, promise, scheduled event, or deadline, set valid_at to REFERENCE TIME. Do NOT set valid_at to the future occurrence date.
 {_COMMON_TIMESTAMP_RULES}
 
@@ -297,12 +308,14 @@ became true (valid_at) and when it stopped being true (invalid_at).
 
 Rules:
 - Resolve relative expressions ("last week", "2 years ago", "yesterday") using each fact's REFERENCE TIME.
-- If the fact is ongoing (present tense), set valid_at to its REFERENCE TIME.
+- If the fact states an explicit start date that is not later than REFERENCE_TIME ("effective June 1, 2026", "since 2023", "as of March 3"), set valid_at to that date, even when the fact is in the present tense.
+- If the fact is ongoing (present tense) and states no start date, set valid_at to REFERENCE_TIME.
 - If the fact is a future-tense plan, promise, scheduled event, or deadline, set valid_at to its REFERENCE TIME. Do NOT set valid_at to the future occurrence date.
 {_COMMON_TIMESTAMP_RULES}
   - "The team will ship version 2.0 by the end of Q3 2025" -> valid_at 2020-01-01T00:00:00Z, invalid_at null.
 
-Return one timestamps entry per fact, in the same order.
+Return one timestamps entry per fact, in the same order. Copy each fact_index unchanged,
+even when both dates are null.
 
 <FACTS>
 {to_prompt_json(context['facts'])}

@@ -100,9 +100,10 @@ def test_unicode_decimal_identifiers():
     assert _fuzzy(_LONG_NAME.format('１２'), _LONG_NAME.format('１３')).unresolved_indices == [0]
 
 
-def test_reformatted_identifier_keeps_fuzzy_match():
+@pytest.mark.parametrize('separator', ['-', '‑', '–', ' '])
+def test_reformatted_identifier_keeps_fuzzy_match(separator):
     assert _fuzzy(
-        _LONG_NAME.format('AD 2025-0124'), _LONG_NAME.format('AD 20250124')
+        _LONG_NAME.format(f'AD 2025{separator}0124'), _LONG_NAME.format('AD 20250124')
     ).resolved_nodes[0]
 
 

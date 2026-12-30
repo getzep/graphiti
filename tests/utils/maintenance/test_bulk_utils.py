@@ -10,7 +10,11 @@ from graphiti_core.nodes import EntityNode, EpisodeType, EpisodicNode
 from graphiti_core.utils import bulk_utils
 from graphiti_core.utils.bulk_utils import extract_nodes_and_edges_bulk
 from graphiti_core.utils.datetime_utils import utc_now
-from graphiti_core.utils.maintenance import combined_extraction, entity_type_hierarchy
+from graphiti_core.utils.maintenance import (
+    combined_extraction,
+    edge_operations,
+    entity_type_hierarchy,
+)
 from tests.llm_runtime_helpers import make_llm_runtime
 
 
@@ -641,6 +645,49 @@ async def test_dedupe_edges_bulk_deduplicates_within_episode(monkeypatch):
     for _, compared_against in comparisons_made:
         # Each edge should have access to all 3 edges as candidates
         assert len(compared_against) >= 2  # At least 2 others (self is filtered out)
+
+
+@pytest.mark.asyncio
+async def test_dedupe_edges_bulk_keeps_contradiction_across_candidate_lists(monkeypatch):
+    first = _make_episode('1')
+    second = _make_episode('2')
+    old = EntityEdge(
+        name='WORKS_FOR',
+        fact='Alex works for Acme as an engineer.',
+        group_id='group',
+        source_node_uuid='alex',
+        target_node_uuid='acme',
+        created_at=first.created_at,
+        valid_at=first.valid_at,
+        episodes=[first.uuid],
+    )
+    new = EntityEdge(
+        name='WORKS_FOR',
+        fact='Alex works for Acme as a manager.',
+        group_id='group',
+        source_node_uuid='alex',
+        target_node_uuid='acme',
+        created_at=second.created_at,
+        valid_at=second.valid_at,
+        episodes=[second.uuid],
+    )
+
+    async def respond(clients, prompt, context, **kwargs):
+        if context['new_edge'] == new.fact:
+            # The old edge appears at index 0 for duplicates and 1 for invalidation.
+            return {'duplicate_facts': [0], 'contradicted_facts': [1]}
+        return {'duplicate_facts': [], 'contradicted_facts': []}
+
+    monkeypatch.setattr(bulk_utils, 'create_entity_edge_embeddings', AsyncMock())
+    monkeypatch.setattr(edge_operations, 'generate_prompt_response', respond)
+    result = await bulk_utils.dedupe_edges_bulk(
+        _make_clients(), [[old], [new]], [(first, []), (second, [])], {}
+    )
+
+    assert result[first.uuid][0].uuid == old.uuid
+    assert result[second.uuid][0].uuid == new.uuid
+    assert old.episodes == [first.uuid]
+    assert new.episodes == [second.uuid]
 
 
 @pytest.mark.asyncio
