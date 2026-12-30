@@ -17,7 +17,7 @@ limitations under the License.
 import asyncio
 import logging
 import os
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from logging import INFO
 from uuid import uuid4
 
@@ -25,7 +25,6 @@ from dotenv import load_dotenv
 
 from graphiti_core import Graphiti
 from graphiti_core.driver.falkordb_driver import FalkorDriver
-from graphiti_core.edges import EntityEdge
 from graphiti_core.llm_client import (
     LLMRuntime,
     LLMTransport,
@@ -34,7 +33,7 @@ from graphiti_core.llm_client import (
     PromptRoutes,
     openai_decisions_prompt_overrides,
 )
-from graphiti_core.nodes import EntityNode, EpisodeType
+from graphiti_core.nodes import EpisodeType
 
 #################################################
 # CONFIGURATION
@@ -106,7 +105,7 @@ async def main(falkor_driver: FalkorDriver, group_id: str):
                     'Alice Chen is a software engineer at Acme. '
                     'Alice manages the customer billing platform.'
                 ),
-                'reference_time': datetime(2025, 1, 1, tzinfo=timezone.utc),
+                'reference_time': datetime(2025, 1, 1, tzinfo=UTC),
                 'description': 'Alice Chen joins Acme',
             },
             {
@@ -114,7 +113,7 @@ async def main(falkor_driver: FalkorDriver, group_id: str):
                     'Ms. Chen works for Acme as a software engineer. '
                     'Alice is responsible for managing the customer billing platform.'
                 ),
-                'reference_time': datetime(2025, 1, 4, tzinfo=timezone.utc),
+                'reference_time': datetime(2025, 1, 4, tzinfo=UTC),
                 'description': 'Ms. Chen continues at Acme',
             },
             {
@@ -122,7 +121,7 @@ async def main(falkor_driver: FalkorDriver, group_id: str):
                     'Alice Chen manages the customer billing platform. '
                     'She is the only person who manages it.'
                 ),
-                'reference_time': datetime(2025, 1, 7, tzinfo=timezone.utc),
+                'reference_time': datetime(2025, 1, 7, tzinfo=UTC),
                 'description': 'Alice Chen manages the customer billing platform',
             },
             {
@@ -130,7 +129,7 @@ async def main(falkor_driver: FalkorDriver, group_id: str):
                     'Priya Patel took over the customer billing platform from Alice Chen. '
                     'Priya now manages it instead of Alice.'
                 ),
-                'reference_time': datetime(2025, 1, 10, tzinfo=timezone.utc),
+                'reference_time': datetime(2025, 1, 10, tzinfo=UTC),
                 'description': 'Priya Patel takes over the billing platform',
             },
         ]
@@ -166,8 +165,8 @@ async def main(falkor_driver: FalkorDriver, group_id: str):
         # GROUP RESULTS
         #################################################
 
-        edges = await EntityEdge.get_by_group_ids(graphiti.driver, [group_id])
-        nodes = await EntityNode.get_by_group_ids(graphiti.driver, [group_id])
+        edges = await graphiti.edges.entity.get_by_group_ids([group_id])
+        nodes = await graphiti.nodes.entity.get_by_group_ids([group_id])
 
         print('\nAll entity facts:')
         for edge in edges:

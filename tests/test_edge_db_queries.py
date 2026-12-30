@@ -1,10 +1,4 @@
-"""Unit tests for the entity edge return-query builder.
-
-Locks in the direction-correctness fix in `get_entity_edge_return_query`:
-NEO4J/FALKORDB/NEPTUNE must read source/target from the relationship itself
-(``startNode(e)``/``endNode(e)``) so the returned direction reflects the stored
-relationship regardless of whether the surrounding MATCH is directed or undirected.
-"""
+"""Edge return queries return the stored endpoint UUIDs and edge properties."""
 
 import pytest
 
@@ -33,16 +27,16 @@ def test_neptune_uses_start_end_node_with_split_episodes():
     assert "split(e.episodes, ',') AS episodes" in query
 
 
-def test_default_branch_returns_neo4j_or_falkordb_attributes():
-    # Both NEO4J and FALKORDB use `properties(e)`.
-    for provider in (GraphProvider.NEO4J, GraphProvider.FALKORDB):
+def test_default_branch_returns_edge_attributes():
+    """Neo4j, FalkorDB, and Relate return edge properties."""
+    for provider in (GraphProvider.NEO4J, GraphProvider.FALKORDB, GraphProvider.RELATE):
         query = get_entity_edge_return_query(provider)
         assert 'properties(e) AS attributes' in query
 
 
 @pytest.mark.parametrize('provider', list(GraphProvider))
 def test_entity_edge_return_query_selects_reference_time(provider):
-    """reference_time is saved by EntityEdge.save() on every provider and the
+    """The entity-edge operations save reference_time on every provider and the
     record parser reads it from the top-level record. If the read query does not
     alias it, reference_time is silently dropped on every read-back, so the
     return query must select it alongside the other temporal fields."""

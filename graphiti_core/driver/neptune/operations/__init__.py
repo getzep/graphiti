@@ -32,7 +32,6 @@ from graphiti_core.driver.neptune.operations.next_episode_edge_ops import (
     NeptuneNextEpisodeEdgeOperations,
 )
 from graphiti_core.driver.neptune.operations.saga_node_ops import NeptuneSagaNodeOperations
-from graphiti_core.driver.neptune.operations.search_ops import NeptuneSearchOperations
 
 __all__ = [
     'NeptuneEntityNodeOperations',
@@ -44,6 +43,5 @@ __all__ = [
     'NeptuneCommunityEdgeOperations',
     'NeptuneHasEpisodeEdgeOperations',
     'NeptuneNextEpisodeEdgeOperations',
-    'NeptuneSearchOperations',
     'NeptuneGraphMaintenanceOperations',
 ]

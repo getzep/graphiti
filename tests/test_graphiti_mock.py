@@ -14,14 +14,17 @@ See the License for the specific language governing permissions and
 limitations under the License.
 """
 
+import asyncio
 from datetime import datetime, timedelta
 from unittest.mock import AsyncMock, Mock
 
 import numpy as np
 import pytest
 
+from graphiti_core import graphiti as graphiti_module
 from graphiti_core.cross_encoder.client import CrossEncoderClient
 from graphiti_core.edges import CommunityEdge, EntityEdge, EpisodicEdge
+from graphiti_core.errors import GroupIdValidationError
 from graphiti_core.graphiti import Graphiti
 from graphiti_core.llm_client import LLMClient
 from graphiti_core.nodes import CommunityNode, EntityNode, EpisodeType, EpisodicNode
@@ -35,13 +38,10 @@ from graphiti_core.search.search_utils import (
     episode_fulltext_search,
     episode_mentions_reranker,
     get_communities_by_nodes,
-    get_edge_invalidation_candidates,
     get_embeddings_for_communities,
     get_embeddings_for_edges,
     get_embeddings_for_nodes,
     get_mentioned_nodes,
-    get_relevant_edges,
-    get_relevant_nodes,
     node_bfs_search,
     node_distance_reranker,
     node_fulltext_search,
@@ -49,11 +49,8 @@ from graphiti_core.search.search_utils import (
 )
 from graphiti_core.utils.bulk_utils import add_nodes_and_edges_bulk
 from graphiti_core.utils.maintenance.community_operations import (
-    determine_entity_community,
     get_community_clusters,
-    remove_communities,
 )
-from graphiti_core.utils.maintenance.edge_operations import filter_existing_duplicate_of_edges
 from tests.helpers_test import (
     GraphProvider,
     assert_entity_edge_equals,
@@ -65,6 +62,7 @@ from tests.helpers_test import (
     group_id,
     group_id_2,
 )
+from tests.llm_runtime_helpers import make_llm_runtime
 
 pytest_plugins = ('pytest_asyncio',)
 
@@ -78,8 +76,6 @@ def mock_llm_client():
     mock_llm.small_model = 'test-small-model'
     mock_llm.temperature = 0.0
     mock_llm.max_tokens = 1000
-    mock_llm.cache_enabled = False
-    mock_llm.cache_dir = None
 
     # Mock the public method that's actually called
     mock_llm.generate_response = Mock()
@@ -122,7 +118,7 @@ async def test_add_bulk(graph_driver, mock_llm_client, mock_embedder, mock_cross
 
     graphiti = Graphiti(
         graph_driver=graph_driver,
-        llm_client=mock_llm_client,
+        llm_runtime=make_llm_runtime(mock_llm_client),
         embedder=mock_embedder,
         cross_encoder=mock_cross_encoder_client,
     )
@@ -289,43 +285,67 @@ async def test_add_bulk(graph_driver, mock_llm_client, mock_embedder, mock_cross
     assert edge_count == len(edge_ids)
 
     # Test episodic nodes
-    retrieved_episode = await EpisodicNode.get_by_uuid(graph_driver, episode_node_1.uuid)
+    retrieved_episode = await graph_driver.episode_node_ops.get_by_uuid(
+        graph_driver, episode_node_1.uuid, group_id=group_id
+    )
     await assert_episodic_node_equals(retrieved_episode, episode_node_1)
 
-    retrieved_episode = await EpisodicNode.get_by_uuid(graph_driver, episode_node_2.uuid)
+    retrieved_episode = await graph_driver.episode_node_ops.get_by_uuid(
+        graph_driver, episode_node_2.uuid, group_id=group_id
+    )
     await assert_episodic_node_equals(retrieved_episode, episode_node_2)
 
     # Test entity nodes
-    retrieved_entity_node = await EntityNode.get_by_uuid(graph_driver, entity_node_1.uuid)
+    retrieved_entity_node = await graph_driver.entity_node_ops.get_by_uuid(
+        graph_driver, entity_node_1.uuid, group_id=group_id
+    )
     await assert_entity_node_equals(graph_driver, retrieved_entity_node, entity_node_1)
 
-    retrieved_entity_node = await EntityNode.get_by_uuid(graph_driver, entity_node_2.uuid)
+    retrieved_entity_node = await graph_driver.entity_node_ops.get_by_uuid(
+        graph_driver, entity_node_2.uuid, group_id=group_id
+    )
     await assert_entity_node_equals(graph_driver, retrieved_entity_node, entity_node_2)
 
-    retrieved_entity_node = await EntityNode.get_by_uuid(graph_driver, entity_node_3.uuid)
+    retrieved_entity_node = await graph_driver.entity_node_ops.get_by_uuid(
+        graph_driver, entity_node_3.uuid, group_id=group_id
+    )
     await assert_entity_node_equals(graph_driver, retrieved_entity_node, entity_node_3)
 
-    retrieved_entity_node = await EntityNode.get_by_uuid(graph_driver, entity_node_4.uuid)
+    retrieved_entity_node = await graph_driver.entity_node_ops.get_by_uuid(
+        graph_driver, entity_node_4.uuid, group_id=group_id
+    )
     await assert_entity_node_equals(graph_driver, retrieved_entity_node, entity_node_4)
 
     # Test episodic edges
-    retrieved_episode_edge = await EpisodicEdge.get_by_uuid(graph_driver, episodic_edge_1.uuid)
+    retrieved_episode_edge = await graph_driver.episodic_edge_ops.get_by_uuid(
+        graph_driver, episodic_edge_1.uuid, group_id=group_id
+    )
     await assert_episodic_edge_equals(retrieved_episode_edge, episodic_edge_1)
 
-    retrieved_episode_edge = await EpisodicEdge.get_by_uuid(graph_driver, episodic_edge_2.uuid)
+    retrieved_episode_edge = await graph_driver.episodic_edge_ops.get_by_uuid(
+        graph_driver, episodic_edge_2.uuid, group_id=group_id
+    )
     await assert_episodic_edge_equals(retrieved_episode_edge, episodic_edge_2)
 
-    retrieved_episode_edge = await EpisodicEdge.get_by_uuid(graph_driver, episodic_edge_3.uuid)
+    retrieved_episode_edge = await graph_driver.episodic_edge_ops.get_by_uuid(
+        graph_driver, episodic_edge_3.uuid, group_id=group_id
+    )
     await assert_episodic_edge_equals(retrieved_episode_edge, episodic_edge_3)
 
-    retrieved_episode_edge = await EpisodicEdge.get_by_uuid(graph_driver, episodic_edge_4.uuid)
+    retrieved_episode_edge = await graph_driver.episodic_edge_ops.get_by_uuid(
+        graph_driver, episodic_edge_4.uuid, group_id=group_id
+    )
     await assert_episodic_edge_equals(retrieved_episode_edge, episodic_edge_4)
 
     # Test entity edges
-    retrieved_entity_edge = await EntityEdge.get_by_uuid(graph_driver, entity_edge_1.uuid)
+    retrieved_entity_edge = await graph_driver.entity_edge_ops.get_by_uuid(
+        graph_driver, entity_edge_1.uuid, group_id=group_id
+    )
     await assert_entity_edge_equals(graph_driver, retrieved_entity_edge, entity_edge_1)
 
-    retrieved_entity_edge = await EntityEdge.get_by_uuid(graph_driver, entity_edge_2.uuid)
+    retrieved_entity_edge = await graph_driver.entity_edge_ops.get_by_uuid(
+        graph_driver, entity_edge_2.uuid, group_id=group_id
+    )
     await assert_entity_edge_equals(graph_driver, retrieved_entity_edge, entity_edge_2)
 
 
@@ -333,9 +353,12 @@ async def test_add_bulk(graph_driver, mock_llm_client, mock_embedder, mock_cross
 async def test_remove_episode(
     graph_driver, mock_llm_client, mock_embedder, mock_cross_encoder_client
 ):
+    if graph_driver.provider == GraphProvider.FALKORDB:
+        graph_driver = graph_driver.clone(database=group_id)
+
     graphiti = Graphiti(
         graph_driver=graph_driver,
-        llm_client=mock_llm_client,
+        llm_runtime=make_llm_runtime(mock_llm_client),
         embedder=mock_embedder,
         cross_encoder=mock_cross_encoder_client,
     )
@@ -429,7 +452,7 @@ async def test_remove_episode(
     assert edge_count == 3
 
     # Test remove episode
-    await graphiti.remove_episode(episode_node.uuid)
+    await graphiti.remove_episode(episode_node.uuid, group_id=group_id)
     node_count = await get_node_count(graph_driver, node_ids)
     assert node_count == 0
     edge_count = await get_edge_count(graph_driver, edge_ids)
@@ -459,6 +482,9 @@ async def test_remove_episode_keeps_restated_fact(
     mock_cross_encoder_client,
     remove_first_episode_first,
 ):
+    if graph_driver.provider == GraphProvider.FALKORDB:
+        graph_driver = graph_driver.clone(database=group_id)
+
     mock_llm_client.generate_response = AsyncMock(
         return_value={
             'summaries': [
@@ -469,7 +495,7 @@ async def test_remove_episode_keeps_restated_fact(
     )
     graphiti = Graphiti(
         graph_driver=graph_driver,
-        llm_client=mock_llm_client,
+        llm_runtime=make_llm_runtime(mock_llm_client),
         embedder=mock_embedder,
         cross_encoder=mock_cross_encoder_client,
     )
@@ -551,10 +577,14 @@ async def test_remove_episode_keeps_restated_fact(
     episode_to_remove_first = episode1 if remove_first_episode_first else episode2
     episode_to_remove_second = episode2 if remove_first_episode_first else episode1
 
-    await graphiti.remove_episode(episode_to_remove_first.uuid)
+    await graphiti.remove_episode(episode_to_remove_first.uuid, group_id=group_id)
 
-    surviving_edge = await EntityEdge.get_by_uuid(graph_driver, edge.uuid)
-    await surviving_edge.load_fact_embedding(graph_driver)
+    surviving_edge = await graph_driver.entity_edge_ops.get_by_uuid(
+        graph_driver, edge.uuid, group_id=group_id
+    )
+    await graph_driver.entity_edge_ops.load_embeddings(
+        graph_driver, surviving_edge, group_id=group_id
+    )
     assert surviving_edge.episodes == [episode_to_remove_second.uuid]
     assert np.allclose(surviving_edge.fact_embedding, fact_embedding)
     assert (
@@ -562,7 +592,7 @@ async def test_remove_episode_keeps_restated_fact(
         == 2
     )
 
-    await graphiti.remove_episode(episode_to_remove_second.uuid)
+    await graphiti.remove_episode(episode_to_remove_second.uuid, group_id=group_id)
 
     assert await get_edge_count(graph_driver, [edge.uuid]) == 0
     assert (
@@ -578,6 +608,9 @@ async def test_remove_episode_rebuilds_summary_from_remaining_episodes(
     mock_embedder,
     mock_cross_encoder_client,
 ):
+    if graph_driver.provider == GraphProvider.FALKORDB:
+        graph_driver = graph_driver.clone(database=group_id)
+
     mock_llm_client.generate_response = AsyncMock(
         return_value={
             'summaries': [
@@ -587,7 +620,7 @@ async def test_remove_episode_rebuilds_summary_from_remaining_episodes(
     )
     graphiti = Graphiti(
         graph_driver=graph_driver,
-        llm_client=mock_llm_client,
+        llm_runtime=make_llm_runtime(mock_llm_client),
         embedder=mock_embedder,
         cross_encoder=mock_cross_encoder_client,
     )
@@ -682,10 +715,10 @@ async def test_remove_episode_rebuilds_summary_from_remaining_episodes(
         [edge1, edge2],
         mock_embedder,
     )
-    await alice.load_name_embedding(graph_driver)
+    await graph_driver.entity_node_ops.load_embeddings(graph_driver, alice, group_id=group_id)
     alice_name_embedding = alice.name_embedding
 
-    await graphiti.remove_episode(episode1.uuid)
+    await graphiti.remove_episode(episode1.uuid, group_id=group_id)
 
     prompt_texts = [
         '\n'.join(message.content for message in call.args[0])
@@ -695,8 +728,10 @@ async def test_remove_episode_rebuilds_summary_from_remaining_episodes(
     assert episode2.content in prompt_texts[0]
     assert all('OLD_MARKER' not in prompt_text for prompt_text in prompt_texts)
 
-    retrieved_alice = await EntityNode.get_by_uuid(graph_driver, alice.uuid)
-    await retrieved_alice.load_name_embedding(graph_driver)
+    retrieved_alice = await graph_driver.entity_node_ops.get_by_uuid(
+        graph_driver, alice.uuid, group_id=group_id
+    )
+    await graphiti.nodes.entity.load_name_embedding(retrieved_alice, group_id=group_id)
     assert retrieved_alice.summary == 'Alice works on the pilot project.'
     assert retrieved_alice.name_embedding == alice_name_embedding
     assert await get_node_count(graph_driver, [bob.uuid]) == 0
@@ -713,6 +748,9 @@ async def test_remove_episode_rebuilds_summary_in_batches(
     mock_cross_encoder_client,
     monkeypatch,
 ):
+    if graph_driver.provider == GraphProvider.FALKORDB:
+        graph_driver = graph_driver.clone(database=group_id)
+
     monkeypatch.setattr('graphiti_core.graphiti.SUMMARY_REBUILD_BATCH_SIZE', 2)
     mock_llm_client.generate_response = AsyncMock(
         side_effect=[
@@ -722,7 +760,7 @@ async def test_remove_episode_rebuilds_summary_in_batches(
     )
     graphiti = Graphiti(
         graph_driver=graph_driver,
-        llm_client=mock_llm_client,
+        llm_runtime=make_llm_runtime(mock_llm_client),
         embedder=mock_embedder,
         cross_encoder=mock_cross_encoder_client,
     )
@@ -821,10 +859,12 @@ async def test_remove_episode_rebuilds_summary_in_batches(
         mock_embedder,
     )
 
-    await graphiti.remove_episode(episode_to_remove.uuid)
+    await graphiti.remove_episode(episode_to_remove.uuid, group_id=group_id)
 
-    retrieved_alice = await EntityNode.get_by_uuid(graph_driver, alice.uuid)
-    await retrieved_alice.load_name_embedding(graph_driver)
+    retrieved_alice = await graph_driver.entity_node_ops.get_by_uuid(
+        graph_driver, alice.uuid, group_id=group_id
+    )
+    await graphiti.nodes.entity.load_name_embedding(retrieved_alice, group_id=group_id)
     assert retrieved_alice.summary == 'summary-2'
     assert mock_llm_client.generate_response.await_count == 2
 
@@ -850,6 +890,9 @@ async def test_remove_episode_keeps_old_summary_when_rebuild_fails(
     monkeypatch,
     caplog,
 ):
+    if graph_driver.provider == GraphProvider.FALKORDB:
+        graph_driver = graph_driver.clone(database=group_id)
+
     monkeypatch.setattr('graphiti_core.graphiti.SUMMARY_REBUILD_BATCH_SIZE', 1)
     mock_llm_client.generate_response = AsyncMock(
         side_effect=[
@@ -859,7 +902,7 @@ async def test_remove_episode_keeps_old_summary_when_rebuild_fails(
     )
     graphiti = Graphiti(
         graph_driver=graph_driver,
-        llm_client=mock_llm_client,
+        llm_runtime=make_llm_runtime(mock_llm_client),
         embedder=mock_embedder,
         cross_encoder=mock_cross_encoder_client,
     )
@@ -947,16 +990,378 @@ async def test_remove_episode_keeps_old_summary_when_rebuild_fails(
         mock_embedder,
     )
 
-    await graphiti.remove_episode(episode_to_remove.uuid)
+    await graphiti.remove_episode(episode_to_remove.uuid, group_id=group_id)
 
     assert mock_llm_client.generate_response.await_count == 2
     assert await get_node_count(graph_driver, [episode_to_remove.uuid, bob.uuid]) == 0
     assert await get_edge_count(graph_driver, [edge.uuid]) == 0
-    retrieved_alice = await EntityNode.get_by_uuid(graph_driver, alice.uuid)
+    retrieved_alice = await graph_driver.entity_node_ops.get_by_uuid(
+        graph_driver, alice.uuid, group_id=group_id
+    )
     assert retrieved_alice.summary == 'Alice has marker OLD_MARKER'
     assert any(
         record.levelname == 'ERROR' and alice.uuid in record.getMessage()
         for record in caplog.records
+    )
+
+
+@pytest.mark.asyncio
+async def test_remove_episode_keeps_entities_mentioned_by_concurrent_add(
+    graph_driver,
+    mock_llm_client,
+    mock_embedder,
+    mock_cross_encoder_client,
+    monkeypatch,
+):
+    if graph_driver.provider == GraphProvider.FALKORDB:
+        graph_driver = graph_driver.clone(database=group_id)
+
+    # Regression test for #2159. remove_episode counts the MENTIONS of each entity the
+    # episode mentions, then deletes the entities only that episode mentions. An
+    # add_episode that writes in between must not lose its mentions and facts.
+    mock_llm_client.generate_response = AsyncMock(
+        return_value={
+            'summaries': [
+                {'name': 'Alice', 'summary': 'Alice reviewed the report of Bob.'},
+                {'name': 'Bob', 'summary': 'Bob wrote a report.'},
+            ]
+        }
+    )
+    graphiti = Graphiti(
+        graph_driver=graph_driver,
+        llm_runtime=make_llm_runtime(mock_llm_client),
+        embedder=mock_embedder,
+        cross_encoder=mock_cross_encoder_client,
+    )
+    await graphiti.build_indices_and_constraints()
+
+    now = datetime.now()
+    episode_to_remove = EpisodicNode(
+        name='episode_to_remove',
+        group_id=group_id,
+        labels=[],
+        created_at=now - timedelta(days=1),
+        source=EpisodeType.message,
+        source_description='conversation message',
+        content='Alice mentioned OLD_MARKER to Bob and Carol.',
+        valid_at=now - timedelta(days=1),
+    )
+    added_episode = EpisodicNode(
+        name='added_episode',
+        group_id=group_id,
+        labels=[],
+        created_at=now,
+        source=EpisodeType.message,
+        source_description='conversation message',
+        content='Alice reviewed the report of Bob.',
+        valid_at=now,
+    )
+    alice = EntityNode(
+        name='Alice',
+        group_id=group_id,
+        labels=['Entity', 'Person'],
+        created_at=now,
+        summary='Alice has marker OLD_MARKER',
+    )
+    bob = EntityNode(
+        name='Bob',
+        group_id=group_id,
+        labels=['Entity', 'Person'],
+        created_at=now,
+        summary='Bob summary',
+    )
+    carol = EntityNode(
+        name='Carol',
+        group_id=group_id,
+        labels=['Entity', 'Person'],
+        created_at=now,
+        summary='Carol summary',
+    )
+    await alice.generate_name_embedding(mock_embedder)
+    await bob.generate_name_embedding(mock_embedder)
+    carol.name_embedding = [0.3] * 384
+
+    removed_edge = EntityEdge(
+        source_node_uuid=alice.uuid,
+        target_node_uuid=bob.uuid,
+        created_at=now,
+        name='has_marker',
+        fact='Alice has marker OLD_MARKER',
+        episodes=[episode_to_remove.uuid],
+        valid_at=now - timedelta(days=1),
+        group_id=group_id,
+    )
+    added_edge = EntityEdge(
+        source_node_uuid=alice.uuid,
+        target_node_uuid=bob.uuid,
+        created_at=now,
+        name='reviewed',
+        fact='Alice reviewed the report of Bob',
+        episodes=[added_episode.uuid],
+        valid_at=now,
+        group_id=group_id,
+    )
+    removed_edge.fact_embedding = [0.1] * 384
+    added_edge.fact_embedding = [0.2] * 384
+    episode_to_remove.entity_edges = [removed_edge.uuid]
+    added_episode.entity_edges = [added_edge.uuid]
+
+    def mentions(episode: EpisodicNode, nodes: list[EntityNode]) -> list[EpisodicEdge]:
+        return [
+            EpisodicEdge(
+                source_node_uuid=episode.uuid,
+                target_node_uuid=node.uuid,
+                created_at=now,
+                group_id=group_id,
+            )
+            for node in nodes
+        ]
+
+    await add_nodes_and_edges_bulk(
+        graph_driver,
+        [episode_to_remove],
+        mentions(episode_to_remove, [alice, bob, carol]),
+        [alice, bob, carol],
+        [removed_edge],
+        mock_embedder,
+    )
+    added_mentions = mentions(added_episode, [alice, bob])
+
+    # Force the order count -> add_episode's bulk write -> delete: remove_episode is held after
+    # its last mention count until the concurrent bulk write has returned.
+    counted = asyncio.Event()
+    written = asyncio.Event()
+    node_ops = graph_driver.entity_node_ops
+    count_mentions = node_ops.get_episode_mention_count
+    counts = 0
+
+    async def count_then_wait_for_write(*args, **kwargs):
+        nonlocal counts
+        result = await count_mentions(*args, **kwargs)
+        counts += 1
+        if counts == 3:  # Alice, Bob and Carol
+            counted.set()
+            await asyncio.wait_for(written.wait(), timeout=30)
+        return result
+
+    monkeypatch.setattr(node_ops, 'get_episode_mention_count', count_then_wait_for_write)
+
+    async def add_after_count():
+        await asyncio.wait_for(counted.wait(), timeout=30)
+        try:
+            await add_nodes_and_edges_bulk(
+                graph_driver,
+                [added_episode],
+                added_mentions,
+                [alice, bob],
+                [added_edge],
+                mock_embedder,
+            )
+        finally:
+            written.set()
+
+    await asyncio.gather(
+        graphiti.remove_episode(episode_to_remove.uuid, group_id=group_id), add_after_count()
+    )
+
+    # The added episode, its fact, its mentions and the entities it mentions survive.
+    assert await get_node_count(graph_driver, [added_episode.uuid, alice.uuid, bob.uuid]) == 3
+    assert (
+        await get_edge_count(
+            graph_driver, [added_edge.uuid, *[mention.uuid for mention in added_mentions]]
+        )
+        == 3
+    )
+    # The removed episode, its fact and the entity only it mentioned are still deleted.
+    assert await get_node_count(graph_driver, [episode_to_remove.uuid, carol.uuid]) == 0
+    assert await get_edge_count(graph_driver, [removed_edge.uuid]) == 0
+    # The surviving entities are rebuilt from the added episode only.
+    prompt_texts = [
+        '\n'.join(message.content for message in call.args[0])
+        for call in mock_llm_client.generate_response.await_args_list
+    ]
+    assert len(prompt_texts) == 2
+    assert all(added_episode.content in prompt_text for prompt_text in prompt_texts)
+    assert all('OLD_MARKER' not in prompt_text for prompt_text in prompt_texts)
+    retrieved_alice = await graph_driver.entity_node_ops.get_by_uuid(
+        graph_driver, alice.uuid, group_id=group_id
+    )
+    assert retrieved_alice.summary == 'Alice reviewed the report of Bob.'
+
+
+@pytest.mark.asyncio
+async def test_remove_episode_keeps_facts_restated_by_concurrent_add(
+    graph_driver,
+    mock_llm_client,
+    mock_embedder,
+    mock_cross_encoder_client,
+    monkeypatch,
+):
+    if graph_driver.provider == GraphProvider.FALKORDB:
+        graph_driver = graph_driver.clone(database=group_id)
+
+    # An add_episode that restates facts of the episode being removed appends its own episode
+    # to them. remove_episode must keep those facts and that episode, even when the add writes
+    # after remove_episode has started.
+    mock_llm_client.generate_response = AsyncMock(
+        return_value={
+            'summaries': [
+                {'name': 'Alice', 'summary': 'Alice summary'},
+                {'name': 'Bob', 'summary': 'Bob summary'},
+            ]
+        }
+    )
+    graphiti = Graphiti(
+        graph_driver=graph_driver,
+        llm_runtime=make_llm_runtime(mock_llm_client),
+        embedder=mock_embedder,
+        cross_encoder=mock_cross_encoder_client,
+    )
+    await graphiti.build_indices_and_constraints()
+
+    now = datetime.now()
+
+    def make_episode(name: str, content: str) -> EpisodicNode:
+        return EpisodicNode(
+            name=name,
+            group_id=group_id,
+            labels=[],
+            created_at=now,
+            source=EpisodeType.message,
+            source_description='conversation message',
+            content=content,
+            valid_at=now,
+        )
+
+    shared_episode = make_episode('shared_episode', 'Alice works with Bob.')
+    episode_to_remove = make_episode(
+        'episode_to_remove', 'Alice works with Bob. Alice manages Bob.'
+    )
+    added_episode = make_episode('added_episode', 'Alice works with Bob. Alice manages Bob.')
+    alice = EntityNode(
+        name='Alice',
+        group_id=group_id,
+        labels=['Entity', 'Person'],
+        created_at=now,
+        summary='Alice summary',
+    )
+    bob = EntityNode(
+        name='Bob',
+        group_id=group_id,
+        labels=['Entity', 'Person'],
+        created_at=now,
+        summary='Bob summary',
+    )
+    await alice.generate_name_embedding(mock_embedder)
+    await bob.generate_name_embedding(mock_embedder)
+
+    # A fact only the removed episode supports, and one it shares with another episode.
+    manages = EntityEdge(
+        source_node_uuid=alice.uuid,
+        target_node_uuid=bob.uuid,
+        created_at=now,
+        name='manages',
+        fact='Alice manages Bob',
+        episodes=[episode_to_remove.uuid],
+        valid_at=now,
+        group_id=group_id,
+    )
+    works_with = EntityEdge(
+        source_node_uuid=alice.uuid,
+        target_node_uuid=bob.uuid,
+        created_at=now,
+        name='works_with',
+        fact='Alice works with Bob',
+        episodes=[shared_episode.uuid, episode_to_remove.uuid],
+        valid_at=now,
+        group_id=group_id,
+    )
+    await manages.generate_embedding(mock_embedder)
+    await works_with.generate_embedding(mock_embedder)
+    works_with_embedding = works_with.fact_embedding
+    shared_episode.entity_edges = [works_with.uuid]
+    episode_to_remove.entity_edges = [manages.uuid, works_with.uuid]
+    added_episode.entity_edges = [manages.uuid, works_with.uuid]
+
+    def mentions(episode: EpisodicNode) -> list[EpisodicEdge]:
+        return [
+            EpisodicEdge(
+                source_node_uuid=episode.uuid,
+                target_node_uuid=node.uuid,
+                created_at=now,
+                group_id=group_id,
+            )
+            for node in [alice, bob]
+        ]
+
+    await add_nodes_and_edges_bulk(
+        graph_driver,
+        [shared_episode, episode_to_remove],
+        mentions(shared_episode) + mentions(episode_to_remove),
+        [alice, bob],
+        [manages, works_with],
+        mock_embedder,
+    )
+
+    # The add restates both facts: it appends its episode to each and saves them, as
+    # add_episode does for a fact it resolves to an existing one.
+    restated = [
+        manages.model_copy(update={'episodes': [*manages.episodes, added_episode.uuid]}),
+        works_with.model_copy(update={'episodes': [*works_with.episodes, added_episode.uuid]}),
+    ]
+
+    # Force the order: remove_episode starts and finds what the episode mentions, then the
+    # add's bulk write runs, then remove_episode changes the facts.
+    started = asyncio.Event()
+    written = asyncio.Event()
+    get_mentioned = graphiti_module.get_mentioned_nodes
+
+    async def get_mentioned_then_wait_for_write(driver, episodes):
+        nodes = await get_mentioned(driver, episodes)
+        started.set()
+        await asyncio.wait_for(written.wait(), timeout=30)
+        return nodes
+
+    monkeypatch.setattr(graphiti_module, 'get_mentioned_nodes', get_mentioned_then_wait_for_write)
+
+    async def add_after_start():
+        await asyncio.wait_for(started.wait(), timeout=30)
+        try:
+            await add_nodes_and_edges_bulk(
+                graph_driver,
+                [added_episode],
+                mentions(added_episode),
+                [alice, bob],
+                restated,
+                mock_embedder,
+            )
+        finally:
+            written.set()
+
+    await asyncio.gather(
+        graphiti.remove_episode(episode_to_remove.uuid, group_id=group_id), add_after_start()
+    )
+
+    # Both facts survive, supported by the remaining episodes only.
+    retrieved_manages = await graph_driver.entity_edge_ops.get_by_uuid(
+        graph_driver, manages.uuid, group_id=group_id
+    )
+    assert retrieved_manages.episodes == [added_episode.uuid]
+    retrieved_works_with = await graph_driver.entity_edge_ops.get_by_uuid(
+        graph_driver, works_with.uuid, group_id=group_id
+    )
+    assert retrieved_works_with.episodes == [shared_episode.uuid, added_episode.uuid]
+    await graph_driver.entity_edge_ops.load_embeddings(
+        graph_driver, retrieved_works_with, group_id=group_id
+    )
+    assert np.allclose(retrieved_works_with.fact_embedding, works_with_embedding)
+    # The removed episode is deleted, and the other episodes and the entities are kept.
+    assert await get_node_count(graph_driver, [episode_to_remove.uuid]) == 0
+    assert (
+        await get_node_count(
+            graph_driver, [shared_episode.uuid, added_episode.uuid, alice.uuid, bob.uuid]
+        )
+        == 4
     )
 
 
@@ -969,7 +1374,7 @@ async def test_graphiti_retrieve_episodes(
 
     graphiti = Graphiti(
         graph_driver=graph_driver,
-        llm_client=mock_llm_client,
+        llm_runtime=make_llm_runtime(mock_llm_client),
         embedder=mock_embedder,
         cross_encoder=mock_cross_encoder_client,
     )
@@ -1017,9 +1422,9 @@ async def test_graphiti_retrieve_episodes(
     )
 
     # Save the nodes
-    await episode_node_1.save(graph_driver)
-    await episode_node_2.save(graph_driver)
-    await episode_node_3.save(graph_driver)
+    await graph_driver.episode_node_ops.save(graph_driver, episode_node_1)
+    await graph_driver.episode_node_ops.save(graph_driver, episode_node_2)
+    await graph_driver.episode_node_ops.save(graph_driver, episode_node_3)
 
     node_ids = [episode_node_1.uuid, episode_node_2.uuid, episode_node_3.uuid]
     node_count = await get_node_count(graph_driver, node_ids)
@@ -1033,230 +1438,6 @@ async def test_graphiti_retrieve_episodes(
     assert len(episodes) == 2
     assert episodes[0].name == episode_node_3.name
     assert episodes[1].name == episode_node_2.name
-
-
-@pytest.mark.asyncio
-async def test_filter_existing_duplicate_of_edges(graph_driver, mock_embedder):
-    # Create entity nodes
-    entity_node_1 = EntityNode(
-        name='test_entity_1',
-        labels=[],
-        created_at=datetime.now(),
-        group_id=group_id,
-    )
-    await entity_node_1.generate_name_embedding(mock_embedder)
-    entity_node_2 = EntityNode(
-        name='test_entity_2',
-        labels=[],
-        created_at=datetime.now(),
-        group_id=group_id,
-    )
-    await entity_node_2.generate_name_embedding(mock_embedder)
-    entity_node_3 = EntityNode(
-        name='test_entity_3',
-        labels=[],
-        created_at=datetime.now(),
-        group_id=group_id,
-    )
-    await entity_node_3.generate_name_embedding(mock_embedder)
-    entity_node_4 = EntityNode(
-        name='test_entity_4',
-        labels=[],
-        created_at=datetime.now(),
-        group_id=group_id,
-    )
-    await entity_node_4.generate_name_embedding(mock_embedder)
-
-    # Save the nodes
-    await entity_node_1.save(graph_driver)
-    await entity_node_2.save(graph_driver)
-    await entity_node_3.save(graph_driver)
-    await entity_node_4.save(graph_driver)
-
-    node_ids = [entity_node_1.uuid, entity_node_2.uuid, entity_node_3.uuid, entity_node_4.uuid]
-    node_count = await get_node_count(graph_driver, node_ids)
-    assert node_count == 4
-
-    # Create duplicate entity edge
-    entity_edge = EntityEdge(
-        source_node_uuid=entity_node_1.uuid,
-        target_node_uuid=entity_node_2.uuid,
-        name='IS_DUPLICATE_OF',
-        fact='test_entity_1 is a duplicate of test_entity_2',
-        created_at=datetime.now(),
-        group_id=group_id,
-    )
-    await entity_edge.generate_embedding(mock_embedder)
-    await entity_edge.save(graph_driver)
-
-    # Filter duplicate entity edges
-    duplicate_node_tuples = [
-        (entity_node_1, entity_node_2),
-        (entity_node_3, entity_node_4),
-    ]
-    node_tuples = await filter_existing_duplicate_of_edges(graph_driver, duplicate_node_tuples)
-    assert len(node_tuples) == 1
-    assert [node.name for node in node_tuples[0]] == [entity_node_3.name, entity_node_4.name]
-
-
-@pytest.mark.asyncio
-async def test_determine_entity_community(graph_driver, mock_embedder):
-    if graph_driver.provider == GraphProvider.FALKORDB:
-        pytest.skip('Skipping as test fails on FalkorDB')
-
-    # Create entity nodes
-    entity_node_1 = EntityNode(
-        name='test_entity_1',
-        labels=[],
-        created_at=datetime.now(),
-        group_id=group_id,
-    )
-    await entity_node_1.generate_name_embedding(mock_embedder)
-    entity_node_2 = EntityNode(
-        name='test_entity_2',
-        labels=[],
-        created_at=datetime.now(),
-        group_id=group_id,
-    )
-    await entity_node_2.generate_name_embedding(mock_embedder)
-    entity_node_3 = EntityNode(
-        name='test_entity_3',
-        labels=[],
-        created_at=datetime.now(),
-        group_id=group_id,
-    )
-    await entity_node_3.generate_name_embedding(mock_embedder)
-    entity_node_4 = EntityNode(
-        name='test_entity_4',
-        labels=[],
-        created_at=datetime.now(),
-        group_id=group_id,
-    )
-    await entity_node_4.generate_name_embedding(mock_embedder)
-
-    # Create entity edges
-    entity_edge_1 = EntityEdge(
-        source_node_uuid=entity_node_1.uuid,
-        target_node_uuid=entity_node_4.uuid,
-        name='RELATES_TO',
-        fact='test_entity_1 relates to test_entity_4',
-        created_at=datetime.now(),
-        group_id=group_id,
-    )
-    await entity_edge_1.generate_embedding(mock_embedder)
-    entity_edge_2 = EntityEdge(
-        source_node_uuid=entity_node_2.uuid,
-        target_node_uuid=entity_node_4.uuid,
-        name='RELATES_TO',
-        fact='test_entity_2 relates to test_entity_4',
-        created_at=datetime.now(),
-        group_id=group_id,
-    )
-    await entity_edge_2.generate_embedding(mock_embedder)
-    entity_edge_3 = EntityEdge(
-        source_node_uuid=entity_node_3.uuid,
-        target_node_uuid=entity_node_4.uuid,
-        name='RELATES_TO',
-        fact='test_entity_3 relates to test_entity_4',
-        created_at=datetime.now(),
-        group_id=group_id,
-    )
-    await entity_edge_3.generate_embedding(mock_embedder)
-
-    # Create community nodes
-    community_node_1 = CommunityNode(
-        name='test_community_1',
-        labels=[],
-        created_at=datetime.now(),
-        group_id=group_id,
-    )
-    await community_node_1.generate_name_embedding(mock_embedder)
-    community_node_2 = CommunityNode(
-        name='test_community_2',
-        labels=[],
-        created_at=datetime.now(),
-        group_id=group_id,
-    )
-    await community_node_2.generate_name_embedding(mock_embedder)
-
-    # Create community to entity edges
-    community_edge_1 = CommunityEdge(
-        source_node_uuid=community_node_1.uuid,
-        target_node_uuid=entity_node_1.uuid,
-        created_at=datetime.now(),
-        group_id=group_id,
-    )
-    community_edge_2 = CommunityEdge(
-        source_node_uuid=community_node_1.uuid,
-        target_node_uuid=entity_node_2.uuid,
-        created_at=datetime.now(),
-        group_id=group_id,
-    )
-    community_edge_3 = CommunityEdge(
-        source_node_uuid=community_node_2.uuid,
-        target_node_uuid=entity_node_3.uuid,
-        created_at=datetime.now(),
-        group_id=group_id,
-    )
-
-    # Save the graph
-    await entity_node_1.save(graph_driver)
-    await entity_node_2.save(graph_driver)
-    await entity_node_3.save(graph_driver)
-    await entity_node_4.save(graph_driver)
-    await community_node_1.save(graph_driver)
-    await community_node_2.save(graph_driver)
-
-    await entity_edge_1.save(graph_driver)
-    await entity_edge_2.save(graph_driver)
-    await entity_edge_3.save(graph_driver)
-    await community_edge_1.save(graph_driver)
-    await community_edge_2.save(graph_driver)
-    await community_edge_3.save(graph_driver)
-
-    node_ids = [
-        entity_node_1.uuid,
-        entity_node_2.uuid,
-        entity_node_3.uuid,
-        entity_node_4.uuid,
-        community_node_1.uuid,
-        community_node_2.uuid,
-    ]
-    edge_ids = [
-        entity_edge_1.uuid,
-        entity_edge_2.uuid,
-        entity_edge_3.uuid,
-        community_edge_1.uuid,
-        community_edge_2.uuid,
-        community_edge_3.uuid,
-    ]
-    node_count = await get_node_count(graph_driver, node_ids)
-    assert node_count == 6
-    edge_count = await get_edge_count(graph_driver, edge_ids)
-    assert edge_count == 6
-
-    # Determine entity community
-    community, is_new = await determine_entity_community(graph_driver, entity_node_4)
-    assert community.name == community_node_1.name
-    assert is_new
-
-    # Add entity to community edge
-    community_edge_4 = CommunityEdge(
-        source_node_uuid=community_node_1.uuid,
-        target_node_uuid=entity_node_4.uuid,
-        created_at=datetime.now(),
-        group_id=group_id,
-    )
-    await community_edge_4.save(graph_driver)
-
-    # Determine entity community again
-    community, is_new = await determine_entity_community(graph_driver, entity_node_4)
-    assert community.name == community_node_1.name
-    assert not is_new
-
-    await remove_communities(graph_driver)
-    node_count = await get_node_count(graph_driver, [community_node_1.uuid, community_node_2.uuid])
-    assert node_count == 0
 
 
 @pytest.mark.asyncio
@@ -1315,12 +1496,12 @@ async def test_get_community_clusters(graph_driver, mock_embedder):
     await entity_edge_2.generate_embedding(mock_embedder)
 
     # Save the graph
-    await entity_node_1.save(graph_driver)
-    await entity_node_2.save(graph_driver)
-    await entity_node_3.save(graph_driver)
-    await entity_node_4.save(graph_driver)
-    await entity_edge_1.save(graph_driver)
-    await entity_edge_2.save(graph_driver)
+    await graph_driver.entity_node_ops.save(graph_driver, entity_node_1)
+    await graph_driver.entity_node_ops.save(graph_driver, entity_node_2)
+    await graph_driver.entity_node_ops.save(graph_driver, entity_node_3)
+    await graph_driver.entity_node_ops.save(graph_driver, entity_node_4)
+    await graph_driver.entity_edge_ops.save(graph_driver, entity_edge_1)
+    await graph_driver.entity_edge_ops.save(graph_driver, entity_edge_2)
 
     node_ids = [entity_node_1.uuid, entity_node_2.uuid, entity_node_3.uuid, entity_node_4.uuid]
     edge_ids = [entity_edge_1.uuid, entity_edge_2.uuid]
@@ -1342,6 +1523,20 @@ async def test_get_community_clusters(graph_driver, mock_embedder):
     assert entities_1 == set(['test_entity_3', 'test_entity_4']) or entities_2 == set(
         ['test_entity_3', 'test_entity_4']
     )
+
+
+@pytest.mark.asyncio
+async def test_build_communities_rejects_empty_group_ids(
+    graph_driver, mock_llm_client, mock_embedder, mock_cross_encoder_client
+):
+    graphiti = Graphiti(
+        graph_driver=graph_driver,
+        llm_runtime=make_llm_runtime(mock_llm_client),
+        embedder=mock_embedder,
+        cross_encoder=mock_cross_encoder_client,
+    )
+    with pytest.raises(GroupIdValidationError):
+        await graphiti.build_communities(group_ids=[])
 
 
 @pytest.mark.asyncio
@@ -1375,9 +1570,9 @@ async def test_get_mentioned_nodes(graph_driver, mock_embedder):
     )
 
     # Save the graph
-    await episodic_node_1.save(graph_driver)
-    await entity_node_1.save(graph_driver)
-    await episodic_edge_1.save(graph_driver)
+    await graph_driver.episode_node_ops.save(graph_driver, episodic_node_1)
+    await graph_driver.entity_node_ops.save(graph_driver, entity_node_1)
+    await graph_driver.episodic_edge_ops.save(graph_driver, episodic_edge_1)
 
     # Get mentioned nodes
     mentioned_nodes = await get_mentioned_nodes(graph_driver, [episodic_node_1])
@@ -1414,9 +1609,9 @@ async def test_get_communities_by_nodes(graph_driver, mock_embedder):
     )
 
     # Save the graph
-    await entity_node_1.save(graph_driver)
-    await community_node_1.save(graph_driver)
-    await community_edge_1.save(graph_driver)
+    await graph_driver.entity_node_ops.save(graph_driver, entity_node_1)
+    await graph_driver.community_node_ops.save(graph_driver, community_node_1)
+    await graph_driver.community_edge_ops.save(graph_driver, community_edge_1)
 
     # Get communities by nodes
     communities = await get_communities_by_nodes(graph_driver, [entity_node_1])
@@ -1430,7 +1625,7 @@ async def test_edge_fulltext_search(
 ):
     graphiti = Graphiti(
         graph_driver=graph_driver,
-        llm_client=mock_llm_client,
+        llm_runtime=make_llm_runtime(mock_llm_client),
         embedder=mock_embedder,
         cross_encoder=mock_cross_encoder_client,
     )
@@ -1473,9 +1668,9 @@ async def test_edge_fulltext_search(
     await entity_edge_1.generate_embedding(mock_embedder)
 
     # Save the graph
-    await entity_node_1.save(graph_driver)
-    await entity_node_2.save(graph_driver)
-    await entity_edge_1.save(graph_driver)
+    await graph_driver.entity_node_ops.save(graph_driver, entity_node_1)
+    await graph_driver.entity_node_ops.save(graph_driver, entity_node_2)
+    await graph_driver.entity_edge_ops.save(graph_driver, entity_edge_1)
 
     # Search for entity edges
     search_filters = SearchFilters(
@@ -1564,54 +1759,17 @@ async def test_edge_similarity_search(graph_driver, mock_embedder):
     await entity_edge_1.generate_embedding(mock_embedder)
 
     # Save the graph
-    await entity_node_1.save(graph_driver)
-    await entity_node_2.save(graph_driver)
-    await entity_edge_1.save(graph_driver)
+    await graph_driver.entity_node_ops.save(graph_driver, entity_node_1)
+    await graph_driver.entity_node_ops.save(graph_driver, entity_node_2)
+    await graph_driver.entity_edge_ops.save(graph_driver, entity_edge_1)
 
-    # Search for entity edges
-    search_filters = SearchFilters(
-        node_labels=['Entity'],
-        edge_types=['RELATES_TO'],
-        created_at=[
-            [DateFilter(date=created_at, comparison_operator=ComparisonOperator.equals)],
-        ],
-        expired_at=[
-            [DateFilter(date=now, comparison_operator=ComparisonOperator.not_equals)],
-        ],
-        valid_at=[
-            [
-                DateFilter(
-                    date=now + timedelta(days=1),
-                    comparison_operator=ComparisonOperator.greater_than_equal,
-                )
-            ],
-            [
-                DateFilter(
-                    date=now + timedelta(days=3),
-                    comparison_operator=ComparisonOperator.less_than_equal,
-                )
-            ],
-        ],
-        invalid_at=[
-            [
-                DateFilter(
-                    date=now + timedelta(days=3),
-                    comparison_operator=ComparisonOperator.greater_than,
-                )
-            ],
-            [
-                DateFilter(
-                    date=now + timedelta(days=5), comparison_operator=ComparisonOperator.less_than
-                )
-            ],
-        ],
-    )
     edges = await edge_similarity_search(
         graph_driver,
         entity_edge_1.fact_embedding,
-        entity_node_1.uuid,
-        entity_node_2.uuid,
-        search_filters,
+        SearchFilters(
+            edge_source_node_uuids=[entity_node_1.uuid],
+            edge_target_node_uuids=[entity_node_2.uuid],
+        ),
         group_ids=[group_id],
     )
     assert len(edges) == 1
@@ -1699,13 +1857,13 @@ async def test_edge_bfs_search(graph_driver, mock_embedder):
     )
 
     # Save the graph
-    await episodic_node_1.save(graph_driver)
-    await entity_node_1.save(graph_driver)
-    await entity_node_2.save(graph_driver)
-    await entity_node_3.save(graph_driver)
-    await entity_edge_1.save(graph_driver)
-    await entity_edge_2.save(graph_driver)
-    await episodic_edge_1.save(graph_driver)
+    await graph_driver.episode_node_ops.save(graph_driver, episodic_node_1)
+    await graph_driver.entity_node_ops.save(graph_driver, entity_node_1)
+    await graph_driver.entity_node_ops.save(graph_driver, entity_node_2)
+    await graph_driver.entity_node_ops.save(graph_driver, entity_node_3)
+    await graph_driver.entity_edge_ops.save(graph_driver, entity_edge_1)
+    await graph_driver.entity_edge_ops.save(graph_driver, entity_edge_2)
+    await graph_driver.episodic_edge_ops.save(graph_driver, episodic_edge_1)
 
     # Search for entity edges
     search_filters = SearchFilters(
@@ -1816,7 +1974,7 @@ async def test_node_fulltext_search(
 ):
     graphiti = Graphiti(
         graph_driver=graph_driver,
-        llm_client=mock_llm_client,
+        llm_runtime=make_llm_runtime(mock_llm_client),
         embedder=mock_embedder,
         cross_encoder=mock_cross_encoder_client,
     )
@@ -1841,8 +1999,8 @@ async def test_node_fulltext_search(
     await entity_node_2.generate_name_embedding(mock_embedder)
 
     # Save the graph
-    await entity_node_1.save(graph_driver)
-    await entity_node_2.save(graph_driver)
+    await graph_driver.entity_node_ops.save(graph_driver, entity_node_1)
+    await graph_driver.entity_node_ops.save(graph_driver, entity_node_2)
 
     # Search for entity edges
     search_filters = SearchFilters(node_labels=['Entity'])
@@ -1880,8 +2038,8 @@ async def test_node_similarity_search(graph_driver, mock_embedder):
     await entity_node_2.generate_name_embedding(mock_embedder)
 
     # Save the graph
-    await entity_node_1.save(graph_driver)
-    await entity_node_2.save(graph_driver)
+    await graph_driver.entity_node_ops.save(graph_driver, entity_node_1)
+    await graph_driver.entity_node_ops.save(graph_driver, entity_node_2)
 
     # Search for entity edges
     search_filters = SearchFilters(node_labels=['Entity'])
@@ -1965,13 +2123,13 @@ async def test_node_bfs_search(graph_driver, mock_embedder):
     )
 
     # Save the graph
-    await episodic_node_1.save(graph_driver)
-    await entity_node_1.save(graph_driver)
-    await entity_node_2.save(graph_driver)
-    await entity_node_3.save(graph_driver)
-    await entity_edge_1.save(graph_driver)
-    await entity_edge_2.save(graph_driver)
-    await episodic_edge_1.save(graph_driver)
+    await graph_driver.episode_node_ops.save(graph_driver, episodic_node_1)
+    await graph_driver.entity_node_ops.save(graph_driver, entity_node_1)
+    await graph_driver.entity_node_ops.save(graph_driver, entity_node_2)
+    await graph_driver.entity_node_ops.save(graph_driver, entity_node_3)
+    await graph_driver.entity_edge_ops.save(graph_driver, entity_edge_1)
+    await graph_driver.entity_edge_ops.save(graph_driver, entity_edge_2)
+    await graph_driver.episodic_edge_ops.save(graph_driver, episodic_edge_1)
 
     # Search for entity nodes
     search_filters = SearchFilters(
@@ -2022,7 +2180,7 @@ async def test_episode_fulltext_search(
 ):
     graphiti = Graphiti(
         graph_driver=graph_driver,
-        llm_client=mock_llm_client,
+        llm_runtime=make_llm_runtime(mock_llm_client),
         embedder=mock_embedder,
         cross_encoder=mock_cross_encoder_client,
     )
@@ -2049,15 +2207,13 @@ async def test_episode_fulltext_search(
     )
 
     # Save the graph
-    await episodic_node_1.save(graph_driver)
-    await episodic_node_2.save(graph_driver)
+    await graph_driver.episode_node_ops.save(graph_driver, episodic_node_1)
+    await graph_driver.episode_node_ops.save(graph_driver, episodic_node_2)
 
     # Search for episodic nodes
-    search_filters = SearchFilters(node_labels=['Episodic'])
     nodes = await episode_fulltext_search(
         graph_driver,
         'Alice',
-        search_filters,
         group_ids=[group_id],
     )
     assert len(nodes) == 1
@@ -2070,7 +2226,7 @@ async def test_community_fulltext_search(
 ):
     graphiti = Graphiti(
         graph_driver=graph_driver,
-        llm_client=mock_llm_client,
+        llm_runtime=make_llm_runtime(mock_llm_client),
         embedder=mock_embedder,
         cross_encoder=mock_cross_encoder_client,
     )
@@ -2091,8 +2247,8 @@ async def test_community_fulltext_search(
     await community_node_2.generate_name_embedding(mock_embedder)
 
     # Save the graph
-    await community_node_1.save(graph_driver)
-    await community_node_2.save(graph_driver)
+    await graph_driver.community_node_ops.save(graph_driver, community_node_1)
+    await graph_driver.community_node_ops.save(graph_driver, community_node_2)
 
     # Search for community nodes
     nodes = await community_fulltext_search(
@@ -2113,7 +2269,7 @@ async def test_community_similarity_search(
 
     graphiti = Graphiti(
         graph_driver=graph_driver,
-        llm_client=mock_llm_client,
+        llm_runtime=make_llm_runtime(mock_llm_client),
         embedder=mock_embedder,
         cross_encoder=mock_cross_encoder_client,
     )
@@ -2134,8 +2290,8 @@ async def test_community_similarity_search(
     await community_node_2.generate_name_embedding(mock_embedder)
 
     # Save the graph
-    await community_node_1.save(graph_driver)
-    await community_node_2.save(graph_driver)
+    await graph_driver.community_node_ops.save(graph_driver, community_node_1)
+    await graph_driver.community_node_ops.save(graph_driver, community_node_2)
 
     # Search for community nodes
     nodes = await community_similarity_search(
@@ -2149,224 +2305,9 @@ async def test_community_similarity_search(
 
 
 @pytest.mark.asyncio
-async def test_get_relevant_nodes(
-    graph_driver, mock_embedder, mock_llm_client, mock_cross_encoder_client
-):
-    if graph_driver.provider == GraphProvider.FALKORDB:
-        pytest.skip('Skipping as tests fail on Falkordb')
-
-    graphiti = Graphiti(
-        graph_driver=graph_driver,
-        llm_client=mock_llm_client,
-        embedder=mock_embedder,
-        cross_encoder=mock_cross_encoder_client,
-    )
-    await graphiti.build_indices_and_constraints()
-
-    # Create entity nodes
-    entity_node_1 = EntityNode(
-        name='Alice',
-        summary='Alice',
-        labels=[],
-        created_at=datetime.now(),
-        group_id=group_id,
-    )
-    await entity_node_1.generate_name_embedding(mock_embedder)
-    entity_node_2 = EntityNode(
-        name='Bob',
-        summary='Bob',
-        labels=[],
-        created_at=datetime.now(),
-        group_id=group_id,
-    )
-    await entity_node_2.generate_name_embedding(mock_embedder)
-    entity_node_3 = EntityNode(
-        name='Alice Smith',
-        summary='Alice Smith',
-        labels=[],
-        created_at=datetime.now(),
-        group_id=group_id,
-    )
-    await entity_node_3.generate_name_embedding(mock_embedder)
-
-    # Save the graph
-    await entity_node_1.save(graph_driver)
-    await entity_node_2.save(graph_driver)
-    await entity_node_3.save(graph_driver)
-
-    # Search for entity nodes
-    search_filters = SearchFilters(node_labels=['Entity'])
-    nodes = (
-        await get_relevant_nodes(
-            graph_driver,
-            [entity_node_1],
-            search_filters,
-            min_score=0.9,
-        )
-    )[0]
-    assert len(nodes) == 2
-    assert set({node.name for node in nodes}) == {entity_node_1.name, entity_node_3.name}
-
-
 @pytest.mark.asyncio
-async def test_get_relevant_edges_and_invalidation_candidates(
-    graph_driver, mock_embedder, mock_llm_client, mock_cross_encoder_client
-):
-    if graph_driver.provider == GraphProvider.FALKORDB:
-        pytest.skip('Skipping as tests fail on Falkordb')
-
-    graphiti = Graphiti(
-        graph_driver=graph_driver,
-        llm_client=mock_llm_client,
-        embedder=mock_embedder,
-        cross_encoder=mock_cross_encoder_client,
-    )
-    await graphiti.build_indices_and_constraints()
-
-    # Create entity nodes
-    entity_node_1 = EntityNode(
-        name='test_entity_1',
-        summary='test_entity_1',
-        labels=[],
-        created_at=datetime.now(),
-        group_id=group_id,
-    )
-    await entity_node_1.generate_name_embedding(mock_embedder)
-    entity_node_2 = EntityNode(
-        name='test_entity_2',
-        summary='test_entity_2',
-        labels=[],
-        created_at=datetime.now(),
-        group_id=group_id,
-    )
-    await entity_node_2.generate_name_embedding(mock_embedder)
-    entity_node_3 = EntityNode(
-        name='test_entity_3',
-        summary='test_entity_3',
-        labels=[],
-        created_at=datetime.now(),
-        group_id=group_id,
-    )
-    await entity_node_3.generate_name_embedding(mock_embedder)
-
-    now = datetime.now()
-    created_at = now
-    expired_at = now + timedelta(days=6)
-    valid_at = now + timedelta(days=2)
-    invalid_at = now + timedelta(days=4)
-
-    # Create entity edges
-    entity_edge_1 = EntityEdge(
-        source_node_uuid=entity_node_1.uuid,
-        target_node_uuid=entity_node_2.uuid,
-        name='RELATES_TO',
-        fact='Alice',
-        created_at=created_at,
-        expired_at=expired_at,
-        valid_at=valid_at,
-        invalid_at=invalid_at,
-        group_id=group_id,
-    )
-    await entity_edge_1.generate_embedding(mock_embedder)
-    entity_edge_2 = EntityEdge(
-        source_node_uuid=entity_node_2.uuid,
-        target_node_uuid=entity_node_3.uuid,
-        name='RELATES_TO',
-        fact='Bob',
-        created_at=created_at,
-        expired_at=expired_at,
-        valid_at=valid_at,
-        invalid_at=invalid_at,
-        group_id=group_id,
-    )
-    await entity_edge_2.generate_embedding(mock_embedder)
-    entity_edge_3 = EntityEdge(
-        source_node_uuid=entity_node_1.uuid,
-        target_node_uuid=entity_node_3.uuid,
-        name='RELATES_TO',
-        fact='Alice',
-        created_at=created_at,
-        expired_at=expired_at,
-        valid_at=valid_at,
-        invalid_at=invalid_at,
-        group_id=group_id,
-    )
-    await entity_edge_3.generate_embedding(mock_embedder)
-
-    # Save the graph
-    await entity_node_1.save(graph_driver)
-    await entity_node_2.save(graph_driver)
-    await entity_node_3.save(graph_driver)
-    await entity_edge_1.save(graph_driver)
-    await entity_edge_2.save(graph_driver)
-    await entity_edge_3.save(graph_driver)
-
-    # Search for entity nodes
-    search_filters = SearchFilters(
-        node_labels=['Entity'],
-        edge_types=['RELATES_TO'],
-        created_at=[
-            [DateFilter(date=created_at, comparison_operator=ComparisonOperator.equals)],
-        ],
-        expired_at=[
-            [DateFilter(date=now, comparison_operator=ComparisonOperator.not_equals)],
-        ],
-        valid_at=[
-            [
-                DateFilter(
-                    date=now + timedelta(days=1),
-                    comparison_operator=ComparisonOperator.greater_than_equal,
-                )
-            ],
-            [
-                DateFilter(
-                    date=now + timedelta(days=3),
-                    comparison_operator=ComparisonOperator.less_than_equal,
-                )
-            ],
-        ],
-        invalid_at=[
-            [
-                DateFilter(
-                    date=now + timedelta(days=3),
-                    comparison_operator=ComparisonOperator.greater_than,
-                )
-            ],
-            [
-                DateFilter(
-                    date=now + timedelta(days=5), comparison_operator=ComparisonOperator.less_than
-                )
-            ],
-        ],
-    )
-    edges = (
-        await get_relevant_edges(
-            graph_driver,
-            [entity_edge_1],
-            search_filters,
-            min_score=0.9,
-        )
-    )[0]
-    assert len(edges) == 1
-    assert set({edge.name for edge in edges}) == {entity_edge_1.name}
-
-    edges = (
-        await get_edge_invalidation_candidates(
-            graph_driver,
-            [entity_edge_1],
-            search_filters,
-            min_score=0.9,
-        )
-    )[0]
-    assert len(edges) == 2
-    assert set({edge.name for edge in edges}) == {entity_edge_1.name, entity_edge_3.name}
-
-
 @pytest.mark.asyncio
 async def test_node_distance_reranker(graph_driver, mock_embedder):
-    if graph_driver.provider == GraphProvider.FALKORDB:
-        pytest.skip('Skipping as tests fail on Falkordb')
-
     # Create entity nodes
     entity_node_1 = EntityNode(
         name='test_entity_1',
@@ -2402,15 +2343,15 @@ async def test_node_distance_reranker(graph_driver, mock_embedder):
     await entity_edge_1.generate_embedding(mock_embedder)
 
     # Save the graph
-    await entity_node_1.save(graph_driver)
-    await entity_node_2.save(graph_driver)
-    await entity_node_3.save(graph_driver)
-    await entity_edge_1.save(graph_driver)
+    await graph_driver.entity_node_ops.save(graph_driver, entity_node_1)
+    await graph_driver.entity_node_ops.save(graph_driver, entity_node_2)
+    await graph_driver.entity_node_ops.save(graph_driver, entity_node_3)
+    await graph_driver.entity_edge_ops.save(graph_driver, entity_edge_1)
 
     # Test reranker
     reranked_uuids, reranked_scores = await node_distance_reranker(
         graph_driver,
-        [entity_node_2.uuid, entity_node_3.uuid],
+        [entity_node_3.uuid, entity_node_2.uuid],
         entity_node_1.uuid,
     )
     uuid_to_name = {
@@ -2464,10 +2405,10 @@ async def test_episode_mentions_reranker(graph_driver, mock_embedder):
     )
 
     # Save the graph
-    await entity_node_1.save(graph_driver)
-    await entity_node_2.save(graph_driver)
-    await episodic_node_1.save(graph_driver)
-    await episodic_edge_1.save(graph_driver)
+    await graph_driver.entity_node_ops.save(graph_driver, entity_node_1)
+    await graph_driver.entity_node_ops.save(graph_driver, entity_node_2)
+    await graph_driver.episode_node_ops.save(graph_driver, episodic_node_1)
+    await graph_driver.episodic_edge_ops.save(graph_driver, episodic_edge_1)
 
     # Test reranker
     reranked_uuids, reranked_scores = await episode_mentions_reranker(
@@ -2510,9 +2451,9 @@ async def test_get_embeddings_for_edges(graph_driver, mock_embedder):
     await entity_edge_1.generate_embedding(mock_embedder)
 
     # Save the graph
-    await entity_node_1.save(graph_driver)
-    await entity_node_2.save(graph_driver)
-    await entity_edge_1.save(graph_driver)
+    await graph_driver.entity_node_ops.save(graph_driver, entity_node_1)
+    await graph_driver.entity_node_ops.save(graph_driver, entity_node_2)
+    await graph_driver.entity_edge_ops.save(graph_driver, entity_edge_1)
 
     # Get embeddings for edges
     embeddings = await get_embeddings_for_edges(graph_driver, [entity_edge_1])
@@ -2533,7 +2474,7 @@ async def test_get_embeddings_for_nodes(graph_driver, mock_embedder):
     await entity_node_1.generate_name_embedding(mock_embedder)
 
     # Save the graph
-    await entity_node_1.save(graph_driver)
+    await graph_driver.entity_node_ops.save(graph_driver, entity_node_1)
 
     # Get embeddings for edges
     embeddings = await get_embeddings_for_nodes(graph_driver, [entity_node_1])
@@ -2554,7 +2495,7 @@ async def test_get_embeddings_for_communities(graph_driver, mock_embedder):
     await community_node_1.generate_name_embedding(mock_embedder)
 
     # Save the graph
-    await community_node_1.save(graph_driver)
+    await graph_driver.community_node_ops.save(graph_driver, community_node_1)
 
     # Get embeddings for communities
     embeddings = await get_embeddings_for_communities(graph_driver, [community_node_1])

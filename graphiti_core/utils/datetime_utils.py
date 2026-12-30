@@ -14,12 +14,12 @@ See the License for the specific language governing permissions and
 limitations under the License.
 """
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 
 def utc_now() -> datetime:
     """Returns the current UTC datetime with timezone information."""
-    return datetime.now(timezone.utc)
+    return datetime.now(UTC)
 
 
 def ensure_utc(dt: datetime | None) -> datetime | None:
@@ -34,10 +34,10 @@ def ensure_utc(dt: datetime | None) -> datetime | None:
 
     if dt.tzinfo is None:
         # If datetime is naive, assume it's UTC
-        return dt.replace(tzinfo=timezone.utc)
-    elif dt.tzinfo != timezone.utc:
+        return dt.replace(tzinfo=UTC)
+    elif dt.tzinfo != UTC:
         # If datetime has a different timezone, convert to UTC
-        return dt.astimezone(timezone.utc)
+        return dt.astimezone(UTC)
 
     return dt
 

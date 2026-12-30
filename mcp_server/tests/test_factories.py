@@ -15,6 +15,7 @@ from graphiti_core.llm_client.openai_generic_client import OpenAIGenericClient
 
 from config.schema import (
     AzureOpenAIProviderConfig,
+    GroqProviderConfig,
     LLMConfig,
     LLMProvidersConfig,
     OpenAIProviderConfig,
@@ -96,6 +97,18 @@ class TestLLMClientFactoryRouting:
         assert isinstance(client, OpenAIGenericClient)
         assert client.structured_output_mode == 'json_object'
 
+    def test_groq_uses_generic_client_with_json_object(self):
+        config = LLMConfig(
+            provider='groq',
+            model='llama-3.3-70b-versatile',
+            providers=LLMProvidersConfig(groq=GroqProviderConfig(api_key='test-key')),
+        )
+
+        client = LLMClientFactory.create(config)
+
+        assert isinstance(client, OpenAIGenericClient)
+        assert client.structured_output_mode == 'json_object'
+
 
 class TestLLMClientReasoningEffort:
     """The OpenAI factory selects reasoning effort by model family."""
@@ -140,7 +153,7 @@ class TestReasoningEffortForModel:
             ('gpt-5-mini', 'minimal'),
             ('gpt-5-nano', 'minimal'),
             ('gpt-5-2025-08-07', 'minimal'),
-            ('o1', 'minimal'),
+            ('o1', None),
             ('o3', 'minimal'),
             ('o3-mini', 'minimal'),
             ('gpt-4.1', None),

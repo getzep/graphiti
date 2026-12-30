@@ -24,8 +24,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from graphiti_core.edges import HasEpisodeEdge, NextEpisodeEdge
-from graphiti_core.errors import ChangeSetRejected, NodeNotFoundError, UnitExpiredError
+from graphiti_core.errors import NodeNotFoundError, UnitExpiredError
 from graphiti_core.ingestion.change_set import (
     AddEpisodesToEdge,
     ChangeSet,
@@ -48,7 +47,13 @@ from tests.ingestion.ingestion_fixtures import (
     Z,
     make_edge,
     make_node,
+    slow_reader,
 )
+
+
+class HookRejected(Exception):
+    pass
+
 
 TYPED = pytest.mark.parametrize('typed', [False, True], ids=['untyped', 'typed'])
 
@@ -644,20 +649,23 @@ async def test_c7_an_edge_with_no_new_candidate_makes_no_model_call(monkeypatch)
 # --- C7a to C7c ------------------------------------------------------------------
 
 
-def record_saga_writes(monkeypatch) -> list[tuple[str, str | None]]:
+def record_saga_writes(monkeypatch, harness: Harness) -> list[tuple[str, str | None]]:
     """Record each saga write. A read of a saga node by UUID finds no node."""
     saved: list[tuple[str, str | None]] = []
+    driver = harness.clients.driver
 
-    async def save_edge(self, driver):
-        saved.append((type(self).__name__, self.uuid))
+    async def save_edge(_driver, edge):
+        saved.append((type(edge).__name__, edge.uuid))
 
-    async def save_saga(self, driver):
-        saved.append(('SagaNode', self.last_episode_uuid))
+    async def save_saga(_driver, saga):
+        saved.append(('SagaNode', saga.last_episode_uuid))
 
-    monkeypatch.setattr(NextEpisodeEdge, 'save', save_edge)
-    monkeypatch.setattr(HasEpisodeEdge, 'save', save_edge)
-    monkeypatch.setattr(SagaNode, 'save', save_saga)
-    monkeypatch.setattr(SagaNode, 'get_by_uuid', AsyncMock(side_effect=NodeNotFoundError('saga')))
+    monkeypatch.setattr(driver.next_episode_edge_ops, 'save', save_edge)
+    monkeypatch.setattr(driver.has_episode_edge_ops, 'save', save_edge)
+    monkeypatch.setattr(driver.saga_node_ops, 'save', save_saga)
+    monkeypatch.setattr(
+        driver.saga_node_ops, 'get_by_uuid', AsyncMock(side_effect=NodeNotFoundError('saga'))
+    )
     return saved
 
 
@@ -666,7 +674,7 @@ async def test_c7a_saga_links_are_in_the_final_change_set(monkeypatch):
     saga_node = SagaNode(uuid='saga1', name='thread', group_id=GROUP)
     h.graphiti._find_saga = AsyncMock(return_value=saga_node)
     h.graphiti._saga_get_previous_episode_uuid = AsyncMock(return_value='ep0')
-    saved = record_saga_writes(monkeypatch)
+    saved = record_saga_writes(monkeypatch, h)
 
     unit = await h.admit('u1')
     change_set = await h.analyze(unit)
@@ -698,7 +706,7 @@ async def test_c7a_new_saga_is_written_in_the_apply_and_not_before(monkeypatch):
     h.graphiti._saga_get_previous_episode_uuid = AsyncMock(
         side_effect=AssertionError('a new saga has no previous episode')
     )
-    saved = record_saga_writes(monkeypatch)
+    saved = record_saga_writes(monkeypatch, h)
     real_save_final = h.store.save_final
 
     async def save_final(*args):
@@ -726,18 +734,18 @@ async def test_c7a_new_saga_is_written_in_the_apply_and_not_before(monkeypatch):
 
 async def test_c7a_rejected_unit_leaves_no_saga_node(monkeypatch):
     async def reject(change_set: ChangeSet) -> ChangeSet:
-        raise ChangeSetRejected('policy')
+        raise HookRejected('policy')
 
     h = Harness(monkeypatch, before_commit_write=reject)
     h.graphiti._find_saga = AsyncMock(return_value=None)
-    saved = record_saga_writes(monkeypatch)
+    saved = record_saga_writes(monkeypatch, h)
     h.graphiti._get_or_create_saga = AsyncMock(
         side_effect=lambda *args, **kwargs: saved.append(('created before the hook', None))
     )
     unit = await h.admit('u1')
     change_set = await h.analyze(unit)
 
-    with pytest.raises(ChangeSetRejected):
+    with pytest.raises(HookRejected):
         await h.commit(unit, change_set, saga='thread')
 
     assert saved == []
@@ -749,7 +757,7 @@ async def test_c7a_saga_object_that_is_not_in_the_graph_is_saved_as_in_serial_in
 ):
     h = Harness(monkeypatch)
     h.graphiti._saga_get_previous_episode_uuid = AsyncMock(return_value=None)
-    saved = record_saga_writes(monkeypatch)
+    saved = record_saga_writes(monkeypatch, h)
     saga_node = SagaNode(uuid='saga-object', name='thread', group_id=GROUP)
 
     unit = await h.admit('u1')
@@ -781,17 +789,19 @@ async def test_c7a_append_keeps_the_stored_fields_of_the_saga_node(monkeypatch, 
     )
     saved_nodes: list[SagaNode] = []
 
-    async def save_edge(self, driver):
+    async def save_edge(_driver, _edge):
         return None
 
-    async def save_saga(self, driver):
-        saved_nodes.append(self.model_copy())
+    async def save_saga(_driver, saga):
+        saved_nodes.append(saga.model_copy())
 
-    monkeypatch.setattr(NextEpisodeEdge, 'save', save_edge)
-    monkeypatch.setattr(HasEpisodeEdge, 'save', save_edge)
-    monkeypatch.setattr(SagaNode, 'save', save_saga)
+    monkeypatch.setattr(h.clients.driver.next_episode_edge_ops, 'save', save_edge)
+    monkeypatch.setattr(h.clients.driver.has_episode_edge_ops, 'save', save_edge)
+    monkeypatch.setattr(h.clients.driver.saga_node_ops, 'save', save_saga)
     monkeypatch.setattr(
-        SagaNode, 'get_by_uuid', AsyncMock(side_effect=lambda driver, uuid: stored.model_copy())
+        h.clients.driver.saga_node_ops,
+        'get_by_uuid',
+        AsyncMock(side_effect=lambda _driver, uuid, group_id: stored.model_copy()),
     )
     # The lookup by name returns no summary field, as the query of `_find_saga` does.
     h.graphiti._find_saga = AsyncMock(
@@ -842,13 +852,13 @@ async def test_c7b_hook_output_is_the_stored_final_change_set(monkeypatch):
 async def test_c7b_hook_can_reject_the_change_set(monkeypatch):
     async def reject(change_set: ChangeSet) -> ChangeSet:
         if change_set.unit_id == 'u1':
-            raise ChangeSetRejected('not permitted')
+            raise HookRejected('not permitted')
         return change_set
 
     h = Harness(monkeypatch, before_commit_write=reject)
     unit_1 = await h.admit('u1')
     change_set_1 = await h.analyze(unit_1, create_nodes=[make_node('a1', 'Acme')])
-    with pytest.raises(ChangeSetRejected):
+    with pytest.raises(HookRejected):
         await h.commit(unit_1, change_set_1)
 
     assert h.store._groups[GROUP].units[unit_1.seq].status == STATUS_FAILED
@@ -975,16 +985,8 @@ async def test_c9_check_of_the_turn_renews_the_deadline_before_a_write(monkeypat
     change_set = await h.analyze(unit, create_nodes=[make_node('a1', 'Acme')])
     lease = UnitLease(h.store, h.config, GROUP, unit.seq, clock=clock)
 
-    class SlowReader:
-        def __getattr__(self, name):
-            return getattr(h.graph, name)
-
-        async def node_candidates(self, nodes, identity_properties=None):
-            clock.advance(27.0)
-            return await h.graph.node_candidates(nodes, identity_properties)
-
     # The unit has the turn. The heartbeat with its fence gives the write a new deadline.
-    await h.commit(unit, change_set, lease=lease, reader=SlowReader())
+    await h.commit(unit, change_set, lease=lease, reader=slow_reader(h, clock, 27.0))
 
     assert set(h.graph.nodes) == {'a1'}
     assert lease.fence == 1
@@ -997,21 +999,11 @@ async def test_c9_no_write_starts_after_the_local_deadline(monkeypatch):
     change_set = await h.analyze(unit, create_nodes=[make_node('a1', 'Acme')])
     lease = UnitLease(h.store, h.config, GROUP, unit.seq, clock=clock)
 
-    class SlowReader:
-        """The repair takes more time than the lease."""
-
-        def __getattr__(self, name):
-            return getattr(h.graph, name)
-
-        async def node_candidates(self, nodes, identity_properties=None):
-            clock.advance(27.0)
-            return await h.graph.node_candidates(nodes, identity_properties)
-
     # The store gives no answer to the check of the turn before the write. The local
     # deadline then stops the write.
     monkeypatch.setattr(h.store, 'heartbeat', AsyncMock(side_effect=RuntimeError('no answer')))
     with pytest.raises(UnitExpiredError):
-        await h.commit(unit, change_set, lease=lease, reader=SlowReader())
+        await h.commit(unit, change_set, lease=lease, reader=slow_reader(h, clock, 27.0))
 
     assert 'write:bulk' not in h.graph.log
     assert h.graph.nodes == {}

@@ -36,10 +36,11 @@ that `ruff` already enforces.
 - Side effects outside `graphiti_core/driver`, `graphiti_core/cross_encoder`,
   and `graphiti_core/utils`. Other modules are pure helpers.
 - A change to a Cypher query that works on Neo4j only. The drivers for
-  FalkorDB and Neptune must keep working.
+  FalkorDB, Neptune, and Relate must keep working.
 - A change to the bi-temporal fields (`valid_at`, `invalid_at`, `created_at`,
   `expired_at`) that breaks the ordering rules.
-- A Pydantic model in `graphiti_core/models` without explicit type hints.
+- A Pydantic model in `graphiti_core/nodes.py` or `graphiti_core/edges.py`
+  without explicit type hints.
 - An async function that blocks the event loop.
 
 ### Do not flag

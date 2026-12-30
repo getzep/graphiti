@@ -23,7 +23,7 @@ jobs:
         id: setup-python
         uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with:
-          python-version: "3.10"
+          python-version: "3.11"
       - name: Install uv
         uses: astral-sh/setup-uv@caf0cab7a618c569241d31dcd442f54681755d39 # v3
         with:
@@ -33,14 +33,30 @@ jobs:
       - name: Run Pyright for graphiti-core
         shell: bash
         run: |
-          uv run pyright ./graphiti_core
+          uv run pyright
       - name: Install graph-service dependencies
         shell: bash
         run: |
           cd server
           uv sync --all-extras
+      - name: Install checkout graphiti-core
+        working-directory: server
+        run: uv pip install -e "..[falkordb]"
+      - name: Verify checkout graphiti-core
+        working-directory: server
+        env:
+          UV_NO_SYNC: "1"
+        run: >-
+          uv run --frozen --no-sync python -c "import graphiti_core, importlib.metadata, pathlib, sys;
+          path = pathlib.Path(graphiti_core.__file__).resolve();
+          root = pathlib.Path('$GITHUB_WORKSPACE/graphiti_core').resolve();
+          print('graphiti_core.__file__=' + str(path));
+          print('graphiti-core version=' + importlib.metadata.version('graphiti-core'));
+          sys.exit(0 if path.is_relative_to(root) else 1)"
       - name: Run Pyright for graph-service
         shell: bash
+        env:
+          UV_NO_SYNC: "1"
         run: |
           cd server
-          uv run pyright .
+          uv run --frozen --no-sync pyright .

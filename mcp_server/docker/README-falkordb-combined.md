@@ -22,7 +22,6 @@ Both services are managed by a startup script that launches FalkorDB as a daemon
 OPENAI_API_KEY=your_openai_api_key
 
 # Optional
-GRAPHITI_GROUP_ID=main
 SEMAPHORE_LIMIT=10
 FALKORDB_PASSWORD=
 ```
@@ -47,7 +46,6 @@ docker run -d \
   -p 3000:3000 \
   -p 8000:8000 \
   -e OPENAI_API_KEY=your_key \
-  -e GRAPHITI_GROUP_ID=main \
   -v falkordb_data:/var/lib/falkordb/data \
   zepai/graphiti-falkordb:latest
 ```
@@ -63,13 +61,13 @@ docker compose -f docker/docker-compose.yml build
 ### Build with Specific Graphiti Version
 
 ```bash
-GRAPHITI_CORE_VERSION=0.32.0 docker compose -f docker/docker-compose.yml build
+GRAPHITI_CORE_VERSION=1.0.1 docker compose -f docker/docker-compose.yml build
 ```
 
 ### Build Arguments
 
-- `GRAPHITI_CORE_VERSION`: Version of graphiti-core package (default: 0.32.0)
-- `MCP_SERVER_VERSION`: MCP server version tag (default: 1.0.0rc0)
+- `GRAPHITI_CORE_VERSION`: Version of graphiti-core package (default: 1.0.1)
+- `MCP_SERVER_VERSION`: MCP server version tag (default: 2.0.0)
 - `BUILD_DATE`: Build timestamp
 - `VCS_REF`: Git commit hash
 
@@ -84,7 +82,6 @@ All environment variables from the standard MCP server are supported:
 
 **Optional:**
 - `BROWSER`: Enable FalkorDB Browser web UI on port 3000 (default: "1", set to "0" to disable)
-- `GRAPHITI_GROUP_ID`: Namespace for graph data (default: "main")
 - `SEMAPHORE_LIMIT`: Concurrency limit for episode processing (default: 10)
 - `FALKORDB_PASSWORD`: Password for FalkorDB (optional)
 - `FALKORDB_DATABASE`: FalkorDB database name (default: "default_db")
@@ -173,9 +170,8 @@ The startup script launches FalkorDB as a background daemon, waits for it to be 
 /app/mcp/                    # MCP server application
 ├── main.py
 ├── src/
-├── config/
-│   └── config.yaml          # FalkorDB-specific configuration
-└── .graphiti-core-version   # Installed version info
+└── config/
+    └── config.yaml          # FalkorDB-specific configuration
 
 /var/lib/falkordb/data/      # Persistent graph storage
 /var/lib/falkordb/browser/   # FalkorDB Browser web UI
