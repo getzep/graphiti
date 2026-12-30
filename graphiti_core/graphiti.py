@@ -2376,26 +2376,6 @@ class Graphiti:
         episode = await get_episode_by_uuid(driver, episode_uuid, group_id=group_id)
         group_id = episode.group_id
 
-        # Find edges mentioned by the episode
-        edges = [
-            edge
-            for edge in await driver.entity_edge_ops.get_by_uuids(
-                driver, episode.entity_edges, group_id=group_id
-            )
-            if edge.group_id == group_id
-        ]
-
-        # Keep edges that other episodes also support.
-        edges_to_delete: list[EntityEdge] = []
-        edges_to_update: list[EntityEdge] = []
-        for edge in edges:
-            if episode.uuid in edge.episodes:
-                edge.episodes = [uuid for uuid in edge.episodes if uuid != episode.uuid]
-                if edge.episodes:
-                    edges_to_update.append(edge)
-                else:
-                    edges_to_delete.append(edge)
-
         # Find nodes mentioned by the episode
         nodes = [
             node
@@ -2411,20 +2391,20 @@ class Graphiti:
             if episode_count == 1:
                 nodes_to_delete.append(node)
 
-        deleted_node_uuids = {node.uuid for node in nodes_to_delete}
+        # add_episode may write to the group while this method runs. Each of the next two
+        # statements reads again what it changes, so a fact that another episode now supports,
+        # and an entity that another episode now mentions, are kept (#2159).
+
+        # Keep the facts that other episodes also support.
+        await driver.entity_edge_ops.remove_episode_from_edges(
+            driver, episode.entity_edges, episode.uuid, group_id
+        )
+        deleted_node_uuids = set(
+            await driver.entity_node_ops.delete_mentioned_only_by(
+                driver, [node.uuid for node in nodes_to_delete], episode.uuid, group_id
+            )
+        )
         surviving_nodes = [node for node in nodes if node.uuid not in deleted_node_uuids]
-
-        for edge in edges_to_update:
-            edge_ops = driver.entity_edge_ops
-            await edge_ops.load_embeddings(driver, edge, edge.group_id)
-            await edge_ops.save(driver, edge)
-
-        await driver.entity_edge_ops.delete_by_uuids(
-            driver, [edge.uuid for edge in edges_to_delete], group_id
-        )
-        await driver.entity_node_ops.delete_by_uuids(
-            driver, [node.uuid for node in nodes_to_delete], group_id
-        )
         await driver.episode_node_ops.delete(driver, episode)
 
         async def rebuild_node_summary(node: EntityNode) -> None:
