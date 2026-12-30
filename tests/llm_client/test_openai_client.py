@@ -1,3 +1,8 @@
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, MagicMock
+
+import httpx
+import openai
 import pytest
 from pydantic import BaseModel
 
@@ -11,6 +16,7 @@ from graphiti_core.llm_client.openai_base_client import (
     BaseOpenAIClient,
 )
 from graphiti_core.llm_client.openai_client import OpenAIClient
+from graphiti_core.prompts.models import Message
 from tests.llm_client.openai_fakes import DummyChat, DummyResponses
 
 
@@ -285,3 +291,62 @@ async def test_create_completion_keeps_temperature_for_non_reasoning_model():
 
     call_args = dummy.chat.completions.create_calls[0]
     assert call_args['temperature'] == 0.4
+
+
+def _client_with_parse(parse: AsyncMock) -> OpenAIClient:
+    dummy = DummyOpenAIClient()
+    dummy.responses.parse = parse
+    return OpenAIClient(config=LLMConfig(api_key='x'), client=dummy)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ('status_code', 'sent'),
+    [(code, [2]) for code in (400, 401, 403, 404, 422)]
+    + [(code, [2, 3, 4]) for code in (408, 409)],
+)
+async def test_status_error_attempts(status_code, sent):
+    request = httpx.Request('POST', 'https://api.openai.com/v1/responses')
+    error = openai.APIStatusError(
+        'rejected', response=httpx.Response(status_code, request=request), body=None
+    )
+    sent_per_call = []
+
+    async def reject(**kwargs):
+        sent_per_call.append(len(kwargs['input']))
+        raise error
+
+    parse = AsyncMock(side_effect=reject)
+    client = _client_with_parse(parse)
+    tracer = MagicMock()
+    client.set_tracer(tracer)
+    span = tracer.start_span.return_value.__enter__.return_value
+    messages = [Message(role='system', content='s'), Message(role='user', content='u')]
+
+    with pytest.raises(openai.APIStatusError) as exc_info:
+        await client.generate_response(messages, response_model=DummyResponseModel)
+
+    assert exc_info.value is error
+    # Each retry sends one more message than the attempt before it.
+    assert sent_per_call == sent
+    span.set_status.assert_called_once_with('error', str(error))
+    span.record_exception.assert_called_once_with(error)
+
+
+@pytest.mark.asyncio
+async def test_invalid_model_output_is_still_retried():
+    parse = AsyncMock(
+        side_effect=[
+            SimpleNamespace(output_text='not json'),
+            SimpleNamespace(output_text='{"foo": "bar"}'),
+        ]
+    )
+    messages = [Message(role='system', content='s'), Message(role='user', content='u')]
+
+    result = await _client_with_parse(parse).generate_response(
+        messages, response_model=DummyResponseModel
+    )
+
+    assert result == {'foo': 'bar'}
+    assert parse.call_count == 2
+    assert len(parse.call_args.kwargs['input']) == 3
