@@ -126,6 +126,12 @@ DATA_DIR=/var/lib/falkordb/data
 # --appendonly yes would skip the RDB and come up empty, so start it without AOF
 # and turn AOF on at runtime, which writes the loaded data into the new AOF.
 MIGRATE_RDB_TO_AOF=0
+manifest="$DATA_DIR/appendonlydir/appendonly.aof.manifest"
+if [ -d "$DATA_DIR/appendonlydir" ] && [ -f "$DATA_DIR/dump.rdb" ] &&
+   ! grep -q ' type b$' "$manifest" 2>/dev/null; then
+  echo "Incomplete AOF migration. Stop and restore the volume from backup before retrying." >&2
+  exit 1
+fi
 if [ -d "$DATA_DIR/appendonlydir" ] || [ ! -f "$DATA_DIR/dump.rdb" ]; then
   APPENDONLY=yes
 else
@@ -154,11 +160,18 @@ echo "FalkorDB is ready!"
 
 if [ "$MIGRATE_RDB_TO_AOF" = "1" ]; then
   echo "Found dump.rdb without an AOF, enabling AOF from the loaded data..."
-  redis-cli -h localhost -p 6379 config set appendonly yes > /dev/null
-  # Done once the rewrite has finished and written the AOF manifest
-  until [ -z "$(redis-cli -h localhost -p 6379 info persistence | tr -d '\r' \
-      | grep -E '^aof_rewrite_(in_progress|scheduled):1$')" ] \
-    && ls "$DATA_DIR"/appendonlydir/*.manifest > /dev/null 2>&1; do
+  redis-cli -e config set appendonly yes
+  while true; do
+    persistence=$(redis-cli -e info persistence | tr -d '\r')
+    if grep -q '^aof_last_bgrewrite_status:err$' <<< "$persistence"; then
+      echo "AOF rewrite failed. Check available disk space and server logs." >&2
+      exit 1
+    fi
+    if grep -q '^aof_rewrite_in_progress:0$' <<< "$persistence" &&
+       grep -q '^aof_rewrite_scheduled:0$' <<< "$persistence" &&
+       grep -q ' type b$' "$manifest" 2>/dev/null; then
+      break
+    fi
     sleep 1
   done
   echo "AOF enabled."

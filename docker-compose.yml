@@ -49,6 +49,18 @@ services:
 
   falkordb:
     image: falkordb/falkordb:latest
+    # Redis skips the snapshot if AOF is enabled before the first rewrite.
+    entrypoint:
+      - /bin/sh
+      - -ec
+      - |
+        data=/var/lib/falkordb/data
+        if [ -f "$$data/dump.rdb" ] && [ "$$REDIS_ARGS" = "--appendonly yes" ] &&
+           ! grep -q ' type b$$' "$$data/appendonlydir/appendonly.aof.manifest" 2>/dev/null; then
+          echo "Snapshot without an AOF base. Back up the volume and migrate with REDIS_ARGS= as described in mcp_server/docker/README.md." >&2
+          exit 1
+        fi
+        exec /var/lib/falkordb/bin/run.sh
     profiles: ["falkordb"]
     ports:
       - "127.0.0.1:6379:6379"
