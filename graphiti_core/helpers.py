@@ -118,7 +118,11 @@ def default_edge_type_map(
 
 def lucene_sanitize(query: str) -> str:
     # Escape special characters from a query before passing into Lucene
-    # + - && || ! ( ) { } [ ] ^ " ~ * ? : \ /
+    # + - && || ! ( ) { } [ ] ^ " ~ * ? : \ / and the boolean operators AND,
+    # OR and NOT. Lucene only treats the uppercase spellings as operators, and
+    # only special characters can be backslash-escaped, so whole-word uppercase
+    # operators are wrapped in quotes to search for the literal word. Quoted
+    # phrases are left alone.
     escape_map = str.maketrans(
         {
             '+': r'\+',
@@ -140,17 +144,18 @@ def lucene_sanitize(query: str) -> str:
             ':': r'\:',
             '\\': r'\\',
             '/': r'\/',
-            'O': r'\O',
-            'R': r'\R',
-            'N': r'\N',
-            'T': r'\T',
-            'A': r'\A',
-            'D': r'\D',
         }
     )
 
-    sanitized = query.translate(escape_map)
-    return sanitized
+    parts = query.split('"')
+    for index, part in enumerate(parts):
+        parts[index] = part.translate(escape_map)
+        if index % 2 == 0:
+            parts[index] = _BOOLEAN_OPERATOR_RE.sub(r'"\1"', parts[index])
+    return r'\"'.join(parts)
+
+
+_BOOLEAN_OPERATOR_RE = re.compile(r'\b(AND|OR|NOT)\b')
 
 
 def normalize_l2(embedding: list[float]) -> NDArray:
@@ -164,26 +169,13 @@ async def semaphore_gather(
     *coroutines: Coroutine,
     max_coroutines: int | None = None,
 ) -> list[Any]:
-    """Run bounded concurrent work, settling owned coroutines before returning an error."""
     semaphore = asyncio.Semaphore(max_coroutines or DEFAULT_SEMAPHORE_LIMIT)
 
     async def _wrap_coroutine(coroutine):
         async with semaphore:
             return await coroutine
 
-    tasks = [asyncio.create_task(_wrap_coroutine(coroutine)) for coroutine in coroutines]
-    try:
-        return await asyncio.gather(*tasks)
-    except BaseException:
-        # gather() does not cancel siblings when one child fails or is cancelled.
-        for task in tasks:
-            task.cancel()
-        await asyncio.gather(*tasks, return_exceptions=True)
-        raise
-    finally:
-        # Wrappers cancelled before acquiring a slot never await their inputs.
-        for coroutine in coroutines:
-            coroutine.close()
+    return await asyncio.gather(*(_wrap_coroutine(coroutine) for coroutine in coroutines))
 
 
 def validate_group_id(group_id: str | None) -> bool:
@@ -206,7 +198,7 @@ def validate_group_id(group_id: str | None) -> bool:
 
     # Check if string contains only ASCII alphanumeric characters, dashes, or underscores
     # Pattern matches: letters (a-z, A-Z), digits (0-9), hyphens (-), and underscores (_)
-    if not re.fullmatch(r'[a-zA-Z0-9_-]+', group_id):
+    if not re.match(r'^[a-zA-Z0-9_-]+$', group_id):
         raise GroupIdValidationError(group_id)
 
     return True
@@ -248,7 +240,7 @@ def validate_node_labels(node_labels: list[str] | None) -> bool:
         return True
 
     invalid_labels = [
-        label for label in node_labels if not SAFE_CYPHER_IDENTIFIER_PATTERN.fullmatch(label)
+        label for label in node_labels if not SAFE_CYPHER_IDENTIFIER_PATTERN.match(label)
     ]
     if invalid_labels:
         raise NodeLabelValidationError(invalid_labels)
