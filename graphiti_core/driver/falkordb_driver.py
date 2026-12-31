@@ -252,8 +252,8 @@ class FalkorDriver(GraphDriver):
         return self._graph_ops
 
     def _get_graph(self, graph_name: str | None) -> FalkorGraph:
-        # FalkorDB requires a non-None database name for multi-tenant graphs; the default is "default_db"
-        if graph_name is None:
+        # FalkorDB requires a non-empty database name for multi-tenant graphs; the default is "default_db"
+        if not graph_name:
             graph_name = self._database
         return self.client.select_graph(graph_name)
 
@@ -327,6 +327,13 @@ class FalkorDriver(GraphDriver):
         Return a shallow copy that uses a different FalkorDB graph.
         The clone reuses the same FalkorDB connection.
         """
+        # An empty group_id must not become an empty graph name: falkordb-py's
+        # select_graph('') raises a misleading TypeError ("Expected a string
+        # parameter, but received <class 'str'>"). Fall back to the current
+        # database instead. See #1650.
+        if not database:
+            database = self._database
+
         if database == self._database:
             cloned = self
         elif database == self.default_group_id:
