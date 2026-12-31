@@ -9,16 +9,19 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from types import SimpleNamespace
 from typing import Any, cast
+from unittest.mock import AsyncMock
 
 import pytest
 from mcp.server.mcpserver.exceptions import ToolError
 
 import graphiti_mcp_server as server
+from config.schema import GraphitiConfig, RerankerConfig
 
 
 class FakeGraphitiService:
-    def __init__(self, client=None):
+    def __init__(self, client=None, config=None):
         self.client = client or SimpleNamespace()
+        self.config = config or GraphitiConfig()
 
     async def get_client(self):
         return self.client
@@ -53,6 +56,32 @@ GROUP_TOOLS = [
     ('clear_graph', {}, 'group_ids', []),
     ('clear_graph', {}, 'group_ids', ''),
 ]
+
+
+@pytest.mark.parametrize('tool_name', ['search_nodes', 'search_memory_facts'])
+@pytest.mark.parametrize(
+    ('reranker', 'center_node_uuid', 'expected'),
+    [
+        (RerankerConfig(provider='bge'), None, 'cross_encoder'),
+        (RerankerConfig(model='custom-model'), None, 'cross_encoder'),
+        (RerankerConfig(), None, 'rrf'),
+        (RerankerConfig(provider='bge'), 'center', 'node_distance'),
+    ],
+)
+async def test_search_selects_reranker(
+    tool_name, reranker, center_node_uuid, expected, monkeypatch
+):
+    search = AsyncMock(return_value=SimpleNamespace(nodes=[], edges=[]))
+    service = FakeGraphitiService(SimpleNamespace(search=search), GraphitiConfig(reranker=reranker))
+    monkeypatch.setattr(server, 'graphiti_service', service)
+
+    response = await getattr(server, tool_name)(
+        query='query', group_ids=['group-a'], center_node_uuid=center_node_uuid
+    )
+
+    assert not response.get('error')
+    assert search.await_args is not None
+    assert search.await_args.kwargs['reranker'] == expected
 
 
 @pytest.mark.asyncio

@@ -1,3 +1,4 @@
+import logging
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
@@ -9,7 +10,11 @@ from graphiti_core.nodes import EntityNode, EpisodeType, EpisodicNode
 from graphiti_core.utils import bulk_utils
 from graphiti_core.utils.bulk_utils import extract_nodes_and_edges_bulk
 from graphiti_core.utils.datetime_utils import utc_now
-from graphiti_core.utils.maintenance import combined_extraction, entity_type_hierarchy
+from graphiti_core.utils.maintenance import (
+    combined_extraction,
+    edge_operations,
+    entity_type_hierarchy,
+)
 from tests.llm_runtime_helpers import make_llm_runtime
 
 
@@ -492,6 +497,61 @@ def test_resolve_edge_pointers_keeps_original_self_edges():
     assert remapped_self_edge.target_node_uuid == 'alice'
 
 
+def test_resolve_edge_pointers_warns_when_dropping_collapsed_edge(caplog):
+    """Dropping an edge whose endpoints dedup merged must be visible at WARNING (#2359)."""
+    collapsing = EntityEdge(
+        uuid='edge-escrow',
+        name='HAS_METRIC',
+        fact="Aurelia Shipping's escrow deposit is $4.8M.",
+        group_id='group',
+        source_node_uuid='aurelia',
+        target_node_uuid='aurelia-escrow-deposit',
+        created_at=utc_now(),
+    )
+
+    with caplog.at_level(logging.WARNING, logger=bulk_utils.logger.name):
+        surviving = bulk_utils.resolve_edge_pointers(
+            [collapsing], {'aurelia-escrow-deposit': 'aurelia'}
+        )
+
+    assert surviving == []
+    warnings = [record for record in caplog.records if record.levelno == logging.WARNING]
+    assert len(warnings) == 1
+    message = warnings[0].getMessage()
+    assert 'HAS_METRIC' in message
+    assert 'edge-escrow' in message
+    assert 'aurelia' in message
+
+
+def test_resolve_edge_pointers_does_not_warn_for_kept_edges(caplog):
+    """Original self-edges and ordinary remaps are kept without a warning."""
+    created_at = utc_now()
+    self_edge = EntityEdge(
+        name='feels_happy',
+        fact='Alice feels happy',
+        group_id='group',
+        source_node_uuid='alice',
+        target_node_uuid='alice',
+        created_at=created_at,
+    )
+    remapped = EntityEdge(
+        name='knows',
+        fact='Alice knows Bob',
+        group_id='group',
+        source_node_uuid='alice-alias',
+        target_node_uuid='bob',
+        created_at=created_at,
+    )
+
+    with caplog.at_level(logging.WARNING, logger=bulk_utils.logger.name):
+        surviving = bulk_utils.resolve_edge_pointers(
+            [self_edge, remapped], {'alice-alias': 'alice'}
+        )
+
+    assert surviving == [self_edge, remapped]
+    assert not [record for record in caplog.records if record.levelno >= logging.WARNING]
+
+
 @pytest.mark.asyncio
 async def test_dedupe_edges_bulk_deduplicates_within_episode(monkeypatch):
     """Test that dedupe_edges_bulk correctly compares edges within the same episode.
@@ -585,6 +645,49 @@ async def test_dedupe_edges_bulk_deduplicates_within_episode(monkeypatch):
     for _, compared_against in comparisons_made:
         # Each edge should have access to all 3 edges as candidates
         assert len(compared_against) >= 2  # At least 2 others (self is filtered out)
+
+
+@pytest.mark.asyncio
+async def test_dedupe_edges_bulk_keeps_contradiction_across_candidate_lists(monkeypatch):
+    first = _make_episode('1')
+    second = _make_episode('2')
+    old = EntityEdge(
+        name='WORKS_FOR',
+        fact='Alex works for Acme as an engineer.',
+        group_id='group',
+        source_node_uuid='alex',
+        target_node_uuid='acme',
+        created_at=first.created_at,
+        valid_at=first.valid_at,
+        episodes=[first.uuid],
+    )
+    new = EntityEdge(
+        name='WORKS_FOR',
+        fact='Alex works for Acme as a manager.',
+        group_id='group',
+        source_node_uuid='alex',
+        target_node_uuid='acme',
+        created_at=second.created_at,
+        valid_at=second.valid_at,
+        episodes=[second.uuid],
+    )
+
+    async def respond(clients, prompt, context, **kwargs):
+        if context['new_edge'] == new.fact:
+            # The old edge appears at index 0 for duplicates and 1 for invalidation.
+            return {'duplicate_facts': [0], 'contradicted_facts': [1]}
+        return {'duplicate_facts': [], 'contradicted_facts': []}
+
+    monkeypatch.setattr(bulk_utils, 'create_entity_edge_embeddings', AsyncMock())
+    monkeypatch.setattr(edge_operations, 'generate_prompt_response', respond)
+    result = await bulk_utils.dedupe_edges_bulk(
+        _make_clients(), [[old], [new]], [(first, []), (second, [])], {}
+    )
+
+    assert result[first.uuid][0].uuid == old.uuid
+    assert result[second.uuid][0].uuid == new.uuid
+    assert old.episodes == [first.uuid]
+    assert new.episodes == [second.uuid]
 
 
 @pytest.mark.asyncio

@@ -41,6 +41,9 @@ from graphiti_core.utils.maintenance.dedup_helpers import (
     normalize_string_exact,
     promote_resolved_node,
 )
+from graphiti_core.utils.maintenance.edge_operations import (
+    coalesce_bulk_edge_updates as coalesce_bulk_edge_updates,
+)
 from graphiti_core.utils.maintenance.edge_operations import extract_edges, resolve_extracted_edge
 from graphiti_core.utils.maintenance.graph_data_operations import (
     EPISODE_WINDOW_LEN,
@@ -729,8 +732,10 @@ def resolve_edge_pointers(edges: list[E], uuid_map: dict[str, str]) -> list[E]:
         edge.target_node_uuid = uuid_map.get(target_uuid, target_uuid)
 
         if source_uuid != target_uuid and edge.source_node_uuid == edge.target_node_uuid:
-            logger.info(
-                'Dropping self-edge for node %s (endpoints resolved to the same node)',
+            logger.warning(
+                'Dropping %s edge %s for node %s: its two endpoints resolved to the same node',
+                edge.name if isinstance(edge, EntityEdge) else type(edge).__name__,
+                edge.uuid,
                 edge.source_node_uuid,
             )
             continue

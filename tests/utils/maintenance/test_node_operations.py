@@ -8,13 +8,14 @@ import pytest
 from pydantic import BaseModel, model_validator
 
 from graphiti_core.graphiti_types import GraphitiClients
-from graphiti_core.nodes import EntityNode, EpisodeType, EpisodicNode
+from graphiti_core.nodes import EntityNode, EpisodeType, EpisodicNode, get_entity_node_from_record
 from graphiti_core.prompts import (
     ChatPrompt,
     SystemMessage,
     UserMessage,
     default_chat_prompt_library,
 )
+from graphiti_core.prompts.extract_nodes import ExtractedEntity
 from graphiti_core.utils.datetime_utils import utc_now
 from graphiti_core.utils.maintenance.dedup_helpers import (
     DedupCandidateIndexes,
@@ -35,6 +36,7 @@ from graphiti_core.utils.maintenance.dedup_helpers import (
 )
 from graphiti_core.utils.maintenance.node_operations import (
     _collect_exact_name_candidate_nodes,
+    _create_entity_nodes,
     _extract_entity_attributes,
     _extract_entity_summaries_batch,
     _resolve_with_llm,
@@ -538,6 +540,50 @@ def test_build_candidate_indexes_populates_structures():
 def test_normalize_helpers():
     assert normalize_string_exact('  Alice   Smith ') == 'alice smith'
     assert normalize_name_for_fuzzy('Alice-Smith!') == 'alice smith'
+    assert normalize_name_for_fuzzy('foo_bar') == 'foo bar'
+    assert normalize_name_for_fuzzy("O'Connor's Café") == "o'connor's café"
+    assert normalize_name_for_fuzzy('北京大学') == '北京大学'
+    assert normalize_name_for_fuzzy('北京大学（海淀）') == '北京大学 海淀'
+    assert normalize_name_for_fuzzy('Université de Montréal') == 'université de montréal'
+    assert (
+        normalize_name_for_fuzzy('Universite\u0301 de Montre\u0301al') == 'université de montréal'
+    )
+    assert normalize_name_for_fuzzy('कृष्ण') == 'कृष्ण'
+    assert normalize_name_for_fuzzy('हिन्दी-भाषा!') == 'हिन्दी भाषा'
+
+
+def test_resolve_with_similarity_fuzzy_matches_non_ascii_names():
+    chinese_candidate = EntityNode(
+        name='北京大学人工智能研究院', group_id='group', labels=['Entity']
+    )
+    chinese_extracted = EntityNode(
+        name='北京大学-人工智能研究院', group_id='group', labels=['Entity']
+    )
+    french_candidate = EntityNode(
+        name='Université de Montréal', group_id='group', labels=['Entity']
+    )
+    french_extracted = EntityNode(
+        name='Universite\u0301 de Montre\u0301al!', group_id='group', labels=['Entity']
+    )
+    devanagari_candidate = EntityNode(name='कृष्ण कुमार', group_id='group', labels=['Entity'])
+    devanagari_extracted = EntityNode(name='कृष्ण-कुमार!', group_id='group', labels=['Entity'])
+
+    indexes = build_candidate_indexes([chinese_candidate, french_candidate, devanagari_candidate])
+    state = DedupResolutionState(
+        resolved_nodes=[None, None, None], uuid_map={}, unresolved_indices=[]
+    )
+
+    _resolve_with_similarity(
+        [chinese_extracted, french_extracted, devanagari_extracted], indexes, state
+    )
+
+    assert state.resolved_nodes[0] is not None
+    assert state.resolved_nodes[0].uuid == chinese_candidate.uuid
+    assert state.resolved_nodes[1] is not None
+    assert state.resolved_nodes[1].uuid == french_candidate.uuid
+    assert state.resolved_nodes[2] is not None
+    assert state.resolved_nodes[2].uuid == devanagari_candidate.uuid
+    assert state.unresolved_indices == []
 
 
 def test_name_entropy_variants():
@@ -1225,3 +1271,91 @@ async def test_extract_attributes_preserves_prior_attributes_when_label_not_in_e
     )
 
     assert results[0].attributes == {'age': 30, 'city': 'New York'}
+
+
+async def _llm_verdict(monkeypatch, existing_name: str, extracted_name: str):
+    candidate = EntityNode(name=existing_name, group_id='group', labels=['Entity'])
+    extracted = EntityNode(name=extracted_name, group_id='group', labels=['Entity'])
+    state = DedupResolutionState(resolved_nodes=[None], uuid_map={}, unresolved_indices=[0])
+    monkeypatch.setattr(
+        default_chat_prompt_library.dedupe_nodes,
+        'nodes',
+        lambda context: ChatPrompt(
+            system=SystemMessage(content='s'), user=UserMessage(content='u')
+        ),
+    )
+    llm_client = MagicMock()
+    llm_client.max_tokens = 32768
+    llm_client.generate_response = AsyncMock(
+        return_value={
+            'entity_resolutions': [{'id': 0, 'name': existing_name, 'duplicate_candidate_id': 0}]
+        }
+    )
+    await _resolve_with_llm(
+        [extracted],
+        build_candidate_indexes([candidate]),
+        state,
+        episode=_make_episode(),
+        previous_episodes=[],
+        entity_types=None,
+        clients=_clients_for(llm_client),
+    )
+    return candidate, extracted, state
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ('existing_name', 'extracted_name'),
+    [('AD 2025-0125', 'AD 2025-0124'), ('SR-2023-008', 'SR-2023-004')],
+)
+async def test_resolve_with_llm_vetoes_merge_when_numbers_contradict(
+    monkeypatch, existing_name, extracted_name, caplog
+):
+    _, extracted, state = await _llm_verdict(monkeypatch, existing_name, extracted_name)
+
+    assert state.resolved_nodes[0].uuid == extracted.uuid
+    assert state.duplicate_pairs == []
+    assert existing_name not in caplog.text
+    assert extracted_name not in caplog.text
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ('existing_name', 'extracted_name'),
+    [('Boeing 737-800', 'Boeing 737'), ('Juan Perez (DNI 12345678)', 'Juan Perez')],
+)
+async def test_resolve_with_llm_keeps_merge_when_numbers_do_not_contradict(
+    monkeypatch, existing_name, extracted_name
+):
+    candidate, _, state = await _llm_verdict(monkeypatch, existing_name, extracted_name)
+
+    assert state.resolved_nodes[0].uuid == candidate.uuid
+
+
+def test_create_entity_nodes_sorts_labels():
+    extracted = ExtractedEntity(name='Paris', entity_type_id=0, episode_indices=[0])
+    nodes, _ = _create_entity_nodes(
+        [extracted],
+        [{'entity_type_name': 'Place'}],
+        None,
+        [_make_episode()],
+    )
+
+    assert nodes[0].labels == ['Entity', 'Place']
+
+
+def test_get_entity_node_from_record_sorts_labels():
+    record = {
+        'uuid': 'node-1',
+        'name': 'Paris',
+        'group_id': 'group',
+        'summary': '',
+        'created_at': '2024-01-01T00:00:00+00:00',
+        'attributes': {},
+        'labels': ['Place', 'Entity'],
+        'name_embedding': None,
+    }
+
+    node = get_entity_node_from_record(record)
+
+    assert node.labels == ['Entity', 'Place']

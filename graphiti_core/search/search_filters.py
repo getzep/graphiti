@@ -67,18 +67,26 @@ class SearchFilters(BaseModel):
         return value
 
 
+def _label_disjunction(variable: str, labels: list[str]) -> str:
+    """Match a node carrying any of ``labels``: ``(n:A OR n:B)``.
+
+    The label expression ``n:A|B`` is Neo4j 5 syntax; FalkorDB rejects it with
+    ``Invalid input '|'`` once there are two or more labels. A disjunction of
+    single-label predicates is valid on every supported backend.
+    """
+    return '(' + ' OR '.join(f'{variable}:{label}' for label in labels) + ')'
+
+
 def node_search_filter_query_constructor(
     filters: SearchFilters,
 ) -> tuple[list[str], dict[str, Any]]:
     filter_queries: list[str] = []
     filter_params: dict[str, Any] = {}
 
-    if filters.node_labels is not None:
+    if filters.node_labels:
         # Defense-in-depth for model_construct()/other validation bypasses.
         validate_node_labels(filters.node_labels)
-        node_labels = '|'.join(filters.node_labels)
-        node_label_filter = 'n:' + node_labels
-        filter_queries.append(node_label_filter)
+        filter_queries.append(_label_disjunction('n', filters.node_labels))
 
     return filter_queries, filter_params
 
@@ -152,12 +160,14 @@ def edge_search_filter_query_constructor(
         filter_queries.append('m.uuid IN $edge_target_node_uuids')
         filter_params['edge_target_node_uuids'] = filters.edge_target_node_uuids
 
-    if filters.node_labels is not None:
+    if filters.node_labels:
         # Defense-in-depth for model_construct()/other validation bypasses.
         validate_node_labels(filters.node_labels)
-        node_labels = '|'.join(filters.node_labels)
-        node_label_filter = 'n:' + node_labels + ' AND m:' + node_labels
-        filter_queries.append(node_label_filter)
+        filter_queries.append(
+            _label_disjunction('n', filters.node_labels)
+            + ' AND '
+            + _label_disjunction('m', filters.node_labels)
+        )
 
     if filters.valid_at is not None:
         filter_queries.append(_date_filter_clause('valid_at', filters.valid_at, filter_params))
