@@ -24,6 +24,7 @@ from pydantic import BaseModel, Field
 
 from graphiti_core.edges import EntityEdge, EpisodicEdge
 from graphiti_core.nodes import EntityNode, EpisodicNode, SagaNode
+from graphiti_core.saga_utils import SagaLink
 from graphiti_core.utils.datetime_utils import ensure_utc
 
 
@@ -72,17 +73,6 @@ Operation = Annotated[
     AddEpisodesToEdge | EndEdge | SetEdgeAttributes | PatchNode,
     Field(discriminator='op'),
 ]
-
-
-class SagaLink(BaseModel):
-    """The saga records that the commit writes for one episode."""
-
-    saga_uuid: str
-    episode_uuid: str
-    previous_episode_uuid: str | None = None
-    has_episode_edge_uuid: str
-    next_episode_edge_uuid: str | None = None
-    created_at: datetime
 
 
 class ChangeSet(BaseModel):

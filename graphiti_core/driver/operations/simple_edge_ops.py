@@ -248,3 +248,27 @@ class NextEpisodeEdgeOperationsBase(SimpleEdgeOperations[NextEpisodeEdge]):
     target_param = 'target_episode_uuid'
     save_query = NEXT_EPISODE_EDGE_SAVE
     return_query = SIMPLE_EDGE_RETURN
+
+    async def delete_between(
+        self,
+        executor: QueryExecutor,
+        source_node_uuid: str,
+        target_node_uuid: str,
+        group_id: str,
+        tx: Transaction | None = None,
+    ) -> None:
+        query = """
+            MATCH (source:Episodic {uuid: $source_node_uuid, group_id: $group_id})
+                  -[e:NEXT_EPISODE {group_id: $group_id}]->
+                  (target:Episodic {uuid: $target_node_uuid, group_id: $group_id})
+            DELETE e
+        """
+        await _run(
+            executor,
+            tx,
+            query,
+            source_node_uuid=source_node_uuid,
+            target_node_uuid=target_node_uuid,
+            group_id=group_id,
+        )
+        logger.debug(f'Deleted NEXT_EPISODE edge between {source_node_uuid} and {target_node_uuid}')

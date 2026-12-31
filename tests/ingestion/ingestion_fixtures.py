@@ -409,6 +409,7 @@ class Harness:
         driver.saga_node_ops.save = AsyncMock(side_effect=save_saga)
         driver.next_episode_edge_ops = MagicMock()
         driver.next_episode_edge_ops.save = AsyncMock()
+        driver.next_episode_edge_ops.delete_between = AsyncMock()
         driver.has_episode_edge_ops = MagicMock()
         driver.has_episode_edge_ops.save = AsyncMock()
         driver.entity_edge_ops = MagicMock()
@@ -416,6 +417,7 @@ class Harness:
         driver.execute_write = AsyncMock(side_effect=self.graph.execute_write)
 
         self.graphiti.retrieve_episodes = AsyncMock(return_value=[])
+        self.graphiti._saga_get_next_episode_uuid = AsyncMock(return_value=None)
         self.extract_attributes = AsyncMock(side_effect=extract_attributes)
         monkeypatch.setattr(phases, 'add_nodes_and_edges_bulk', self.graph.add_nodes_and_edges_bulk)
         monkeypatch.setattr(phases, 'extract_attributes_from_nodes', self.extract_attributes)
