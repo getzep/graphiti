@@ -43,7 +43,8 @@ class DateFilter(BaseModel):
 
 class SearchFilters(BaseModel):
     node_labels: list[str] | None = Field(
-        default=None, description='List of node labels to filter on'
+        default=None,
+        description='List of node labels to filter on; None or [] disables label filtering',
     )
     edge_types: list[str] | None = Field(
         default=None, description='List of edge types to filter on'
