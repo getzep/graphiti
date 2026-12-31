@@ -94,7 +94,7 @@ async def test_combined_extraction_excluding_default_entity_remaps_custom_type_t
 
     nodes, edges, node_episode_index_map = await extract_nodes_and_edges(
         clients,
-        _make_episode(),
+        _make_episode().model_copy(update={'authority': -6}),
         previous_episodes=[],
         entity_types={'Company': Company},
         excluded_entity_types=['Entity'],
@@ -103,6 +103,7 @@ async def test_combined_extraction_excluding_default_entity_remaps_custom_type_t
     assert {node.name for node in nodes} == {'Acme Robotics', 'Atlas launch'}
     assert all(set(node.labels) == {'Entity', 'Company'} for node in nodes)
     assert len(edges) == 1
+    assert edges[0].authority == -6
     assert len(node_episode_index_map) == len(nodes)
     assert all(episode_indices == [0] for episode_indices in node_episode_index_map.values())
 

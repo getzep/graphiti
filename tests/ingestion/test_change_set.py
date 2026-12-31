@@ -241,6 +241,28 @@ def test_trace_makes_operations_from_changes_to_stored_edges():
     assert trace.collect_edge_operations() == []
 
 
+def test_replaying_edge_operations_preserves_authority_promotions():
+    snapshot = make_edge(authority=-2)
+    trace = ResolutionTrace()
+    trace.watch_stored_edges([snapshot])
+    snapshot.authority = 3
+    (promotion,) = trace.collect_edge_operations()
+
+    current = make_edge(authority=-2)
+    assert apply_edge_operation(current, promotion)
+    assert current.authority == 3
+    assert not apply_edge_operation(current, promotion)
+
+    current.authority = 5
+    assert not apply_edge_operation(current, promotion)
+    assert current.authority == 5
+
+    stale_end = EndEdge(edge_uuid=current.uuid, invalid_at=T0, expired_at=T0, source_authority=3)
+    assert not apply_edge_operation(current, stale_end)
+    assert current.invalid_at is None
+    assert current.expired_at is None
+
+
 def test_trace_records_node_resolution():
     extracted = EntityNode(
         uuid='new', name='Ana', group_id='g', labels=['Entity', 'Person'], attributes={'k': 'v'}

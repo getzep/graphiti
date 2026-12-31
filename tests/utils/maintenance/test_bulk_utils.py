@@ -728,6 +728,7 @@ async def test_dedupe_edges_bulk_merges_episode_provenance_for_duplicates(monkey
         target_node_uuid='yoga',
         created_at=utc_now(),
         episodes=[episode_one.uuid],
+        authority=-4,
     )
     edge_two = EntityEdge(
         uuid='edge-b',
@@ -738,6 +739,7 @@ async def test_dedupe_edges_bulk_merges_episode_provenance_for_duplicates(monkey
         target_node_uuid='yoga',
         created_at=utc_now(),
         episodes=[episode_two.uuid],
+        authority=-2,
     )
 
     edges_by_episode = await bulk_utils.dedupe_edges_bulk(
@@ -752,6 +754,7 @@ async def test_dedupe_edges_bulk_merges_episode_provenance_for_duplicates(monkey
     assert canonical_edge_one is canonical_edge_two
     assert canonical_edge_one.uuid == 'edge-a'
     assert canonical_edge_one.episodes == [episode_one.uuid, episode_two.uuid]
+    assert canonical_edge_one.authority == -2
 
 
 @pytest.mark.asyncio

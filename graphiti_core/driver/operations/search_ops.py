@@ -644,6 +644,7 @@ class SearchOperations:
                     e.name AS name,
                     e.group_id AS group_id,
                     e.source_description AS source_description,
+                    e.authority AS authority,
                     e.source AS source,
                     e.entity_edges AS entity_edges
                 ORDER BY i.score DESC

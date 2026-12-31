@@ -101,6 +101,7 @@ class RawEpisode(BaseModel):
     source_description: str
     source: EpisodeType
     reference_time: datetime
+    authority: int = 0
 
 
 async def retrieve_previous_episodes_bulk(
@@ -189,6 +190,7 @@ async def _entity_edge_record(edge: EntityEdge, embedder: EmbedderClient) -> dic
         'valid_at': edge.valid_at,
         'invalid_at': edge.invalid_at,
         'reference_time': edge.reference_time,
+        'authority': edge.authority,
         'fact_embedding': edge.fact_embedding,
     }
 
@@ -623,7 +625,7 @@ async def dedupe_edges_bulk(
             dedupe_tuples.append((episode_tuples[i][0], edge, candidates))
 
     bulk_edge_resolutions: list[
-        tuple[EntityEdge, EntityEdge, list[EntityEdge]]
+        tuple[EntityEdge, list[EntityEdge], list[EntityEdge]]
     ] = await semaphore_gather(
         *[
             resolve_extracted_edge(
@@ -641,8 +643,11 @@ async def dedupe_edges_bulk(
 
     # add_episode_bulk does not invalidate edges.
     duplicate_pairs: list[tuple[str, str]] = []
-    for i, (_, _, duplicates) in enumerate(bulk_edge_resolutions):
-        episode, edge, candidates = dedupe_tuples[i]
+    for (_, edge, _), (resolved, _, duplicates) in zip(
+        dedupe_tuples, bulk_edge_resolutions, strict=True
+    ):
+        if resolved.uuid != edge.uuid:
+            duplicate_pairs.append((edge.uuid, resolved.uuid))
         for duplicate in duplicates:
             duplicate_pairs.append((edge.uuid, duplicate.uuid))
 
@@ -658,6 +663,7 @@ async def dedupe_edges_bulk(
             canonical_uuid = compressed_map.get(edge.uuid, edge.uuid)
             if canonical_uuid != edge.uuid:
                 canonical_edge = edge_uuid_map[canonical_uuid]
+                canonical_edge.authority = max(canonical_edge.authority, edge.authority)
                 for episode_uuid in edge.episodes:
                     if episode_uuid not in canonical_edge.episodes:
                         canonical_edge.episodes.append(episode_uuid)

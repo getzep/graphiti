@@ -1441,6 +1441,7 @@ class Graphiti:
         identity_properties: dict[str, list[str]] | None = None,
         *,
         group_id: str,
+        authority: int = 0,
     ) -> AddEpisodeResults:
         """
         Process an episode and update the graph.
@@ -1462,6 +1463,8 @@ class Graphiti:
             The type of the episode. Defaults to EpisodeType.message.
         group_id : str
             An id for the graph partition the episode is a part of.
+        authority : int, optional
+            The source authority of the episode. Defaults to 0.
         uuid : str | None
             Optional uuid of the episode.
         entity_types : dict[str, BaseModel] | None
@@ -1554,6 +1557,7 @@ class Graphiti:
                 saga=saga,
                 saga_previous_episode_uuid=saga_previous_episode_uuid,
                 identity_properties=identity_properties,
+                authority=authority,
             )
 
         with self.tracer.start_span('add_episode') as span:
@@ -1591,6 +1595,7 @@ class Graphiti:
                         source_description=source_description,
                         created_at=now,
                         valid_at=reference_time,
+                        authority=authority,
                     )
                 )
 
@@ -1861,6 +1866,7 @@ class Graphiti:
                         group_id=group_id,
                         created_at=now,
                         valid_at=episode.reference_time,
+                        authority=episode.authority,
                     )
                     for episode in bulk_episodes
                 ]
@@ -2222,11 +2228,15 @@ class Graphiti:
         target_node: EntityNode,
         episode: EpisodicNode | None = None,
         identity_properties: dict[str, list[str]] | None = None,
+        *,
+        authority: int = 0,
     ) -> AddTripletResults:
         """Add a node-edge-node triplet and resolve nodes by configured identity properties.
 
         Pass ``identity_properties`` to match caller-provided node attributes against
         existing entities. The caller must supply these attributes on the nodes.
+        A nonzero ``authority`` overrides the edge authority. An edge with no explicit
+        authority inherits from the supplied episode.
         """
         group_id = require_group_id(edge.group_id)
         require_group_id(source_node.group_id)
@@ -2248,6 +2258,11 @@ class Graphiti:
 
         if edge.episodes:
             await get_episodes_by_uuids(driver, edge.episodes, group_id=group_id, require_all=True)
+
+        if authority != 0:
+            edge.authority = authority
+        elif episode is not None and 'authority' not in edge.model_fields_set:
+            edge.authority = episode.authority
 
         if source_node.name_embedding is None:
             await source_node.generate_name_embedding(clients.embedder)

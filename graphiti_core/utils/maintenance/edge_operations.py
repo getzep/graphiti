@@ -316,9 +316,11 @@ async def extract_edges(
         # Map episode_indices (0-indexed) to episode UUIDs.
         # Clamp indices to valid range and fall back to all episodes if empty.
         edge_episode_uuids = []
+        attributed_authorities = []
         for idx in edge_data.episode_indices:
             if 0 <= idx < len(episodes):
                 edge_episode_uuids.append(episodes[idx].uuid)
+                attributed_authorities.append(episodes[idx].authority)
         if not edge_episode_uuids:
             edge_episode_uuids = [ep.uuid for ep in episodes]
 
@@ -340,6 +342,7 @@ async def extract_edges(
             name=edge_data.relation_type,
             group_id=group_id or primary_episode.group_id,
             fact=edge_data.fact,
+            authority=max(attributed_authorities, default=primary_episode.authority),
             episodes=edge_episode_uuids,
             created_at=utc_now(),
             valid_at=valid_at_datetime,
@@ -494,6 +497,7 @@ def coalesce_bulk_edge_updates(
 
         edge = last_resolution.get(uuid, copies[0]).model_copy()
         edge.episodes = list(dict.fromkeys(ep for copy in copies for ep in copy.episodes))
+        edge.authority = max(copy.authority for copy in copies)
         edge.invalid_at = min(
             (dt for copy in copies if (dt := ensure_utc(copy.invalid_at)) is not None), default=None
         )
@@ -681,7 +685,7 @@ async def resolve_extracted_edges(
             invalidated = apply_temporal_invalidation(resolved_edge, candidates)
             invalidated_edges.extend(invalidated)
             if trace is not None:
-                trace.mark_ended_as_candidate(invalidated)
+                trace.mark_ended_as_candidate(invalidated, resolved_edge.authority)
                 if not had_end_date and resolved_edge.invalid_at is not None:
                     trace.ended_by_candidate.add(resolved_edge.uuid)
 
@@ -750,6 +754,7 @@ def find_exact_duplicate_edge(
             starts = (ensure_utc(earlier.valid_at), ensure_utc(edge.valid_at))
             earlier.valid_at = min(start for start in starts if start is not None)
         earlier.episodes.extend(uuid for uuid in edge.episodes if uuid not in earlier.episodes)
+        earlier.authority = max(earlier.authority, edge.authority)
         return earlier
 
     seen[key] = edge
@@ -848,7 +853,8 @@ def apply_temporal_invalidation(
             candidate_valid_at_utc = ensure_utc(candidate.valid_at)
             resolved_edge_valid_at_utc = ensure_utc(resolved_edge.valid_at)
             if (
-                candidate_valid_at_utc is not None
+                candidate.authority == resolved_edge.authority
+                and candidate_valid_at_utc is not None
                 and resolved_edge_valid_at_utc is not None
                 and candidate_valid_at_utc > resolved_edge_valid_at_utc
             ):
@@ -862,8 +868,21 @@ def apply_temporal_invalidation(
 def resolve_edge_contradictions(
     resolved_edge: EntityEdge, invalidation_candidates: list[EntityEdge]
 ) -> list[EntityEdge]:
-    if len(invalidation_candidates) == 0:
-        return []
+    invalidated_edges: list[EntityEdge] = []
+    for edge in invalidation_candidates:
+        invalid_at = contradiction_invalid_at(resolved_edge, edge)
+        if invalid_at is not None:
+            edge.invalid_at = invalid_at
+            edge.expired_at = edge.expired_at if edge.expired_at is not None else utc_now()
+            invalidated_edges.append(edge)
+    return invalidated_edges
+
+
+def contradiction_invalid_at(
+    resolved_edge: EntityEdge, existing_edge: EntityEdge
+) -> datetime | None:
+    if resolved_edge.authority < existing_edge.authority:
+        return None
 
     resolved_edge_valid_at_utc = ensure_utc(resolved_edge.valid_at)
     resolved_edge_invalid_at_utc = ensure_utc(resolved_edge.invalid_at)
@@ -881,35 +900,25 @@ def resolve_edge_contradictions(
         and resolved_edge_invalid_at_utc > resolved_edge_reference_time_utc
     )
 
-    # Determine which contradictory edges need to be expired
-    invalidated_edges: list[EntityEdge] = []
-    for edge in invalidation_candidates:
-        # (Edge invalid before new edge becomes valid) or (new edge invalid before edge becomes valid)
-        edge_invalid_at_utc = ensure_utc(edge.invalid_at)
-        edge_valid_at_utc = ensure_utc(edge.valid_at)
+    existing_invalid_at_utc = ensure_utc(existing_edge.invalid_at)
+    existing_valid_at_utc = ensure_utc(existing_edge.valid_at)
+    if (
+        resolved_edge_is_temporary
+        or resolved_edge_valid_at_utc is None
+        or existing_valid_at_utc is None
+        or existing_valid_at_utc >= resolved_edge_valid_at_utc
+        or (
+            existing_invalid_at_utc is not None
+            and existing_invalid_at_utc <= resolved_edge_valid_at_utc
+        )
+        or (
+            resolved_edge_invalid_at_utc is not None
+            and resolved_edge_invalid_at_utc <= existing_valid_at_utc
+        )
+    ):
+        return None
 
-        if (
-            edge_invalid_at_utc is not None
-            and resolved_edge_valid_at_utc is not None
-            and edge_invalid_at_utc <= resolved_edge_valid_at_utc
-        ) or (
-            edge_valid_at_utc is not None
-            and resolved_edge_invalid_at_utc is not None
-            and resolved_edge_invalid_at_utc <= edge_valid_at_utc
-        ):
-            continue
-        # New edge invalidates edge
-        elif (
-            not resolved_edge_is_temporary
-            and edge_valid_at_utc is not None
-            and resolved_edge_valid_at_utc is not None
-            and edge_valid_at_utc < resolved_edge_valid_at_utc
-        ):
-            edge.invalid_at = resolved_edge.valid_at
-            edge.expired_at = edge.expired_at if edge.expired_at is not None else utc_now()
-            invalidated_edges.append(edge)
-
-    return invalidated_edges
+    return resolved_edge.valid_at
 
 
 async def _extract_edge_timestamps(
@@ -1043,7 +1052,12 @@ async def decide_edge_against_candidates(
     start = time()
 
     related_edges = sorted(related_edges, key=lambda e: (e.fact, e.uuid))
-    existing_edges = sorted(existing_edges, key=lambda e: (e.fact, e.uuid))
+    existing_edges = sorted(
+        (edge for edge in existing_edges if edge.authority <= extracted_edge.authority),
+        key=lambda e: (e.fact, e.uuid),
+    )
+    if not related_edges and not existing_edges:
+        return EdgeDecision()
 
     # Prepare context for LLM with continuous indexing
     related_edges_context = [{'idx': i, 'fact': edge.fact} for i, edge in enumerate(related_edges)]
@@ -1136,7 +1150,9 @@ async def decide_edge_against_candidates(
 
     return EdgeDecision(
         duplicates=[related_edges[idx] for idx in duplicate_fact_ids],
-        contradicted=invalidation_candidates,
+        contradicted=[
+            edge for edge in invalidation_candidates if edge.authority <= extracted_edge.authority
+        ],
         started_at=start,
     )
 
@@ -1210,10 +1226,12 @@ async def _dedupe_extracted_edge(
     """
 
     def append_episode_provenance(resolved_edge: EntityEdge) -> None:
+        resolved_edge.authority = max(resolved_edge.authority, extracted_edge.authority)
         for episode_uuid in [*extracted_edge.episodes, episode.uuid]:
             if episode_uuid not in resolved_edge.episodes:
                 resolved_edge.episodes.append(episode_uuid)
 
+    existing_edges = [edge for edge in existing_edges if edge.authority <= extracted_edge.authority]
     # Nothing to compare against, so there is no duplicate and nothing to contradict.
     if len(related_edges) == 0 and len(existing_edges) == 0:
         # Still extract custom attributes and timestamps even when no dedup needed

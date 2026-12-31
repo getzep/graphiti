@@ -60,6 +60,7 @@ def entity_edge_from_record(record: Any) -> EntityEdge:
         source_node_uuid=record['source_node_uuid'],
         target_node_uuid=record['target_node_uuid'],
         fact=record['fact'],
+        authority=record.get('authority') or 0,
         fact_embedding=record.get('fact_embedding'),
         name=record['name'],
         group_id=record['group_id'],
@@ -89,6 +90,7 @@ def episodic_node_from_record(record: Any) -> EpisodicNode:
 
     return EpisodicNode(
         content=record['content'],
+        authority=record.get('authority') or 0,
         created_at=created_at,
         valid_at=valid_at,
         uuid=record['uuid'],
