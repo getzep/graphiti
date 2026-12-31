@@ -479,6 +479,7 @@ class SearchOperations:
                     r.created_at AS created_at,
                     r.name AS name,
                     r.fact AS fact,
+                    r.authority AS authority,
                     split(r.episodes, ",") AS episodes,
                     r.expired_at AS expired_at,
                     r.valid_at AS valid_at,
