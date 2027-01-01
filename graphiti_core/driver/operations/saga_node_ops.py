@@ -20,6 +20,7 @@ from typing import Any
 
 from graphiti_core.driver.query_executor import QueryExecutor, Transaction
 from graphiti_core.nodes import SagaNode, get_saga_node_from_record
+from graphiti_core.utils.datetime_utils import ensure_utc
 
 
 class SagaNodeOperations(ABC):
@@ -120,20 +121,152 @@ class SagaNodeOperations(ABC):
         saga_uuid: str,
         current_episode_uuid: str,
         group_id: str,
+        *,
+        valid_at: datetime | None = None,
+        created_at: datetime | None = None,
+        exclude_uuids: list[str] | None = None,
     ) -> str | None:
+        excluded = list(
+            dict.fromkeys(
+                ([current_episode_uuid] if current_episode_uuid else []) + (exclude_uuids or [])
+            )
+        )
+        if valid_at is None and not exclude_uuids:
+            records, _, _ = await executor.execute_query(
+                """
+                MATCH (s:Saga {uuid: $saga_uuid, group_id: $group_id})
+                      -[:HAS_EPISODE]->(e:Episodic {group_id: $group_id})
+                WHERE e.uuid <> $current_episode_uuid
+                RETURN e.uuid AS uuid
+                ORDER BY e.valid_at DESC, e.created_at DESC
+                LIMIT 1
+                """,
+                saga_uuid=saga_uuid,
+                current_episode_uuid=current_episode_uuid,
+                group_id=group_id,
+                routing_='r',
+            )
+            return records[0]['uuid'] if records else None
+
+        params: dict[str, Any] = {
+            'saga_uuid': saga_uuid,
+            'group_id': group_id,
+        }
+        exclude_clause = ''
+        peer_exclude_clause = ''
+        if excluded:
+            params['exclude_uuids'] = excluded
+            exclude_clause = 'NOT e.uuid IN $exclude_uuids'
+            peer_exclude_clause = 'NOT peer.uuid IN $exclude_uuids AND '
+
+        where_parts: list[str] = []
+        if exclude_clause:
+            where_parts.append(exclude_clause)
+        if valid_at is not None:
+            params['valid_at'] = ensure_utc(valid_at)
+            if created_at is not None:
+                params['created_at'] = ensure_utc(created_at)
+                where_parts.append(
+                    '(e.valid_at < $valid_at OR (e.valid_at = $valid_at AND e.created_at <= $created_at))'
+                )
+            else:
+                where_parts.append('e.valid_at <= $valid_at')
+        where_sql = f'WHERE {" AND ".join(where_parts)}' if where_parts else ''
+
         records, _, _ = await executor.execute_query(
-            """
-            MATCH (s:Saga {uuid: $saga_uuid, group_id: $group_id})
-                  -[:HAS_EPISODE]->(e:Episodic {group_id: $group_id})
-            WHERE e.uuid <> $current_episode_uuid
-            RETURN e.uuid AS uuid
-            ORDER BY e.valid_at DESC, e.created_at DESC
+            f"""
+            MATCH (s:Saga {{uuid: $saga_uuid, group_id: $group_id}})
+                  -[:HAS_EPISODE]->(e:Episodic {{group_id: $group_id}})
+            {where_sql}
+            OPTIONAL MATCH (e)-[:NEXT_EPISODE {{group_id: $group_id}}]->(peer:Episodic {{group_id: $group_id}})<-[:HAS_EPISODE]-(s)
+            WHERE {peer_exclude_clause}peer.uuid <> e.uuid AND peer.valid_at = e.valid_at AND peer.created_at = e.created_at
+            WITH e, count(peer) AS same_ts_next
+            RETURN e.uuid AS uuid, e.valid_at AS valid_at, e.created_at AS created_at, same_ts_next
+            ORDER BY valid_at DESC, created_at DESC, same_ts_next ASC, uuid DESC
             LIMIT 1
             """,
-            saga_uuid=saga_uuid,
-            current_episode_uuid=current_episode_uuid,
-            group_id=group_id,
             routing_='r',
+            **params,
+        )
+        if records:
+            return records[0]['uuid']
+        return None
+
+    async def get_next_episode_uuid(
+        self,
+        executor: QueryExecutor,
+        saga_uuid: str,
+        current_episode_uuid: str,
+        group_id: str,
+        *,
+        valid_at: datetime | None = None,
+        created_at: datetime | None = None,
+        after_episode_uuid: str | None = None,
+        exclude_uuids: list[str] | None = None,
+    ) -> str | None:
+        excluded = list(
+            dict.fromkeys(
+                ([current_episode_uuid] if current_episode_uuid else []) + (exclude_uuids or [])
+            )
+        )
+        params: dict[str, Any] = {
+            'saga_uuid': saga_uuid,
+            'group_id': group_id,
+        }
+        if excluded:
+            params['exclude_uuids'] = excluded
+
+        if after_episode_uuid is not None:
+            params['after_episode_uuid'] = after_episode_uuid
+            where_sql = 'WHERE NOT e.uuid IN $exclude_uuids' if excluded else ''
+            records, _, _ = await executor.execute_query(
+                f"""
+                MATCH (s:Saga {{uuid: $saga_uuid, group_id: $group_id}})
+                      -[:HAS_EPISODE]->(prev:Episodic {{uuid: $after_episode_uuid, group_id: $group_id}})
+                      -[:NEXT_EPISODE {{group_id: $group_id}}]->(e:Episodic {{group_id: $group_id}})
+                MATCH (s)-[:HAS_EPISODE]->(e)
+                {where_sql}
+                RETURN e.uuid AS uuid, e.valid_at AS valid_at, e.created_at AS created_at
+                ORDER BY valid_at ASC, created_at ASC, uuid ASC
+                LIMIT 1
+                """,
+                routing_='r',
+                **params,
+            )
+            return records[0]['uuid'] if records else None
+
+        if valid_at is None:
+            return None
+
+        params['valid_at'] = ensure_utc(valid_at)
+        where_parts: list[str] = []
+        peer_exclude_clause = ''
+        if excluded:
+            where_parts.append('NOT e.uuid IN $exclude_uuids')
+            peer_exclude_clause = 'NOT peer.uuid IN $exclude_uuids AND '
+        if created_at is not None:
+            params['created_at'] = ensure_utc(created_at)
+            where_parts.append(
+                '(e.valid_at > $valid_at OR (e.valid_at = $valid_at AND e.created_at > $created_at))'
+            )
+        else:
+            where_parts.append('e.valid_at > $valid_at')
+        where_sql = f'WHERE {" AND ".join(where_parts)}'
+
+        records, _, _ = await executor.execute_query(
+            f"""
+            MATCH (s:Saga {{uuid: $saga_uuid, group_id: $group_id}})
+                  -[:HAS_EPISODE]->(e:Episodic {{group_id: $group_id}})
+            {where_sql}
+            OPTIONAL MATCH (s)-[:HAS_EPISODE]->(peer:Episodic {{group_id: $group_id}})-[:NEXT_EPISODE {{group_id: $group_id}}]->(e)
+            WHERE {peer_exclude_clause}peer.uuid <> e.uuid AND peer.valid_at = e.valid_at AND peer.created_at = e.created_at
+            WITH e, count(peer) AS same_ts_prev
+            RETURN e.uuid AS uuid, e.valid_at AS valid_at, e.created_at AS created_at, same_ts_prev
+            ORDER BY valid_at ASC, created_at ASC, same_ts_prev ASC, uuid ASC
+            LIMIT 1
+            """,
+            routing_='r',
+            **params,
         )
         if records:
             return records[0]['uuid']

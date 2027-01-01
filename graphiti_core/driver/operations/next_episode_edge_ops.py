@@ -55,6 +55,16 @@ class NextEpisodeEdgeOperations(ABC):
     ) -> None: ...
 
     @abstractmethod
+    async def delete_between(
+        self,
+        executor: QueryExecutor,
+        source_node_uuid: str,
+        target_node_uuid: str,
+        group_id: str,
+        tx: Transaction | None = None,
+    ) -> None: ...
+
+    @abstractmethod
     async def delete_by_group_id(
         self,
         executor: QueryExecutor,

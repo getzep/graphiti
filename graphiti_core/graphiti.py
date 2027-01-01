@@ -68,7 +68,12 @@ from graphiti_core.nodes import (
     create_entity_node_embeddings,
 )
 from graphiti_core.prompts.summarize_sagas import SagaSummary
-from graphiti_core.saga_utils import _validate_saga_group
+from graphiti_core.saga_utils import (
+    _validate_saga_group,
+    plan_saga_links,
+    sort_saga_episodes,
+    update_saga_endpoints,
+)
 from graphiti_core.search.search import search
 from graphiti_core.search.search_config import (
     DEFAULT_SEARCH_LIMIT,
@@ -540,11 +545,137 @@ class Graphiti:
         current_episode_uuid: str,
         group_id: str,
         driver: GraphDriver,
+        *,
+        valid_at: datetime | None = None,
+        created_at: datetime | None = None,
+        exclude_uuids: list[str] | None = None,
     ) -> str | None:
-        """Find the most recent episode UUID in a saga, excluding the current one."""
+        """Find the immediate preceding episode UUID in a saga, excluding the current one."""
         return await driver.saga_node_ops.get_previous_episode_uuid(
-            driver, saga_uuid, current_episode_uuid, group_id
+            driver,
+            saga_uuid,
+            current_episode_uuid,
+            group_id,
+            valid_at=valid_at,
+            created_at=created_at,
+            exclude_uuids=exclude_uuids,
         )
+
+    async def _saga_get_next_episode_uuid(
+        self,
+        saga_uuid: str,
+        current_episode_uuid: str,
+        group_id: str,
+        driver: GraphDriver,
+        *,
+        valid_at: datetime | None = None,
+        created_at: datetime | None = None,
+        after_episode_uuid: str | None = None,
+        exclude_uuids: list[str] | None = None,
+    ) -> str | None:
+        """Find the immediate following episode UUID in a saga, excluding the current one."""
+        return await driver.saga_node_ops.get_next_episode_uuid(
+            driver,
+            saga_uuid,
+            current_episode_uuid,
+            group_id,
+            valid_at=valid_at,
+            created_at=created_at,
+            after_episode_uuid=after_episode_uuid,
+            exclude_uuids=exclude_uuids,
+        )
+
+    async def _link_episodes_to_saga(
+        self,
+        saga_node: SagaNode,
+        episodes: Sequence[EpisodicNode],
+        group_id: str,
+        now: datetime,
+        driver: GraphDriver,
+        *,
+        saga_previous_episode_uuid: str | None = None,
+    ) -> None:
+        """Splice one or more sorted episodes into a saga's NEXT_EPISODE chain."""
+        if not episodes:
+            return
+        links = await plan_saga_links(
+            saga_node.uuid,
+            episodes,
+            now,
+            find_previous=lambda ep, excluded: self._saga_get_previous_episode_uuid(
+                saga_node.uuid,
+                ep.uuid,
+                group_id,
+                driver=driver,
+                valid_at=ep.valid_at,
+                created_at=ep.created_at,
+                exclude_uuids=excluded,
+            ),
+            find_next=lambda ep, excluded: self._saga_get_next_episode_uuid(
+                saga_node.uuid,
+                ep.uuid,
+                group_id,
+                driver=driver,
+                valid_at=ep.valid_at,
+                created_at=ep.created_at,
+                exclude_uuids=excluded,
+            ),
+            find_next_after=lambda prev_uuid, excluded: self._saga_get_next_episode_uuid(
+                saga_node.uuid,
+                '',
+                group_id,
+                driver=driver,
+                after_episode_uuid=prev_uuid,
+                exclude_uuids=excluded,
+            ),
+            explicit_previous_episode_uuid=saga_previous_episode_uuid,
+        )
+        for link in links:
+            if (
+                link.previous_episode_uuid is not None
+                and link.replaced_next_episode_target_uuid is not None
+            ):
+                await driver.next_episode_edge_ops.delete_between(
+                    driver,
+                    link.previous_episode_uuid,
+                    link.replaced_next_episode_target_uuid,
+                    group_id,
+                )
+            if link.previous_episode_uuid is not None and link.next_episode_edge_uuid is not None:
+                await driver.next_episode_edge_ops.save(
+                    driver,
+                    NextEpisodeEdge(
+                        uuid=link.next_episode_edge_uuid,
+                        source_node_uuid=link.previous_episode_uuid,
+                        target_node_uuid=link.episode_uuid,
+                        group_id=group_id,
+                        created_at=link.created_at,
+                    ),
+                )
+            if link.next_episode_uuid is not None and link.to_next_episode_edge_uuid is not None:
+                await driver.next_episode_edge_ops.save(
+                    driver,
+                    NextEpisodeEdge(
+                        uuid=link.to_next_episode_edge_uuid,
+                        source_node_uuid=link.episode_uuid,
+                        target_node_uuid=link.next_episode_uuid,
+                        group_id=group_id,
+                        created_at=link.created_at,
+                    ),
+                )
+            await driver.has_episode_edge_ops.save(
+                driver,
+                HasEpisodeEdge(
+                    uuid=link.has_episode_edge_uuid,
+                    source_node_uuid=link.saga_uuid,
+                    target_node_uuid=link.episode_uuid,
+                    group_id=group_id,
+                    created_at=link.created_at,
+                ),
+            )
+
+        update_saga_endpoints(saga_node, links)
+        await driver.saga_node_ops.save(driver, saga_node)
 
     async def summarize_saga(
         self,
@@ -1035,37 +1166,14 @@ class Graphiti:
             else:
                 saga_node = saga
 
-            # Use provided previous episode UUID or query for it
-            previous_episode_uuid: str | None = saga_previous_episode_uuid
-            if previous_episode_uuid is None:
-                previous_episode_uuid = await self._saga_get_previous_episode_uuid(
-                    saga_node.uuid, primary_episode.uuid, group_id, driver=driver
-                )
-
-            # Create NEXT_EPISODE edge from the previous episode to the new one
-            if previous_episode_uuid is not None:
-                next_episode_edge = NextEpisodeEdge(
-                    source_node_uuid=previous_episode_uuid,
-                    target_node_uuid=primary_episode.uuid,
-                    group_id=group_id,
-                    created_at=now,
-                )
-                await driver.next_episode_edge_ops.save(driver, next_episode_edge)
-
-            # Create HAS_EPISODE edge from saga to the new episode
-            has_episode_edge = HasEpisodeEdge(
-                source_node_uuid=saga_node.uuid,
-                target_node_uuid=primary_episode.uuid,
-                group_id=group_id,
-                created_at=now,
+            await self._link_episodes_to_saga(
+                saga_node,
+                [primary_episode],
+                group_id,
+                now,
+                driver,
+                saga_previous_episode_uuid=saga_previous_episode_uuid,
             )
-            await driver.has_episode_edge_ops.save(driver, has_episode_edge)
-
-            # Track first and last episode on the saga node
-            if saga_node.first_episode_uuid is None:
-                saga_node.first_episode_uuid = primary_episode.uuid
-            saga_node.last_episode_uuid = primary_episode.uuid
-            await driver.saga_node_ops.save(driver, saga_node)
 
         return episodic_edges, primary_episode
 
@@ -1968,43 +2076,15 @@ class Graphiti:
                     else:
                         saga_node = saga
 
-                    # Sort episodes by valid_at to create NEXT_EPISODE chain in correct order
-                    sorted_episodes = sorted(episodes, key=lambda e: e.valid_at)
-
-                    # Find the most recent episode already in the saga
-                    previous_episode_uuid = await self._saga_get_previous_episode_uuid(
-                        saga_node.uuid, '', group_id, driver=driver
+                    # Sort episodes chronologically to splice NEXT_EPISODE chain in order
+                    sorted_episodes = sort_saga_episodes(episodes)
+                    await self._link_episodes_to_saga(
+                        saga_node,
+                        sorted_episodes,
+                        group_id,
+                        now,
+                        driver,
                     )
-
-                    for episode in sorted_episodes:
-                        # Create NEXT_EPISODE edge from the previous episode
-                        if previous_episode_uuid is not None:
-                            next_episode_edge = NextEpisodeEdge(
-                                source_node_uuid=previous_episode_uuid,
-                                target_node_uuid=episode.uuid,
-                                group_id=group_id,
-                                created_at=now,
-                            )
-                            await driver.next_episode_edge_ops.save(driver, next_episode_edge)
-
-                        # Create HAS_EPISODE edge from saga to episode
-                        has_episode_edge = HasEpisodeEdge(
-                            source_node_uuid=saga_node.uuid,
-                            target_node_uuid=episode.uuid,
-                            group_id=group_id,
-                            created_at=now,
-                        )
-                        await driver.has_episode_edge_ops.save(driver, has_episode_edge)
-
-                        # Update previous_episode_uuid for the next iteration
-                        previous_episode_uuid = episode.uuid
-
-                    # Track first and last episode on the saga node
-                    if sorted_episodes:
-                        if saga_node.first_episode_uuid is None:
-                            saga_node.first_episode_uuid = sorted_episodes[0].uuid
-                        saga_node.last_episode_uuid = sorted_episodes[-1].uuid
-                        await driver.saga_node_ops.save(driver, saga_node)
 
                 end = time()
 

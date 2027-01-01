@@ -21,7 +21,7 @@ import time
 from collections.abc import Awaitable, Callable
 from datetime import datetime
 from typing import TYPE_CHECKING, Any, TypeVar
-from uuid import NAMESPACE_URL, uuid4, uuid5
+from uuid import NAMESPACE_URL, uuid5
 
 from pydantic import BaseModel, Field
 
@@ -65,7 +65,12 @@ from graphiti_core.nodes import (
     SagaNode,
     create_entity_node_embeddings,
 )
-from graphiti_core.saga_utils import _validate_saga_group
+from graphiti_core.saga_utils import (
+    _validate_saga_group,
+    plan_saga_links,
+    sort_saga_episodes,
+    update_saga_endpoints,
+)
 from graphiti_core.search.search_utils import RELEVANT_SCHEMA_LIMIT
 from graphiti_core.utils.bulk_utils import (
     RawEpisode,
@@ -1311,6 +1316,19 @@ async def _write_saga_links(
             # the node that the first apply wrote.
             await asyncio.wait_for(saga_ops.save(driver, saga_node), await write_budget())
     for link in links:
+        if (
+            link.previous_episode_uuid is not None
+            and link.replaced_next_episode_target_uuid is not None
+        ):
+            await asyncio.wait_for(
+                driver.next_episode_edge_ops.delete_between(
+                    driver,
+                    link.previous_episode_uuid,
+                    link.replaced_next_episode_target_uuid,
+                    change_set.group_id,
+                ),
+                await write_budget(),
+            )
         if link.previous_episode_uuid is not None and link.next_episode_edge_uuid is not None:
             next_episode_edge = NextEpisodeEdge(
                 uuid=link.next_episode_edge_uuid,
@@ -1321,6 +1339,18 @@ async def _write_saga_links(
             )
             await asyncio.wait_for(
                 driver.next_episode_edge_ops.save(driver, next_episode_edge),
+                await write_budget(),
+            )
+        if link.next_episode_uuid is not None and link.to_next_episode_edge_uuid is not None:
+            to_next_episode_edge = NextEpisodeEdge(
+                uuid=link.to_next_episode_edge_uuid,
+                source_node_uuid=link.episode_uuid,
+                target_node_uuid=link.next_episode_uuid,
+                group_id=change_set.group_id,
+                created_at=link.created_at,
+            )
+            await asyncio.wait_for(
+                driver.next_episode_edge_ops.save(driver, to_next_episode_edge),
                 await write_budget(),
             )
         has_episode_edge = HasEpisodeEdge(
@@ -1336,9 +1366,7 @@ async def _write_saga_links(
         )
 
     # Track the first and the last episode on the saga node, as serial ingestion does.
-    if saga_node.first_episode_uuid is None:
-        saga_node.first_episode_uuid = links[0].episode_uuid
-    saga_node.last_episode_uuid = links[-1].episode_uuid
+    update_saga_endpoints(saga_node, links)
     await asyncio.wait_for(saga_ops.save(driver, saga_node), await write_budget())
 
 
@@ -1539,16 +1567,14 @@ async def _build_saga_links(
     driver = clients.driver
     now = unit.created_at
     if unit.bulk:
-        episodes = sorted(unit.episodes, key=lambda episode: episode.valid_at)
+        episodes = sort_saga_episodes(unit.episodes)
         valid_ats = [episode.valid_at for episode in episodes if episode.valid_at is not None]
         saga_created_at = min(valid_ats) if valid_ats else now
-        current_episode_uuid = ''
-        previous_episode_uuid = None
+        explicit_previous_episode_uuid = None
     else:
         episodes = [unit.episodes[0]]
         saga_created_at = episodes[0].valid_at or now
-        current_episode_uuid = episodes[0].uuid
-        previous_episode_uuid = saga_previous_episode_uuid
+        explicit_previous_episode_uuid = saga_previous_episode_uuid
 
     create_saga = False
     if isinstance(saga, str):
@@ -1559,24 +1585,40 @@ async def _build_saga_links(
         # Serial ingestion uses the object of the caller and saves it after the edges.
         _validate_saga_group(saga, unit.group_id)
         saga_node = saga.model_copy()
-    if previous_episode_uuid is None and not create_saga:
-        previous_episode_uuid = await graphiti._saga_get_previous_episode_uuid(
-            saga_node.uuid, current_episode_uuid, unit.group_id, driver=driver
-        )
 
-    links: list[SagaLink] = []
-    for episode in episodes:
-        links.append(
-            SagaLink(
-                saga_uuid=saga_node.uuid,
-                episode_uuid=episode.uuid,
-                previous_episode_uuid=previous_episode_uuid,
-                has_episode_edge_uuid=str(uuid4()),
-                next_episode_edge_uuid=str(uuid4()) if previous_episode_uuid is not None else None,
-                created_at=now,
-            )
-        )
-        previous_episode_uuid = episode.uuid
+    links = await plan_saga_links(
+        saga_node.uuid,
+        episodes,
+        now,
+        find_previous=lambda ep, excluded: graphiti._saga_get_previous_episode_uuid(
+            saga_node.uuid,
+            ep.uuid,
+            unit.group_id,
+            driver=driver,
+            valid_at=ep.valid_at,
+            created_at=ep.created_at,
+            exclude_uuids=excluded,
+        ),
+        find_next=lambda ep, excluded: graphiti._saga_get_next_episode_uuid(
+            saga_node.uuid,
+            ep.uuid,
+            unit.group_id,
+            driver=driver,
+            valid_at=ep.valid_at,
+            created_at=ep.created_at,
+            exclude_uuids=excluded,
+        ),
+        find_next_after=lambda prev_uuid, excluded: graphiti._saga_get_next_episode_uuid(
+            saga_node.uuid,
+            '',
+            unit.group_id,
+            driver=driver,
+            after_episode_uuid=prev_uuid,
+            exclude_uuids=excluded,
+        ),
+        explicit_previous_episode_uuid=explicit_previous_episode_uuid,
+        is_new_saga=create_saga,
+    )
     return links, saga_node, create_saga
 
 
