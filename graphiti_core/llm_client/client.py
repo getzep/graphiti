@@ -58,6 +58,16 @@ def is_server_or_retry_error(exception):
     )
 
 
+def is_non_retryable_client_error(exception: BaseException) -> bool:
+    """A 4xx response other than 408, 409 and 429 fails the same way on every attempt."""
+    status_code = getattr(exception, 'status_code', None)
+    return (
+        isinstance(status_code, int)
+        and 400 <= status_code < 500
+        and status_code not in (408, 409, 429)
+    )
+
+
 class LLMClient(ABC):
     def __init__(self, config: LLMConfig | None):
         if config is None:
@@ -101,11 +111,13 @@ class LLMClient(ABC):
         stop=stop_after_attempt(4),
         wait=wait_random_exponential(multiplier=10, min=5, max=120),
         retry=retry_if_exception(is_server_or_retry_error),
-        after=lambda retry_state: logger.warning(
-            f'Retrying {retry_state.fn.__name__ if retry_state.fn else "function"} after {retry_state.attempt_number} attempts...'
-        )
-        if retry_state.attempt_number > 1
-        else None,
+        after=lambda retry_state: (
+            logger.warning(
+                f'Retrying {retry_state.fn.__name__ if retry_state.fn else "function"} after {retry_state.attempt_number} attempts...'
+            )
+            if retry_state.attempt_number > 1
+            else None
+        ),
         reraise=True,
     )
     async def _generate_response_with_retry(

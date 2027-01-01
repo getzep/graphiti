@@ -20,6 +20,8 @@ import logging
 import os
 from unittest.mock import AsyncMock, MagicMock, patch
 
+import anthropic
+import httpx
 import pytest
 from pydantic import BaseModel
 
@@ -260,6 +262,45 @@ class TestAnthropicClientGenerateResponse:
         # Should have called create twice due to retry
         assert mock_async_anthropic.messages.create.call_count == 2
         assert result['test_field'] == 'correct_value'
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        ('status_code', 'sent'),
+        [(code, [1]) for code in (400, 401, 403, 404, 422)]
+        + [(code, [1, 2, 3]) for code in (408, 409, 429, 500)],
+    )
+    async def test_status_error_attempts(
+        self, anthropic_client, mock_async_anthropic, caplog, status_code, sent
+    ):
+        """A 4xx that cannot succeed on retry is raised at once, with no retry prompt."""
+        request = httpx.Request('POST', 'https://api.anthropic.com/v1/messages')
+        error = anthropic.APIStatusError(
+            'rejected', response=httpx.Response(status_code, request=request), body=None
+        )
+        sent_per_call = []
+
+        async def create(**kwargs):
+            sent_per_call.append(len(kwargs['messages']))
+            raise error
+
+        mock_async_anthropic.messages.create.side_effect = create
+        tracer = MagicMock()
+        anthropic_client.set_tracer(tracer)
+        span = tracer.start_span.return_value.__enter__.return_value
+        messages = [
+            Message(role='system', content='System message'),
+            Message(role='user', content='Test message'),
+        ]
+
+        with pytest.raises(anthropic.APIStatusError) as exc_info:
+            await anthropic_client.generate_response(messages)
+
+        assert exc_info.value is error
+        # Each retry sends one more message than the attempt before it.
+        assert sent_per_call == sent
+        assert 'rejected' in caplog.text
+        span.set_status.assert_called_once_with('error', str(error))
+        span.record_exception.assert_called_once_with(error)
 
 
 if __name__ == '__main__':

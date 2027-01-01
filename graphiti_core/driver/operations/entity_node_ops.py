@@ -36,6 +36,20 @@ def validate_attribute_lookup(attributes: dict[str, Any], labels: list[str] | No
 
 
 class EntityNodeOperations(ABC):
+    async def update_summary(
+        self, executor: QueryExecutor, uuid: str, group_id: str, summary: str
+    ) -> None:
+        """Update only the summary of an existing entity in this group."""
+        await executor.execute_query(
+            """
+            MATCH (n:Entity {uuid: $uuid, group_id: $group_id})
+            SET n.summary = $summary
+            """,
+            uuid=uuid,
+            group_id=group_id,
+            summary=summary,
+        )
+
     @abstractmethod
     async def save(
         self,
@@ -214,3 +228,39 @@ class EntityNodeOperations(ABC):
             routing_='r',
         )
         return records[0]['episode_count'] if records else 0
+
+    async def delete_mentioned_only_by(
+        self,
+        executor: QueryExecutor,
+        uuids: list[str],
+        episode_uuid: str,
+        group_id: str,
+    ) -> list[str]:
+        """Delete the entities that no episode other than episode_uuid mentions.
+
+        The mention check and the delete are one statement, so an entity that a concurrent
+        add_episode has mentioned since the caller counted its mentions is kept. A backend
+        that does not run the writes of add_episode in one transaction can still run this
+        statement between the write of an entity and the write of its mention.
+
+        Returns the uuids of the deleted entities.
+        """
+        if not uuids:
+            return []
+        records, _, _ = await executor.execute_query(
+            """
+            MATCH (n:Entity)
+            WHERE n.uuid IN $uuids AND n.group_id = $group_id
+            OPTIONAL MATCH (other:Episodic {group_id: $group_id})-[:MENTIONS]->(n)
+            WHERE other.uuid <> $episode_uuid
+            WITH n, count(other) AS other_mentions
+            WHERE other_mentions = 0
+            WITH n, n.uuid AS uuid
+            DETACH DELETE n
+            RETURN uuid
+            """,
+            uuids=uuids,
+            episode_uuid=episode_uuid,
+            group_id=group_id,
+        )
+        return [record['uuid'] for record in records]

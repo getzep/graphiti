@@ -19,7 +19,7 @@ import logging
 from collections.abc import Sequence
 from datetime import datetime
 from time import time
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Protocol, TypeVar
 from uuid import uuid4
 
 from pydantic import BaseModel
@@ -91,6 +91,7 @@ from graphiti_core.tracer import Tracer, create_tracer
 from graphiti_core.utils.bulk_utils import (
     RawEpisode,
     add_nodes_and_edges_bulk,
+    coalesce_bulk_edge_updates,
     dedupe_edges_bulk,
     dedupe_nodes_bulk,
     extract_nodes_and_edges_bulk,
@@ -128,6 +129,7 @@ from graphiti_core.utils.ontology_utils.entity_types_utils import (
     validate_identity_properties,
 )
 from graphiti_core.utils.text_utils import (
+    MAX_SUMMARY_CHARS,
     SAGA_SUMMARY_MAX_CHARS,
     truncate_at_sentence,
     truncate_utf8_to_bytes,
@@ -237,6 +239,21 @@ class AddBulkEpisodeResults(BaseModel):
 class AddTripletResults(BaseModel):
     nodes: list[EntityNode]
     edges: list[EntityEdge]
+
+
+class _HasUuid(Protocol):
+    uuid: str
+
+
+THasUuid = TypeVar('THasUuid', bound=_HasUuid)
+
+
+def _in_requested_uuid_order(
+    items: Sequence[THasUuid], requested_uuids: list[str]
+) -> list[THasUuid]:
+    """Return items in the caller-specified UUID order, dropping any that were not found."""
+    by_uuid = {item.uuid: item for item in items}
+    return [by_uuid[uuid] for uuid in requested_uuids if uuid in by_uuid]
 
 
 def _default_llm_runtime() -> LLMRuntime:
@@ -543,7 +560,9 @@ class Graphiti:
           the next run picks up any episode whose ``created_at`` is greater
           than this value. It advances only to the latest episode actually
           included in the summary prompt, so byte-budgeted episodes remain
-          reachable on subsequent runs.
+          reachable on subsequent runs. ``last_summarized_episode_uuid``
+          breaks ties between episodes that share the watermark's
+          ``created_at``.
         - ``last_summarized_episode_valid_at`` is the *temporal* watermark:
           the maximum ``valid_at`` (episode reference time) across the
           episodes covered by the current summary. Consumers asking "how
@@ -555,6 +574,10 @@ class Graphiti:
         to the LLM as context so no information is lost.
 
         On the first call (no prior summary), all episodes are included.
+
+        If the summary is blank (empty or whitespace-only), including after
+        truncation, nothing is saved: the previous summary and both watermarks
+        stay as they were, so the same episodes are retried on the next run.
 
         Parameters
         ----------
@@ -585,17 +608,20 @@ class Graphiti:
         # eligible because last_summarized_at advances only through this batch.
         max_episodes = MAX_SAGA_EPISODES_FOR_SUMMARY
         since = saga.last_summarized_at
+        after_uuid = saga.last_summarized_episode_uuid
         existing_summary = truncate_at_sentence(saga.summary or '', SAGA_SUMMARY_MAX_CHARS)
 
         records = await driver.saga_node_ops.get_episodes_for_summary(
-            driver, saga_id, group_id, since, max_episodes
+            driver, saga_id, group_id, since, limit=max_episodes, after_uuid=after_uuid
         )
         episodes_data: list[tuple[str, datetime | None, datetime]] = []
+        episode_uuids: list[str | None] = []
         for r in records:
             content = r.get('content')
             created_at = parse_db_date(r.get('created_at'))
             if content and created_at is not None:
                 episodes_data.append((content, parse_db_date(r.get('valid_at')), created_at))
+                episode_uuids.append(r.get('uuid'))
 
         if not episodes_data:
             saga._summary_episodes_fetched = 0
@@ -680,6 +706,7 @@ class Graphiti:
             return saga
         valid_ats = [valid_at for _, valid_at, _ in episodes_data if valid_at is not None]
         summarized_created_ats = [created_at for _, _, created_at in episodes_data]
+        last_selected_episode_uuid = episode_uuids[len(episodes_data) - 1]
 
         context = _prompt_context(episodes_data)
 
@@ -692,14 +719,24 @@ class Graphiti:
         )
 
         summary = llm_response.get('summary', '')
-        if len(summary) > SAGA_SUMMARY_MAX_CHARS:
+        if summary and len(summary) > SAGA_SUMMARY_MAX_CHARS:
             summary = truncate_at_sentence(summary, SAGA_SUMMARY_MAX_CHARS)
+        if not summary or not summary.strip():
+            logger.info(
+                f'LLM returned a blank summary for saga {saga_id}; keeping the existing summary and watermarks'
+            )
+            return saga
 
         saga.summary = summary
         # Ingestion-time watermark for the next-run filter. Advance only
         # through the episodes that were actually sent to the summary prompt so
         # byte-budgeted later episodes remain reachable on subsequent runs.
         saga.last_summarized_at = max(summarized_created_ats) if summarized_created_ats else None
+        # The uuid tie-breaker advances with the same selected batch as the
+        # created_at watermark, so tied episodes left in the backlog stay
+        # reachable on the next run.
+        if last_selected_episode_uuid is not None:
+            saga.last_summarized_episode_uuid = last_selected_episode_uuid
         # Episode-time watermark for public/temporal consumers: advance only
         # forward to the latest reference time we just summarized. If no
         # episode in this batch carried a valid_at, leave the previous value unchanged.
@@ -1536,6 +1573,11 @@ class Graphiti:
                     )
                 )
 
+                if previous_episode_uuids is not None:
+                    previous_episodes = _in_requested_uuid_order(
+                        previous_episodes, previous_episode_uuids
+                    )
+
                 # Get or create episode
                 episode = (
                     await get_episode_by_uuid(driver, uuid, group_id=group_id)
@@ -1895,13 +1937,11 @@ class Graphiti:
                 # Resolved pointers for episodic edges
                 resolved_episodic_edges = resolve_edge_pointers(episodic_edges, final_uuid_map)
 
-                edges_to_save = resolved_edges + invalidated_edges
+                edges_to_save = coalesce_bulk_edge_updates(resolved_edges, invalidated_edges)
                 for episode in episodes:
-                    episode.entity_edges = list(
-                        dict.fromkeys(
-                            edge.uuid for edge in edges_to_save if episode.uuid in edge.episodes
-                        )
-                    )
+                    episode.entity_edges = [
+                        edge.uuid for edge in edges_to_save if episode.uuid in edge.episodes
+                    ]
 
                 # save data to KG
                 await add_nodes_and_edges_bulk(
@@ -1973,7 +2013,7 @@ class Graphiti:
                     {
                         'group_id': group_id,
                         'node.count': len(final_hydrated_nodes),
-                        'edge.count': len(resolved_edges + invalidated_edges),
+                        'edge.count': len(edges_to_save),
                         'duration_ms': (end - start) * 1000,
                     }
                 )
@@ -1984,7 +2024,7 @@ class Graphiti:
                     episodes=episodes,
                     episodic_edges=resolved_episodic_edges,
                     nodes=final_hydrated_nodes,
-                    edges=resolved_edges + invalidated_edges,
+                    edges=edges_to_save,
                     communities=[],
                     community_edges=[],
                 )
@@ -2246,14 +2286,22 @@ class Graphiti:
         if resolved_target.group_id != edge.group_id:
             raise NodeNotFoundError(target_node.uuid)
 
+        same_entity = resolved_source.uuid == resolved_target.uuid
         nodes = [resolved_source, resolved_target]
 
         # Merge user-provided properties from original nodes into resolved nodes (excluding uuid)
-        # Update attributes dictionary (merge rather than replace)
-        if source_node.attributes:
+        if same_entity:
+            # Both lookups return snapshots of the same stored node. Merge the
+            # snapshots first, then apply caller updates in source-then-target
+            # order so a stale snapshot cannot overwrite either update.
+            resolved_source.attributes.update(resolved_target.attributes)
             resolved_source.attributes.update(source_node.attributes)
-        if target_node.attributes:
-            resolved_target.attributes.update(target_node.attributes)
+            resolved_source.attributes.update(target_node.attributes)
+        else:
+            if source_node.attributes:
+                resolved_source.attributes.update(source_node.attributes)
+            if target_node.attributes:
+                resolved_target.attributes.update(target_node.attributes)
 
         # Update summary if provided by user (non-empty string)
         if source_node.summary:
@@ -2266,6 +2314,15 @@ class Graphiti:
             resolved_source.labels = list(set(resolved_source.labels) | set(source_node.labels))
         if target_node.labels:
             resolved_target.labels = list(set(resolved_target.labels) | set(target_node.labels))
+
+        if same_entity:
+            # Both endpoints resolve to the same entity. Persisting both node
+            # objects would make the second full-property-map write overwrite
+            # fields merged into the first one.
+            if target_node.summary:
+                resolved_source.summary = resolved_target.summary
+            resolved_source.labels = list(set(resolved_source.labels) | set(resolved_target.labels))
+            nodes = [resolved_source]
 
         edge.source_node_uuid = resolved_source.uuid
         edge.target_node_uuid = resolved_target.uuid
@@ -2356,26 +2413,6 @@ class Graphiti:
         episode = await get_episode_by_uuid(driver, episode_uuid, group_id=group_id)
         group_id = episode.group_id
 
-        # Find edges mentioned by the episode
-        edges = [
-            edge
-            for edge in await driver.entity_edge_ops.get_by_uuids(
-                driver, episode.entity_edges, group_id=group_id
-            )
-            if edge.group_id == group_id
-        ]
-
-        # Keep edges that other episodes also support.
-        edges_to_delete: list[EntityEdge] = []
-        edges_to_update: list[EntityEdge] = []
-        for edge in edges:
-            if episode.uuid in edge.episodes:
-                edge.episodes = [uuid for uuid in edge.episodes if uuid != episode.uuid]
-                if edge.episodes:
-                    edges_to_update.append(edge)
-                else:
-                    edges_to_delete.append(edge)
-
         # Find nodes mentioned by the episode
         nodes = [
             node
@@ -2391,20 +2428,20 @@ class Graphiti:
             if episode_count == 1:
                 nodes_to_delete.append(node)
 
-        deleted_node_uuids = {node.uuid for node in nodes_to_delete}
+        # add_episode may write to the group while this method runs. Each of the next two
+        # statements reads again what it changes, so a fact that another episode now supports,
+        # and an entity that another episode now mentions, are kept (#2159).
+
+        # Keep the facts that other episodes also support.
+        await driver.entity_edge_ops.remove_episode_from_edges(
+            driver, episode.entity_edges, episode.uuid, group_id
+        )
+        deleted_node_uuids = set(
+            await driver.entity_node_ops.delete_mentioned_only_by(
+                driver, [node.uuid for node in nodes_to_delete], episode.uuid, group_id
+            )
+        )
         surviving_nodes = [node for node in nodes if node.uuid not in deleted_node_uuids]
-
-        for edge in edges_to_update:
-            edge_ops = driver.entity_edge_ops
-            await edge_ops.load_embeddings(driver, edge, edge.group_id)
-            await edge_ops.save(driver, edge)
-
-        await driver.entity_edge_ops.delete_by_uuids(
-            driver, [edge.uuid for edge in edges_to_delete], group_id
-        )
-        await driver.entity_node_ops.delete_by_uuids(
-            driver, [node.uuid for node in nodes_to_delete], group_id
-        )
         await driver.episode_node_ops.delete(driver, episode)
 
         async def rebuild_node_summary(node: EntityNode) -> None:
@@ -2434,9 +2471,73 @@ class Graphiti:
                         edges_by_node={},
                         skip_fact_appending=True,
                     )
-                node_ops = driver.entity_node_ops
-                await node_ops.load_embeddings(driver, node, node.group_id)
-                await node_ops.save(driver, node)
+                if not node.summary.strip() and old_summary:
+                    # The rebuild prompt permits the model to skip an entity with
+                    # no existing summary, and the summary was just cleared, so a
+                    # skipped or unknown-named entity would be saved with an empty
+                    # summary. Recover deterministically from the entity's
+                    # remaining facts instead: edges the removed episode solely
+                    # supported are already deleted at this point, so this is the
+                    # same raw fact-append shape ingestion uses for short
+                    # summaries, with no extra model call. Reconstruct only from
+                    # facts that are still true: invalid_at is the fact's
+                    # real-world end, while expired_at only records when Graphiti
+                    # learned of that end and can already be set for a fact that
+                    # ends in the future. Filtering on invalid_at therefore drops
+                    # superseded facts without discarding future-ending facts.
+                    # Survivors are ordered by valid_at, with created_at and uuid
+                    # as tiebreakers, so character truncation is consistent across
+                    # backends. With no current facts, store an empty summary
+                    # rather than reintroducing information from the removed episode.
+                    remaining_edges = await driver.entity_edge_ops.get_by_node_uuid(
+                        driver, node.uuid, group_id
+                    )
+                    reference_time = utc_now()
+                    current_edges = sorted(
+                        (
+                            edge
+                            for edge in remaining_edges
+                            if edge.group_id == group_id
+                            and edge.fact
+                            and (
+                                (valid_at := ensure_utc(edge.valid_at)) is None
+                                or valid_at <= reference_time
+                            )
+                            and (
+                                edge.invalid_at is None
+                                or (
+                                    (invalid_at := ensure_utc(edge.invalid_at)) is not None
+                                    and invalid_at > reference_time
+                                )
+                            )
+                        ),
+                        key=lambda edge: (
+                            ensure_utc(edge.valid_at or edge.created_at) or reference_time,
+                            edge.uuid,
+                        ),
+                    )
+                    fact_summary = '\n'.join(edge.fact for edge in current_edges)
+                    if fact_summary.strip():
+                        node.summary = truncate_at_sentence(fact_summary, MAX_SUMMARY_CHARS)
+                        logger.warning(
+                            'Summary rebuild for entity %s after removal of episode %s returned '
+                            'no summary; reconstructed it from %d remaining facts',
+                            node.uuid,
+                            episode.uuid,
+                            len(current_edges),
+                        )
+                    else:
+                        node.summary = ''
+                        logger.warning(
+                            'Summary rebuild for entity %s after removal of episode %s returned '
+                            'no summary and the entity has no current facts; clearing the summary',
+                            node.uuid,
+                            episode.uuid,
+                        )
+                # A concurrent add may have changed other fields since we read this node.
+                await driver.entity_node_ops.update_summary(
+                    driver, node.uuid, group_id, node.summary
+                )
             except Exception:
                 node.summary = old_summary
                 logger.exception(

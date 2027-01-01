@@ -171,12 +171,34 @@ server:
 llm:
   provider: "openai"  # or "anthropic", "gemini", "groq", "azure_openai"
   model: "gpt-6-luna"  # Default model
+  # max_tokens: 32768  # Optional default output limit for LLM requests
   # Optional for OpenAI-compatible providers: "json_schema" (default) or "json_object"
   structured_output_mode: "json_schema"
+
+reranker:
+  # "auto" infers from the LLM, then embedder, then falls back to local BGE.
+  # Or select "openai", "azure_openai", "gemini", or "bge" explicitly.
+  provider: "auto"
+  # Optional API-backed reranker model override. Omit to use the client's default.
+  model: null
 
 database:
   provider: "falkordb"  # Default. Options: "falkordb", "neo4j"
 ```
+
+Set `llm.max_tokens` or `LLM__MAX_TOKENS` to change the client's default output limit.
+Individual operations can still specify their own limit. For the official OpenAI API and
+Gemini, omit the setting to keep the client or model default. If you copied an older
+configuration, remove `max_tokens: 4096` unless you want that limit to take effect.
+
+An explicit API-backed reranker reuses credentials from the matching `llm.providers` or
+`embedder.providers` entry, even when that provider is not selected for the LLM or embedder. For
+example, `reranker.provider: "gemini"` uses the configured Gemini API key. Set
+`RERANKER_PROVIDER` and, optionally, `RERANKER_MODEL` when using the shipped `config.yaml`.
+For direct environment-based configuration, use `RERANKER__PROVIDER` and `RERANKER__MODEL`.
+Setting a provider other than `auto` or setting a model enables cross-encoder reranking for
+node and fact searches. With neither override, searches use reciprocal rank fusion. A search
+with `center_node_uuid` always ranks by node distance.
 
 ### Using Ollama for Local LLM
 
@@ -448,10 +470,12 @@ cd graphiti/mcp_server
 
 ##### Option 1: FalkorDB Combined Container (Default)
 
+Upgrading an existing installation? [Check which FalkorDB volume Compose will mount](docker/README.md#data-management) before starting the container.
+
 Single container with both FalkorDB and MCP server - simplest option:
 
 ```bash
-docker compose up
+docker compose -f docker/docker-compose.yml up
 ```
 
 ##### Option 2: Neo4j Database

@@ -79,6 +79,7 @@ from graphiti_core.utils.bulk_utils import (
 from graphiti_core.utils.datetime_utils import ensure_utc, utc_now
 from graphiti_core.utils.maintenance.dedup_helpers import promote_resolved_node
 from graphiti_core.utils.maintenance.edge_operations import (
+    EdgeIdentity,
     apply_temporal_invalidation,
     build_episodic_edges,
     decide_edge_against_candidates,
@@ -1051,7 +1052,7 @@ def _remap_edges(final: ChangeSet, report: dict[str, float]) -> None:
 
     # A node merge can give two created edges the same endpoints. This is the rule of
     # serial ingestion for the edges of one episode, with no model call.
-    seen: dict[tuple[str, str, str], EntityEdge] = {}
+    seen: dict[EdgeIdentity, EntityEdge] = {}
     survivors: list[EntityEdge] = []
     replaced: dict[str, str] = {}
     for edge in final.create_edges:
@@ -1059,7 +1060,6 @@ def _remap_edges(final: ChangeSet, report: dict[str, float]) -> None:
         if earlier is None:
             survivors.append(edge)
             continue
-        earlier.episodes.extend(uuid for uuid in edge.episodes if uuid not in earlier.episodes)
         replaced[edge.uuid] = earlier.uuid
     final.create_edges = survivors
     _replace_entity_edges(final, replaced, dropped)

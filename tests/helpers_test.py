@@ -24,6 +24,8 @@ from dotenv import load_dotenv
 from graphiti_core.driver.driver import GraphDriver, GraphProvider
 from graphiti_core.edges import EntityEdge, EpisodicEdge
 from graphiti_core.embedder.client import EmbedderClient
+from graphiti_core.errors import GroupIdValidationError, NodeLabelValidationError
+from graphiti_core.helpers import lucene_sanitize, validate_group_id, validate_node_labels
 from graphiti_core.nodes import CommunityNode, EntityNode, EpisodicNode
 from graphiti_core.utils.datetime_utils import ensure_utc
 from graphiti_core.utils.maintenance.graph_data_operations import clear_data
@@ -151,6 +153,31 @@ def mock_embedder():
     mock_model.create.side_effect = mock_embed
     mock_model.create_batch.side_effect = mock_embed_batch
     return mock_model
+
+
+def test_lucene_sanitize():
+    # Call the function with test data
+    queries = [
+        (
+            'This has every escape character + - && || ! ( ) { } [ ] ^ " ~ * ? : \\ /',
+            '\\This has every escape character \\+ \\- \\&\\& \\|\\| \\! \\( \\) \\{ \\} \\[ \\] \\^ \\" \\~ \\* \\? \\: \\\\ \\/',
+        ),
+        ('this has no escape characters', 'this has no escape characters'),
+    ]
+
+    for query, assert_result in queries:
+        result = lucene_sanitize(query)
+        assert assert_result == result
+
+
+def test_validate_group_id_rejects_trailing_newline():
+    with pytest.raises(GroupIdValidationError):
+        validate_group_id('tenant\n')
+
+
+def test_validate_node_labels_reject_trailing_newline():
+    with pytest.raises(NodeLabelValidationError):
+        validate_node_labels(['Person\n'])
 
 
 async def get_node_count(driver: GraphDriver, uuids: list[str]) -> int:
