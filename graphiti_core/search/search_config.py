@@ -167,7 +167,7 @@ class SearchConfig(BaseModel):
     node_config: NodeSearchConfig | None = Field(default=None)
     episode_config: EpisodeSearchConfig | None = Field(default=None)
     community_config: CommunitySearchConfig | None = Field(default=None)
-    limit: int = Field(default=DEFAULT_SEARCH_LIMIT)
+    limit: int = Field(default=DEFAULT_SEARCH_LIMIT, ge=1)
     reranker_min_score: float = Field(default=0)
 
 
