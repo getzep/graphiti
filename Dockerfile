@@ -24,8 +24,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/*
 
 ADD https://astral.sh/uv/install.sh /uv-installer.sh
-RUN sh /uv-installer.sh && rm /uv-installer.sh
-ENV PATH="/root/.local/bin:$PATH"
+RUN UV_INSTALL_DIR=/usr/local/bin UV_NO_MODIFY_PATH=1 sh /uv-installer.sh && rm /uv-installer.sh
 
 # Install Socket Firewall (sfw) for dependency fetches when SOCKET_API_KEY is
 # provided as a BuildKit secret. Community builds without the secret fall back
@@ -108,6 +107,9 @@ ENV PYTHONUNBUFFERED=1 \
 
 # Switch to non-root user
 USER app
+
+# Verify uv is accessible to the runtime user.
+RUN uv --version
 
 # Set port
 ENV PORT=8000
