@@ -120,14 +120,20 @@ class OpenAIRerankerClient(CrossEncoderClient):
 
             responses_top_logprobs = [
                 response.choices[0].logprobs.content[0].top_logprobs
-                if response.choices[0].logprobs is not None
-                and response.choices[0].logprobs.content is not None
+                if response.choices
+                and response.choices[0].logprobs is not None
+                and response.choices[0].logprobs.content
                 else []
                 for response in responses
             ]
             scores: list[float] = []
             for top_logprobs in responses_top_logprobs:
                 if len(top_logprobs) == 0:
+                    # A response without logprobs scores 0 for its own passage
+                    # instead of dropping out of `scores`, which would break
+                    # the passage/score alignment for every other passage.
+                    logger.warning('No logprobs in reranker response; scoring passage as 0')
+                    scores.append(0.0)
                     continue
                 norm_logprobs = np.exp(top_logprobs[0].logprob)
                 if top_logprobs[0].token.strip().split(' ')[0].lower() == 'true':
