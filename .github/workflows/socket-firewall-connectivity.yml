@@ -1,9 +1,6 @@
 name: Socket Firewall Wrapper Check
 
-# Validates that the local composite action can install Socket Firewall
-# Enterprise wrapper mode and that supported package-manager commands are
-# routed through sfw in subsequent bash steps. Also verifies the conditional
-# Docker BuildKit-secret path (enforce when present, fallback when absent).
+# Exercise the shared auto mode, Socket Firewall Free without credentials, Docker installation, and cache invalidation.
 
 on:
   pull_request:
@@ -25,64 +22,67 @@ permissions:
 
 jobs:
   connectivity:
-    # Fork PRs do not receive SOCKET_API_KEY; skip rather than soft-skip so the
-    # smoke assertions (which require sfw routing) are not vacuously skipped.
-    if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository
-    runs-on: depot-ubuntu-22.04
+    runs-on: ${{ vars.DEPOT_ENABLED == 'false' && 'ubuntu-22.04' || 'depot-ubuntu-22.04' }}
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
-
-      - name: Setup Socket Firewall wrapper
+      - name: Verify the shared Socket Firewall mode contract
+        run: |
+          set -euo pipefail
+          for dockerfile in Dockerfile mcp_server/docker/Dockerfile mcp_server/docker/Dockerfile.standalone; do
+            grep -Fq 'ARG SOCKET_FIREWALL_MODE=auto' "$dockerfile"
+            if grep -Fq 'SOCKET_FIREWALL_MODE=legacy' "$dockerfile" || grep -Fq 'legacy|auto' "$dockerfile"; then
+              echo "Legacy mode value remains in $dockerfile" >&2
+              exit 1
+            fi
+          done
+          for workflow in .github/workflows/release-mcp-server.yml .github/workflows/release-server-container.yml; do
+            grep -Fq "vars.SOCKET_FIREWALL_MODE || 'auto'" "$workflow"
+          done
+      - name: Verify the default preserves the previous API-key behavior
         uses: ./.github/actions/setup-socket-firewall
         with:
           socket-api-key: ${{ secrets.SOCKET_API_KEY }}
-
-      - name: Require Socket Firewall to be enabled
+      - name: Assert auto mode resolution
+        env:
+          SOCKET_API_KEY_EXPECTED: ${{ secrets.SOCKET_API_KEY }}
         run: |
           set -euo pipefail
-          if [ "${SOCKET_FIREWALL_ENABLED:-}" != "true" ]; then
-            echo "::error::SOCKET_API_KEY missing; cannot validate wrapper routing on a same-repo run."
-            exit 1
+          if [ -n "$SOCKET_API_KEY_EXPECTED" ]; then
+            test "$SOCKET_FIREWALL_MODE" = "enterprise"
+            test "$SOCKET_FIREWALL_ENABLED" = "true"
+          else
+            test "$SOCKET_FIREWALL_MODE" = "disabled"
+            test "$SOCKET_FIREWALL_ENABLED" = "false"
           fi
-
+      - name: Setup Socket Firewall Free without an API key
+        uses: ./.github/actions/setup-socket-firewall
+        with:
+          mode: free
       - name: Install uv
         uses: astral-sh/setup-uv@caf0cab7a618c569241d31dcd442f54681755d39 # v3
         with:
           version: "latest"
-
-      - name: Check uv is routed through sfw
+      - name: Verify uv is routed through Socket Firewall
         run: |
           set -euo pipefail
+          test "${SOCKET_FIREWALL_ENABLED:-}" = "true"
+          test "${SOCKET_FIREWALL_MODE:-}" = "free"
           type uv
           type uv | grep -F 'sfw uv'
-
-      - name: Prove a real install is brokered by sfw
+      - name: Prove a real public Python package install is brokered by sfw
         run: |
           set -euo pipefail
           work="$(mktemp -d)"
-          # The BASH_ENV wrapper rewrites `uv pip` to `sfw uv pip`, so a
-          # successful install here proves sfw actually brokered the package
-          # download — not merely that the wrapper function is defined.
           uv pip install --system --target "$work" \
             --python-platform x86_64-manylinux_2_28 six==1.17.0
           test -f "$work/six.py"
 
   docker-guard:
-    if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository
-    runs-on: depot-ubuntu-22.04
+    runs-on: ${{ vars.DEPOT_ENABLED == 'false' && 'ubuntu-22.04' || 'depot-ubuntu-22.04' }}
     steps:
-      - name: Verify conditional Socket Firewall Docker install paths
-        env:
-          SOCKET_API_KEY: ${{ secrets.SOCKET_API_KEY }}
+      - name: Verify Free and disabled Docker install paths
         run: |
           set -euo pipefail
-
-          if [ -z "${SOCKET_API_KEY:-}" ]; then
-            echo "::error::SOCKET_API_KEY missing; cannot validate Docker sfw paths on a same-repo run."
-            exit 1
-          fi
-
-          # Stable path so the cache-bust step below reuses this exact context.
           work="$RUNNER_TEMP/sfw-guard"
           mkdir -p "$work"
           cat > "$work/Dockerfile" <<'EOF'
@@ -91,96 +91,80 @@ jobs:
           RUN apt-get update && apt-get install -y --no-install-recommends curl ca-certificates \
               && rm -rf /var/lib/apt/lists/*
           ARG TARGETARCH
+          ARG SOCKET_FIREWALL_MODE=auto
+          ARG SOCKET_FIREWALL_ENABLED=false
+          ARG SOCKET_FIREWALL_VERSION=v1.16.1
           RUN set -eux; \
-              case "${TARGETARCH:-amd64}" in \
-                amd64) SFW_ARCH=x86_64 ;; \
-                arm64) SFW_ARCH=arm64 ;; \
-                *) echo "unsupported TARGETARCH=${TARGETARCH}" >&2; exit 1 ;; \
-              esac; \
-              curl -fsSL --retry 3 --proto '=https' --tlsv1.2 \
-                "https://github.com/SocketDev/firewall-release/releases/latest/download/sfw-linux-${SFW_ARCH}" \
-                -o /usr/local/bin/sfw; \
+              if [ "$SOCKET_FIREWALL_MODE" = "auto" ]; then \
+                if [ "$SOCKET_FIREWALL_ENABLED" = "true" ]; then printf "auto-enterprise\n" > /socket-firewall-mode; else printf "auto-disabled\n" > /socket-firewall-mode; fi; \
+                exit 0; \
+              fi; \
+              if [ "$SOCKET_FIREWALL_MODE" = "disabled" ]; then exit 0; fi; \
+              case "${TARGETARCH:-amd64}" in amd64) SFW_ARCH=x86_64 ;; arm64) SFW_ARCH=arm64 ;; *) exit 1 ;; esac; \
+              if [ "$SOCKET_FIREWALL_MODE" = "free" ]; then SFW_BINARY="sfw-free-linux-${SFW_ARCH}"; SFW_URL="https://github.com/SocketDev/sfw-free/releases/download/${SOCKET_FIREWALL_VERSION}/${SFW_BINARY}"; \
+                case "$SFW_ARCH" in x86_64) SFW_SHA256=302353af088475ef0aa85afaffe67ef42bd564c437208c92c6a753bc3c4c901d ;; arm64) SFW_SHA256=2e49fcb3246093983bb3468abf392d74f6883de6c40658842d84f4ffc8d42a4e ;; esac; \
+              else echo "Test Dockerfile only exercises Free and disabled modes" >&2; exit 2; fi; \
+              curl -fsSL --retry 3 --proto '=https' --tlsv1.2 "$SFW_URL" -o /usr/local/bin/sfw; \
+              printf '%s  %s\n' "$SFW_SHA256" /usr/local/bin/sfw | sha256sum --check --status; \
               chmod +x /usr/local/bin/sfw
           ADD https://astral.sh/uv/install.sh /uv-installer.sh
           RUN sh /uv-installer.sh && rm /uv-installer.sh
           ENV PATH="/root/.local/bin:$PATH"
+          ARG SOCKET_FIREWALL_MODE=auto
           ARG SOCKET_FIREWALL_ENABLED=false
           ARG SOCKET_SCAN_ID=
-          # Mirrors Graphiti's conditional enforcement: sfw when secret present,
-          # direct install when absent (public OSS builds). SOCKET_SCAN_ID and
-          # UV_NO_CACHE mirror the release cache-bypass so sfw sees every fetch.
           RUN --mount=type=cache,target=/root/.cache/uv \
-              --mount=type=secret,id=socket_api_key \
               set -eu; \
-              export SFW_TELEMETRY_DISABLED=true; \
-              export SFW_CUSTOM_REGISTRIES="wrap:files.pythonhosted.org"; \
-              if [ "$SOCKET_FIREWALL_ENABLED" = "true" ]; then \
-                if [ ! -s /run/secrets/socket_api_key ]; then \
-                  echo "ERROR: SOCKET_FIREWALL_ENABLED=true but socket_api_key is missing" >&2; \
-                  exit 1; \
+              if [ "$SOCKET_FIREWALL_MODE" = "auto" ]; then \
+                if [ "$SOCKET_FIREWALL_ENABLED" = "true" ]; then \
+                  test "$(cat /socket-firewall-mode)" = auto-enterprise; \
+                else \
+                  uv pip install --system six==1.17.0; \
+                  printf 'auto-disabled\n' > /socket-firewall-mode; \
                 fi; \
-                export SOCKET_API_KEY="$(cat /run/secrets/socket_api_key)"; \
+              elif [ "$SOCKET_FIREWALL_MODE" = "free" ]; then \
                 export UV_NO_CACHE=1; \
-                echo "Socket Firewall enforced (scan id: ${SOCKET_SCAN_ID})"; \
+                echo "Free mode, scan id: ${SOCKET_SCAN_ID}"; \
                 sfw uv pip install --system six==1.17.0; \
-              else \
-                echo "socket_api_key absent; installing without Socket Firewall"; \
+              elif [ "$SOCKET_FIREWALL_MODE" = "disabled" ]; then \
                 uv pip install --system six==1.17.0; \
-              fi; \
+              else echo "invalid mode" >&2; exit 2; fi; \
               date +%s%N > /socket-scan-stamp
           EOF
-
-          # --no-cache on both: a secret mount's cache key does not depend on
-          # whether the secret was supplied, so without it the second build
-          # could reuse the first's cached layer.
-          echo "== WITH the secret: build must succeed via sfw =="
+          echo "== Auto default mode: direct install when the old enable flag is false =="
+          DOCKER_BUILDKIT=1 docker build --no-cache -t sfw-auto-default-guard "$work"
+          docker run --rm sfw-auto-default-guard cat /socket-firewall-mode | grep -Fx auto-disabled
+          echo "== Auto mode with the old enable flag true: resolve to Enterprise =="
+          DOCKER_BUILDKIT=1 docker build --no-cache --build-arg SOCKET_FIREWALL_ENABLED=true -t sfw-auto-enterprise-guard "$work"
+          docker run --rm sfw-auto-enterprise-guard cat /socket-firewall-mode | grep -Fx auto-enterprise
+          echo "== Free mode, without an API key =="
           DOCKER_BUILDKIT=1 docker build --no-cache \
-            --build-arg SOCKET_FIREWALL_ENABLED=true \
-            --secret id=socket_api_key,env=SOCKET_API_KEY \
-            -t sfw-guard-ok "$work"
-
-          echo "== WITHOUT the secret: public fallback must still succeed =="
+            --build-arg SOCKET_FIREWALL_MODE=free \
+            -t sfw-free-guard "$work"
+          echo "== Explicitly disabled mode =="
           DOCKER_BUILDKIT=1 docker build --no-cache \
-            -t sfw-guard-fallback "$work"
-
-          echo "Conditional Socket Firewall Docker paths verified in both directions"
-
-      - name: Verify a new scan id defeats the layer cache
-        env:
-          SOCKET_API_KEY: ${{ secrets.SOCKET_API_KEY }}
+            --build-arg SOCKET_FIREWALL_MODE=disabled \
+            -t sfw-disabled-guard "$work"
+      - name: Verify a fresh scan id defeats the Docker layer cache in Free mode
         run: |
           set -euo pipefail
           work="$RUNNER_TEMP/sfw-guard"
-
-          # Deliberately no --no-cache here: the point is to prove that changing
-          # SOCKET_SCAN_ID alone re-runs the install layer. If it did not, a
-          # release could reuse a layer built before a package was flagged.
           build() {
             DOCKER_BUILDKIT=1 docker build \
-              --build-arg SOCKET_FIREWALL_ENABLED=true \
+              --build-arg SOCKET_FIREWALL_MODE=free \
               --build-arg "SOCKET_SCAN_ID=$1" \
-              --secret id=socket_api_key,env=SOCKET_API_KEY \
               -t "sfw-cachebust:$1" "$work"
           }
-
-          # Compare a stamp written during the install layer rather than reading
-          # the build log: BuildKit echoes the instruction text even for CACHED
-          # steps, so grepping the log would pass whether or not it re-ran.
           stamp() { docker run --rm "sfw-cachebust:$1" cat /socket-scan-stamp; }
-
           build scan-a; first="$(stamp scan-a)"
           build scan-a; repeat="$(stamp scan-a)"
           build scan-b; changed="$(stamp scan-b)"
-
-          # Positive control: without it, a build that never caches would make
-          # the assertion below pass vacuously.
           if [ "$first" != "$repeat" ]; then
-            echo "::error::install layer re-ran for an unchanged SOCKET_SCAN_ID; the cache-bust test proves nothing."
+            echo "::error::install layer re-ran for an unchanged SOCKET_SCAN_ID."
             exit 1
           fi
-
           if [ "$first" = "$changed" ]; then
-            echo "::error::install layer was served from cache despite a new SOCKET_SCAN_ID; sfw would not have seen these downloads."
+            echo "::error::install layer was served from cache despite a new SOCKET_SCAN_ID."
             exit 1
           fi
-          echo "Changing SOCKET_SCAN_ID re-runs the sfw-brokered install layer"
+          echo "Changing SOCKET_SCAN_ID re-runs the Socket Firewall Free install layer."

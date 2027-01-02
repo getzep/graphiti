@@ -18,6 +18,7 @@ jobs:
       - name: Setup Socket Firewall wrapper
         uses: ./.github/actions/setup-socket-firewall
         with:
+          mode: ${{ vars.SOCKET_FIREWALL_MODE || 'auto' }}
           socket-api-key: ${{ secrets.SOCKET_API_KEY }}
       - name: Set up Python
         id: setup-python

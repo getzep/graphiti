@@ -17,19 +17,41 @@ RUN sh /uv-installer.sh && rm /uv-installer.sh
 # Add uv to PATH
 ENV PATH="/root/.local/bin:${PATH}"
 
-# Install Socket Firewall (sfw) for dependency fetches when SOCKET_API_KEY is
-# provided as a BuildKit secret. Community builds without the secret fall back
-# to direct installs.
+# Download the selected Socket Firewall edition.
 ARG TARGETARCH
+ARG SOCKET_FIREWALL_MODE=auto
+ARG SOCKET_FIREWALL_ENABLED=false
+ARG SOCKET_FIREWALL_VERSION=v1.16.1
 RUN set -eux; \
+    case "$SOCKET_FIREWALL_MODE" in \
+      auto) \
+        if [ "$SOCKET_FIREWALL_ENABLED" = "true" ]; then \
+          SFW_MODE=enterprise; SFW_REPOSITORY=SocketDev/firewall-release; \
+        else \
+          exit 0; \
+        fi ;; \
+      free) SFW_MODE=free; SFW_REPOSITORY=SocketDev/sfw-free ;; \
+      enterprise) SFW_MODE=enterprise; SFW_REPOSITORY=SocketDev/firewall-release ;; \
+      disabled) exit 0 ;; \
+      *) echo "invalid SOCKET_FIREWALL_MODE=$SOCKET_FIREWALL_MODE" >&2; exit 2 ;; \
+    esac; \
     case "${TARGETARCH:-amd64}" in \
       amd64) SFW_ARCH=x86_64 ;; \
       arm64) SFW_ARCH=arm64 ;; \
       *) echo "unsupported TARGETARCH=${TARGETARCH}" >&2; exit 1 ;; \
     esac; \
+    if [ "$SFW_MODE" = "free" ]; then SFW_BINARY="sfw-free-linux-${SFW_ARCH}"; else SFW_BINARY="sfw-linux-${SFW_ARCH}"; fi; \
+    case "$SFW_MODE:$SFW_ARCH" in \
+      free:x86_64) SFW_SHA256=302353af088475ef0aa85afaffe67ef42bd564c437208c92c6a753bc3c4c901d ;; \
+      free:arm64) SFW_SHA256=2e49fcb3246093983bb3468abf392d74f6883de6c40658842d84f4ffc8d42a4e ;; \
+      enterprise:x86_64) SFW_SHA256=2edbf26d4812f7bd22f198e5ff0ac9fd685af739124939d80d45e5090e95300e ;; \
+      enterprise:arm64) SFW_SHA256=15883dc6a9b49db9c478014c5a507e71603fb616f03242db1764f78b1c124dc7 ;; \
+      *) echo "unsupported Socket Firewall edition/architecture" >&2; exit 2 ;; \
+    esac; \
     curl -fsSL --retry 3 --proto '=https' --tlsv1.2 \
-      "https://github.com/SocketDev/firewall-release/releases/latest/download/sfw-linux-${SFW_ARCH}" \
+      "https://github.com/${SFW_REPOSITORY}/releases/download/${SOCKET_FIREWALL_VERSION}/${SFW_BINARY}" \
       -o /usr/local/bin/sfw; \
+    printf '%s  %s\n' "$SFW_SHA256" /usr/local/bin/sfw | sha256sum --check --status; \
     chmod +x /usr/local/bin/sfw
 
 # Configure uv for optimal Docker usage
@@ -42,63 +64,60 @@ ENV UV_COMPILE_BYTECODE=1 \
 # Set up MCP server directory
 WORKDIR /app/mcp
 
-# Accept graphiti-core version as build argument
+# Accept graphiti-core version as build argument.
 ARG GRAPHITI_CORE_VERSION=1.0.1
-ARG SOCKET_FIREWALL_ENABLED=false
-# Unique per release run so enforced builds re-resolve and re-download instead
-# of reusing cached layers, which sfw would never see.
 ARG SOCKET_SCAN_ID=
 
-# Copy project files for dependency installation
+# Copy project files for dependency installation.
 COPY pyproject.toml uv.lock ./
 
-# Pin graphiti-core to GRAPHITI_CORE_VERSION and regenerate the lock file.
-# Install with BOTH neo4j and falkordb extras for maximum flexibility
-# When socket_api_key is mounted (official releases), route through sfw.
-RUN --mount=type=secret,id=socket_api_key \
+# Pin graphiti-core and regenerate the lock through the selected firewall mode.
+RUN --mount=type=secret,id=socket_api_key,required=false \
     set -eu; \
-    export SFW_TELEMETRY_DISABLED=true; \
-    export SFW_CUSTOM_REGISTRIES="wrap:storage.googleapis.com,wrap:classic.yarnpkg.com,wrap:files.pythonhosted.org"; \
-    if [ "$SOCKET_FIREWALL_ENABLED" = "true" ]; then \
-      if [ ! -s /run/secrets/socket_api_key ]; then \
-        echo "ERROR: SOCKET_FIREWALL_ENABLED=true but socket_api_key is missing" >&2; \
-        exit 1; \
-      fi; \
-      export SOCKET_API_KEY="$(cat /run/secrets/socket_api_key)"; \
-      export UV_NO_CACHE=1; \
-      echo "Socket Firewall enforced (scan id: ${SOCKET_SCAN_ID})"; \
-      UV_CMD="sfw uv"; \
+    if [ "$SOCKET_FIREWALL_MODE" = "auto" ]; then \
+      if [ "$SOCKET_FIREWALL_ENABLED" = "true" ]; then SOCKET_FIREWALL_EFFECTIVE_MODE=enterprise; else SOCKET_FIREWALL_EFFECTIVE_MODE=disabled; fi; \
     else \
-      echo "socket_api_key absent; installing without Socket Firewall"; \
-      UV_CMD="uv"; \
+      SOCKET_FIREWALL_EFFECTIVE_MODE="$SOCKET_FIREWALL_MODE"; \
     fi; \
-    sed -i "s/graphiti-core\[falkordb\][>=]\+[0-9]\+\.[0-9]\+\.[0-9]\+/graphiti-core[falkordb]==${GRAPHITI_CORE_VERSION}/" pyproject.toml; \
+    case "$SOCKET_FIREWALL_EFFECTIVE_MODE" in \
+      free) export UV_NO_CACHE=1; echo "Socket Firewall Free (scan id: ${SOCKET_SCAN_ID})" ;; \
+      enterprise) \
+        if [ ! -s /run/secrets/socket_api_key ]; then echo "ERROR: enterprise mode requires socket_api_key" >&2; exit 1; fi; \
+        export SOCKET_API_KEY="$(cat /run/secrets/socket_api_key)"; \
+        export SFW_TELEMETRY_DISABLED=true UV_NO_CACHE=1; \
+        export SFW_CUSTOM_REGISTRIES="wrap:storage.googleapis.com,wrap:classic.yarnpkg.com,wrap:files.pythonhosted.org" ;; \
+      disabled) echo "Socket Firewall disabled by build argument" ;; \
+      *) echo "invalid SOCKET_FIREWALL_MODE=$SOCKET_FIREWALL_MODE" >&2; exit 2 ;; \
+    esac; \
+    run_uv() { if [ "$SOCKET_FIREWALL_EFFECTIVE_MODE" = "disabled" ]; then uv "$@"; else sfw uv "$@"; fi; }; \
+    if [ -n "$GRAPHITI_CORE_VERSION" ]; then \
+      sed -i "s/graphiti-core\\[falkordb\\][>=]\\+[0-9]\\+\\.[0-9]\\+\\.[0-9]\\+/graphiti-core[falkordb]==${GRAPHITI_CORE_VERSION}/" pyproject.toml; \
+    fi; \
     echo "Regenerating lock file for PyPI graphiti-core..."; \
     rm -f uv.lock; \
-    $UV_CMD lock
+    run_uv lock
 
-# Install Python dependencies (exclude dev dependency group)
-# Include optional provider extras so the image matches the providers
-# advertised by the MCP server configuration and docs.
+# Install dependencies, excluding the development group.
 RUN --mount=type=cache,target=/root/.cache/uv \
-    --mount=type=secret,id=socket_api_key \
+    --mount=type=secret,id=socket_api_key,required=false \
     set -eu; \
-    export SFW_TELEMETRY_DISABLED=true; \
-    export SFW_CUSTOM_REGISTRIES="wrap:storage.googleapis.com,wrap:classic.yarnpkg.com,wrap:files.pythonhosted.org"; \
-    if [ "$SOCKET_FIREWALL_ENABLED" = "true" ]; then \
-      if [ ! -s /run/secrets/socket_api_key ]; then \
-        echo "ERROR: SOCKET_FIREWALL_ENABLED=true but socket_api_key is missing" >&2; \
-        exit 1; \
-      fi; \
-      export SOCKET_API_KEY="$(cat /run/secrets/socket_api_key)"; \
-      export UV_NO_CACHE=1; \
-      echo "Socket Firewall enforced (scan id: ${SOCKET_SCAN_ID})"; \
-      UV_CMD="sfw uv"; \
+    if [ "$SOCKET_FIREWALL_MODE" = "auto" ]; then \
+      if [ "$SOCKET_FIREWALL_ENABLED" = "true" ]; then SOCKET_FIREWALL_EFFECTIVE_MODE=enterprise; else SOCKET_FIREWALL_EFFECTIVE_MODE=disabled; fi; \
     else \
-      echo "socket_api_key absent; installing without Socket Firewall"; \
-      UV_CMD="uv"; \
+      SOCKET_FIREWALL_EFFECTIVE_MODE="$SOCKET_FIREWALL_MODE"; \
     fi; \
-    $UV_CMD sync --no-group dev --extra providers
+    case "$SOCKET_FIREWALL_EFFECTIVE_MODE" in \
+      free) export UV_NO_CACHE=1; echo "Socket Firewall Free (scan id: ${SOCKET_SCAN_ID})" ;; \
+      enterprise) \
+        if [ ! -s /run/secrets/socket_api_key ]; then echo "ERROR: enterprise mode requires socket_api_key" >&2; exit 1; fi; \
+        export SOCKET_API_KEY="$(cat /run/secrets/socket_api_key)"; \
+        export SFW_TELEMETRY_DISABLED=true UV_NO_CACHE=1; \
+        export SFW_CUSTOM_REGISTRIES="wrap:storage.googleapis.com,wrap:classic.yarnpkg.com,wrap:files.pythonhosted.org" ;; \
+      disabled) echo "Socket Firewall disabled by build argument" ;; \
+      *) echo "invalid SOCKET_FIREWALL_MODE=$SOCKET_FIREWALL_MODE" >&2; exit 2 ;; \
+    esac; \
+    run_uv() { if [ "$SOCKET_FIREWALL_EFFECTIVE_MODE" = "disabled" ]; then uv "$@"; else sfw uv "$@"; fi; }; \
+    run_uv sync --no-group dev --extra providers
 
 # Copy MCP server application code
 COPY main.py ./
