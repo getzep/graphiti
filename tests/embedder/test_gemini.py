@@ -390,6 +390,23 @@ class TestGeminiEmbedderCreateBatch:
         assert result == [[1.0], [2.0]]
 
     @pytest.mark.asyncio
+    @pytest.mark.parametrize('count', [1, 3])
+    async def test_create_batch_retries_mismatched_vector_count(
+        self, gemini_embedder: GeminiEmbedder, mock_gemini_client: Any, count: int
+    ) -> None:
+        gemini_embedder.batch_size = 2
+        mock_gemini_client.aio.models.embed_content.side_effect = [
+            create_gemini_batch_result(*([[10.0]] * count)),
+            create_gemini_batch_result([1.0]),
+            create_gemini_batch_result([2.0]),
+            create_gemini_batch_result([3.0]),
+        ]
+
+        result = await gemini_embedder.create_batch(['first', 'second', 'third'])
+
+        assert result == [[1.0], [2.0], [3.0]]
+
+    @pytest.mark.asyncio
     async def test_create_batch_fallback_keeps_completed_batches(
         self, gemini_embedder: GeminiEmbedder, mock_gemini_client: Any
     ) -> None:
