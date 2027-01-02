@@ -2394,6 +2394,11 @@ class Graphiti:
     async def remove_episode(self, episode_uuid: str, group_id: str):
         """Remove an episode and its related nodes and edges.
 
+        A fact supported by other episodes keeps those sources. Removing an episode
+        does not undo invalidations it caused. For example, if a later episode
+        ended the validity of an earlier fact, deleting the later episode does
+        not make the earlier fact current again.
+
         Parameters
         ----------
         episode_uuid : str
