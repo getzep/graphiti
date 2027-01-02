@@ -30,3 +30,9 @@ def to_prompt_json(data: Any) -> str:
         JSON string representation of the data
     """
     return json.dumps(data, ensure_ascii=False)
+
+
+def custom_instructions_section(context: dict[str, Any]) -> str:
+    """Render the caller's custom extraction instructions, or nothing when there are none."""
+    instructions = (context.get('custom_extraction_instructions') or '').strip()
+    return f'\n{instructions}\n' if instructions else ''

@@ -678,6 +678,7 @@ async def _resolve_with_llm(
     entity_types: dict[str, type[BaseModel]] | None,
     *,
     clients: GraphitiClients,
+    custom_extraction_instructions: str | None = None,
 ) -> None:
     """Escalate unresolved nodes to the dedupe prompt so the LLM can select or reject duplicates.
 
@@ -740,6 +741,7 @@ async def _resolve_with_llm(
             if previous_episodes is not None
             else []
         ),
+        'custom_extraction_instructions': custom_extraction_instructions or '',
     }
 
     dedupe_nodes_max_tokens = min(clients.llm_client.max_tokens or 16384, 16384)
@@ -838,6 +840,7 @@ async def resolve_extracted_nodes(
     existing_nodes_override: list[EntityNode] | None = None,
     identity_properties: dict[str, list[str]] | None = None,
     trace: 'ResolutionTrace | None' = None,
+    custom_extraction_instructions: str | None = None,
 ) -> tuple[list[EntityNode], dict[str, str], list[tuple[EntityNode, EntityNode]]]:
     """Resolve nodes with semantic retrieval first, then deterministic and LLM dedup.
 
@@ -865,6 +868,7 @@ async def resolve_extracted_nodes(
         entity_types,
         identity_properties,
         trace=trace,
+        custom_extraction_instructions=custom_extraction_instructions,
     )
 
 
@@ -878,6 +882,7 @@ async def resolve_nodes_with_candidates(
     identity_properties: dict[str, list[str]] | None = None,
     *,
     trace: 'ResolutionTrace | None' = None,
+    custom_extraction_instructions: str | None = None,
 ) -> tuple[list[EntityNode], dict[str, str], list[tuple[EntityNode, EntityNode]]]:
     """Resolve nodes against given candidates: identity rule, similarity rule, then LLM.
 
@@ -946,6 +951,7 @@ async def resolve_nodes_with_candidates(
             previous_episodes,
             entity_types,
             clients=clients,
+            custom_extraction_instructions=custom_extraction_instructions,
         )
 
     if not state.unresolved_indices and not any(candidate_nodes_by_extracted):

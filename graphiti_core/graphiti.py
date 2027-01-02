@@ -821,6 +821,7 @@ class Graphiti:
             previous_episodes,
             entity_types,
             identity_properties=identity_properties or None,
+            custom_extraction_instructions=custom_extraction_instructions,
         )
 
         return nodes, uuid_map, duplicates, node_episode_index_map
@@ -1147,6 +1148,7 @@ class Graphiti:
             entity_types,
             identity_properties=identity_properties,
             trace=trace,
+            custom_extraction_instructions=custom_extraction_instructions,
         )
 
         return nodes_by_episode, uuid_map, extracted_edges_bulk
@@ -1200,6 +1202,7 @@ class Graphiti:
                 previous_episodes,
                 entity_types,
                 identity_properties=identity_properties or None,
+                custom_extraction_instructions=custom_extraction_instructions,
                 **trace_kwargs,
             )
 
@@ -1641,6 +1644,7 @@ class Graphiti:
                     previous_episodes,
                     entity_types,
                     identity_properties=identity_properties,
+                    custom_extraction_instructions=custom_extraction_instructions,
                 )
 
                 # Extract and resolve edges before node attribute extraction

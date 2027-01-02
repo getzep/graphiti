@@ -63,6 +63,7 @@ async def test_dedupe_nodes_bulk_reuses_canonical_nodes(monkeypatch):
         episode_arg,
         previous_episodes_arg,
         entity_types_arg,
+        custom_extraction_instructions=None,
     ):
         if nodes_arg == [extracted_one]:
             return [canonical], {canonical.uuid: canonical.uuid}, []
@@ -354,6 +355,7 @@ async def test_dedupe_nodes_bulk_uuid_map_respects_direction(monkeypatch):
         episode_arg,
         previous_episodes_arg,
         entity_types_arg,
+        custom_extraction_instructions=None,
     ):
         if nodes_arg == [extracted_one]:
             return [canonical], {canonical.uuid: canonical.uuid}, []

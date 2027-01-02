@@ -681,6 +681,7 @@ async def analyze_episode(
                 entity_types,
                 identity_properties=identity_properties,
                 trace=trace,
+                custom_extraction_instructions=custom_extraction_instructions,
             )
             (
                 resolved_edges,

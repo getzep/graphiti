@@ -653,6 +653,7 @@ async def resolve_extracted_edges(
                     episode,
                     extracted_edge_types,
                     clients=clients,
+                    custom_extraction_instructions=custom_extraction_instructions,
                 )
                 for extracted_edge, related_edges, existing_edges, extracted_edge_types in zip(
                     extracted_edges,
@@ -1022,6 +1023,7 @@ async def decide_edge_against_candidates(
     existing_edges: list[EntityEdge],
     *,
     clients: GraphitiClients,
+    custom_extraction_instructions: str | None = None,
 ) -> EdgeDecision:
     """Decide if an edge is a duplicate of a candidate and which candidates it contradicts.
 
@@ -1059,6 +1061,7 @@ async def decide_edge_against_candidates(
         'existing_edges': related_edges_context,
         'new_edge': extracted_edge.fact,
         'edge_invalidation_candidates': invalidation_edge_candidates_context,
+        'custom_extraction_instructions': custom_extraction_instructions or '',
     }
 
     if related_edges or existing_edges:
@@ -1180,6 +1183,7 @@ async def _dedupe_extracted_edge(
     edge_type_candidates: dict[str, type[BaseModel]] | None = None,
     *,
     clients: GraphitiClients,
+    custom_extraction_instructions: str | None = None,
 ) -> tuple[EntityEdge, list[EntityEdge], list[EntityEdge] | None]:
     """Deduplicate an extracted edge and gather the edges it might contradict.
 
@@ -1236,7 +1240,11 @@ async def _dedupe_extracted_edge(
         await _extract_edge_timestamps(extracted_edge, episode, clients=clients)
 
     decision = await decide_edge_against_candidates(
-        extracted_edge, related_edges, existing_edges, clients=clients
+        extracted_edge,
+        related_edges,
+        existing_edges,
+        clients=clients,
+        custom_extraction_instructions=custom_extraction_instructions,
     )
 
     # Fast path: the fact text and endpoints already exist verbatim, so reuse the matching edge.

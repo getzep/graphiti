@@ -20,6 +20,7 @@ from typing import Any
 from pydantic import BaseModel, Field
 
 from .models import ChatPrompt, Message
+from .prompt_helpers import custom_instructions_section
 
 
 class EdgeDuplicate(BaseModel):
@@ -66,7 +67,7 @@ IMPORTANT constraints:
 <NEW FACT>
 {context['new_edge']}
 </NEW FACT>
-
+{custom_instructions_section(context)}
 You will receive TWO lists of facts with CONTINUOUS idx numbering across both lists.
 EXISTING FACTS are indexed first, followed by FACT INVALIDATION CANDIDATES.
 

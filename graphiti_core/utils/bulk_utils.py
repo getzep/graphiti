@@ -383,6 +383,7 @@ async def dedupe_nodes_bulk(
     entity_types: dict[str, type[BaseModel]] | None = None,
     identity_properties: dict[str, list[str]] | None = None,
     trace: 'ResolutionTrace | None' = None,
+    custom_extraction_instructions: str | None = None,
 ) -> tuple[dict[str, list[EntityNode]], dict[str, str]]:
     """Resolve entity duplicates across an in-memory batch using a two-pass strategy.
 
@@ -411,6 +412,7 @@ async def dedupe_nodes_bulk(
                 previous_episodes,
                 entity_types,
                 identity_properties=identity_properties,
+                custom_extraction_instructions=custom_extraction_instructions,
                 **trace_kwargs,
             )
         return await resolve_extracted_nodes(
@@ -419,6 +421,7 @@ async def dedupe_nodes_bulk(
             episode,
             previous_episodes,
             entity_types,
+            custom_extraction_instructions=custom_extraction_instructions,
             **trace_kwargs,
         )
 
