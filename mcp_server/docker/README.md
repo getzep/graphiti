@@ -127,17 +127,29 @@ FalkorDB runs with the Redis append-only file (AOF) enabled, so a hard stop
 
 - Combined image: a volume created by an older image holds only `dump.rdb`. On
   first start the image loads that RDB without AOF, then enables AOF at runtime,
-  so the existing data carries over. Nothing to do.
+  so the existing data carries over. Back up the volume before upgrading. If
+  a rewrite was interrupted and the AOF has no base, restore the backup before retrying.
 - Two containers (`docker-compose-falkordb.yml`) and the repo-root
   `docker-compose.yml`: these use the stock `falkordb/falkordb` image, which
-  ignores `dump.rdb` when it starts with AOF on and comes up empty. The next
-  stop then overwrites `dump.rdb`, so the data is lost. Before upgrading a
-  volume that already has data, enable AOF on the running old server and wait
+  ignores `dump.rdb` when it starts with AOF on and comes up empty. Startup stops before
+  this can happen, even with custom server flags. For snapshot-only startup, keep AOF off
+  and specify the original snapshot name with `--dbfilename` if necessary. Back up the volume.
+  With a snapshot present, Compose refuses external Redis configuration files
+  and `--include` because they can override the persistence mode and paths.
+  Supply the equivalent server options directly in `REDIS_ARGS`.
+  If the volume already has an AOF, keep its original `--appenddirname` and
+  `--appendfilename` settings. Verify the paths before recovery. The snapshot
+  can be older than the log. Use the following procedure only for a volume
+  that contains the default `dump.rdb` and has no AOF.
+  If you already upgraded a snapshot-only volume, start only the database with
+  `REDIS_ARGS= docker compose -f docker-compose-falkordb.yml up -d falkordb`
+  and verify the data. For the root layout, substitute `docker-compose.yml` for
+  the file name. Enable AOF on the running database and wait
   for the rewrite to finish (add `-a <password>` if `FALKORDB_PASSWORD` is set):
   ```bash
   docker compose -f docker-compose-falkordb.yml exec falkordb redis-cli config set appendonly yes
-  docker compose -f docker-compose-falkordb.yml exec falkordb redis-cli info persistence | grep aof_rewrite_in_progress
-  # wait for aof_rewrite_in_progress:0, then pull and recreate
+  docker compose -f docker-compose-falkordb.yml exec falkordb redis-cli info persistence | grep -E "aof_rewrite_|aof_last_bgrewrite_status"
+  # wait for in_progress and scheduled to be 0 and last status ok, then recreate without REDIS_ARGS
   ```
 - To turn AOF off in those two layouts, run Compose with `REDIS_ARGS=` (set but empty).
 
