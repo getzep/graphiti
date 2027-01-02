@@ -15,6 +15,7 @@ limitations under the License.
 """
 
 import asyncio
+import copy
 import datetime
 import logging
 import re
@@ -311,11 +312,16 @@ class NeptuneDriver(GraphDriver):
             if client.indices.exists(index=index_name):
                 client.indices.delete(index=index_name)
 
-    def run_aoss_query(self, name: str, query_text: str, limit: int = 10) -> dict[str, Any]:
+    def run_aoss_query(
+        self, name: str, query_text: str, limit: int = DEFAULT_SIZE
+    ) -> dict[str, Any]:
         for index in aoss_indices:
             if name.lower() == index['index_name']:
-                index['query']['query']['multi_match']['query'] = query_text
-                resp = self.aoss_client.search(body=index['query'], index=index['index_name'])
+                # copy so the shared index template keeps its defaults
+                body = copy.deepcopy(index['query'])
+                body['query']['multi_match']['query'] = query_text
+                body['size'] = limit
+                resp = self.aoss_client.search(body=body, index=index['index_name'])
                 return resp
         return {}
 
