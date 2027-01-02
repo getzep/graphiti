@@ -24,7 +24,7 @@ from typing import TYPE_CHECKING
 from pydantic import BaseModel, ValidationError
 
 from ..prompts.models import Message
-from .client import LLMClient
+from .client import LLMClient, is_non_retryable_client_error
 from .config import DEFAULT_MAX_TOKENS, DEFAULT_TEMPERATURE, LLMConfig, ModelSize
 from .errors import RateLimitError, RefusalError
 
@@ -340,6 +340,12 @@ class AnthropicClient(LLMClient):
                     span.set_status('error', str(last_error))
                     raise
                 except Exception as e:
+                    if is_non_retryable_client_error(e):
+                        logger.error(f'Non-retryable client error: {e}')
+                        span.set_status('error', str(e))
+                        span.record_exception(e)
+                        raise
+
                     last_error = e
 
                     if retry_count >= max_retries:

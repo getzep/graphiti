@@ -27,6 +27,7 @@ from graphiti_core.driver.neo4j.operations.episode_node_ops import Neo4jEpisodeN
 from graphiti_core.driver.neptune.operations.episode_node_ops import (
     NeptuneEpisodeNodeOperations,
 )
+from graphiti_core.driver.relate.operations.episode_node_ops import RelateEpisodeNodeOperations
 
 
 class RecordingExecutor:
@@ -41,7 +42,12 @@ class RecordingExecutor:
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
     'ops_cls',
-    [FalkorEpisodeNodeOperations, Neo4jEpisodeNodeOperations, NeptuneEpisodeNodeOperations],
+    [
+        FalkorEpisodeNodeOperations,
+        Neo4jEpisodeNodeOperations,
+        NeptuneEpisodeNodeOperations,
+        RelateEpisodeNodeOperations,
+    ],
 )
 @pytest.mark.parametrize('saga', [None, 'saga-a'])
 async def test_retrieve_episodes_with_source_keeps_clauses_apart(ops_cls, saga):
@@ -59,3 +65,4 @@ async def test_retrieve_episodes_with_source_keeps_clauses_apart(ops_cls, saga):
     cypher = executor.queries[0]
     assert re.search(r'\$\w+AND\b', cypher) is None
     assert 'AND e.source = $source' in cypher
+    assert 'ORDER BY e.valid_at DESC, e.created_at DESC' in cypher

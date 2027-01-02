@@ -444,7 +444,10 @@ async def test_c4_drops_an_edge_that_a_node_merge_makes_a_self_edge(monkeypatch)
     assert h.graph.edges == {}
 
 
-async def test_c4a_removes_a_duplicate_between_created_edges_with_no_model_call(monkeypatch):
+@pytest.mark.parametrize('second_start', [T0, T1])
+async def test_c4a_removes_a_duplicate_between_created_edges_with_no_model_call(
+    monkeypatch, second_start
+):
     h = Harness(monkeypatch)
     _, (_, result_2) = await commit_two(
         h,
@@ -456,8 +459,16 @@ async def test_c4a_removes_a_duplicate_between_created_edges_with_no_model_call(
                 make_node('b2', 'Bo', Y),
             ],
             'create_edges': [
-                make_edge('e2', 'a2', 'b2', 'Acme hired Bo', Z),
-                make_edge('e3', 'a3', 'b2', 'acme  hired bo', Z, episodes=['ep-other']),
+                make_edge('e2', 'a2', 'b2', 'Acme hired Bo', Z, valid_at=T1),
+                make_edge(
+                    'e3',
+                    'a3',
+                    'b2',
+                    'acme  hired bo',
+                    Z,
+                    valid_at=second_start,
+                    episodes=['ep-other'],
+                ),
                 make_edge('e4', 'a3', 'b2', 'Acme pays Bo', Z),
             ],
         },
@@ -465,6 +476,7 @@ async def test_c4a_removes_a_duplicate_between_created_edges_with_no_model_call(
 
     final = result_2.change_set
     assert [edge.uuid for edge in final.create_edges] == ['e2', 'e4']
+    assert final.create_edges[0].valid_at == second_start
     assert final.create_edges[0].episodes == ['ep-u2', 'ep-other']
     assert final.episodes[0].entity_edges == ['e2', 'e4']
     assert result_2.report['repair.c4a.edge_removed'] == 1
