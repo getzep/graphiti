@@ -139,6 +139,51 @@ class SagaNodeOperations(ABC):
             return records[0]['uuid']
         return None
 
+    async def forget_episode(
+        self,
+        executor: QueryExecutor,
+        episode_uuid: str,
+        group_id: str,
+    ) -> None:
+        """Remove what the sagas of an episode keep about it. Call this before the episode
+        is deleted.
+
+        summarize_saga extends the stored summary, so a summary that covers the episode is
+        cleared with its watermarks. The next summarize_saga call starts again from the
+        remaining episodes.
+        """
+        await executor.execute_query(
+            """
+            MATCH (s:Saga {group_id: $group_id})
+                  -[:HAS_EPISODE]->(e:Episodic {uuid: $episode_uuid, group_id: $group_id})
+            WHERE s.last_summarized_at IS NULL OR e.created_at <= s.last_summarized_at
+            SET s.summary = '',
+                s.last_summarized_at = null,
+                s.last_summarized_episode_uuid = null,
+                s.last_summarized_episode_valid_at = null
+            """,
+            episode_uuid=episode_uuid,
+            group_id=group_id,
+        )
+        await executor.execute_query(
+            """
+            MATCH (s:Saga {group_id: $group_id})
+                  -[:HAS_EPISODE]->(:Episodic {uuid: $episode_uuid, group_id: $group_id})
+            WHERE s.first_episode_uuid = $episode_uuid OR s.last_episode_uuid = $episode_uuid
+            OPTIONAL MATCH (s)-[:HAS_EPISODE]->(e:Episodic {group_id: $group_id})
+            WHERE e.uuid <> $episode_uuid
+            WITH s, e
+            ORDER BY e.valid_at ASC, e.created_at ASC
+            WITH s, collect(e.uuid) AS uuids
+            SET s.first_episode_uuid = CASE WHEN s.first_episode_uuid = $episode_uuid
+                    THEN uuids[0] ELSE s.first_episode_uuid END,
+                s.last_episode_uuid = CASE WHEN s.last_episode_uuid = $episode_uuid
+                    THEN uuids[size(uuids) - 1] ELSE s.last_episode_uuid END
+            """,
+            episode_uuid=episode_uuid,
+            group_id=group_id,
+        )
+
     async def get_episodes_for_summary(
         self,
         executor: QueryExecutor,

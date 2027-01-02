@@ -92,3 +92,101 @@ async def test_saga_fields_round_trip_through_episode_ingestion(graph_driver, mo
         for saga in sagas:
             if saga.name == saga_name:
                 await graphiti.nodes.saga.delete(saga)
+
+
+async def _saga_of_three(graph_driver, mock_embedder, *, summarize_after: int):
+    """Add three episodes to a saga, and summarize it after the first ``summarize_after``."""
+    if graph_driver.provider == GraphProvider.NEPTUNE:
+        pytest.skip('This case has no Neptune fixture')
+    prompts = []
+
+    async def generate_response(messages, *, prompt_name=None, **_kwargs):
+        if prompt_name == 'summarize_sagas.summarize_saga':
+            prompts.append(messages[-1].content)
+            return {'summary': f'summary {len(prompts)}'}
+        return {'extracted_entities': [], 'edges': []}
+
+    llm_client = Mock(spec=LLMClient)
+    llm_client.generate_response = AsyncMock(side_effect=generate_response)
+    graphiti = Graphiti(
+        graph_driver=graph_driver,
+        llm_runtime=make_llm_runtime(llm_client),
+        embedder=mock_embedder,
+        cross_encoder=Mock(spec=CrossEncoderClient),
+    )
+    saga_name = f'saga-{uuid4()}'
+    start = utc_now()
+
+    async def get_saga():
+        sagas = await graphiti.nodes.saga.get_by_group_ids([group_id])
+        return next(node for node in sagas if node.name == saga_name)
+
+    uuids = []
+    for index in range(3):
+        result = await graphiti.add_episode(
+            name=f'episode-{index}',
+            episode_body=f'content-{index}',
+            source_description='integration test',
+            reference_time=start + timedelta(minutes=index),
+            source=EpisodeType.text,
+            group_id=group_id,
+            saga=saga_name,
+        )
+        uuids.append(result.episode.uuid)
+        if index + 1 == summarize_after:
+            await graphiti.summarize_saga((await get_saga()).uuid, group_id)
+    return graphiti, get_saga, uuids, prompts
+
+
+async def test_remove_episode_clears_saga_summary_that_covers_it(graph_driver, mock_embedder):
+    graphiti, get_saga, uuids, prompts = await _saga_of_three(
+        graph_driver, mock_embedder, summarize_after=3
+    )
+    assert (await get_saga()).summary == 'summary 1'
+
+    await graphiti.remove_episode(uuids[1], group_id=group_id)
+
+    saga = await get_saga()
+    assert saga.summary == ''
+    assert saga.last_summarized_at is None
+    assert saga.last_summarized_episode_uuid is None
+    assert saga.last_summarized_episode_valid_at is None
+
+    saga = await graphiti.summarize_saga(saga.uuid, group_id)
+    assert saga.summary == 'summary 2'
+    assert 'content-0' in prompts[-1] and 'content-2' in prompts[-1]
+    assert 'content-1' not in prompts[-1] and 'summary 1' not in prompts[-1]
+
+
+async def test_remove_episode_keeps_saga_summary_that_does_not_cover_it(
+    graph_driver, mock_embedder
+):
+    graphiti, get_saga, uuids, _ = await _saga_of_three(
+        graph_driver, mock_embedder, summarize_after=2
+    )
+    before = await get_saga()
+
+    await graphiti.remove_episode(uuids[2], group_id=group_id)
+
+    saga = await get_saga()
+    assert saga.summary == before.summary == 'summary 1'
+    assert saga.last_summarized_at == before.last_summarized_at
+    assert saga.last_summarized_episode_uuid == uuids[1]
+
+
+async def test_remove_episode_moves_first_and_last_episode_of_saga(graph_driver, mock_embedder):
+    graphiti, get_saga, uuids, _ = await _saga_of_three(
+        graph_driver, mock_embedder, summarize_after=0
+    )
+
+    await graphiti.remove_episode(uuids[0], group_id=group_id)
+    saga = await get_saga()
+    assert (saga.first_episode_uuid, saga.last_episode_uuid) == (uuids[1], uuids[2])
+
+    await graphiti.remove_episode(uuids[2], group_id=group_id)
+    saga = await get_saga()
+    assert (saga.first_episode_uuid, saga.last_episode_uuid) == (uuids[1], uuids[1])
+
+    await graphiti.remove_episode(uuids[1], group_id=group_id)
+    saga = await get_saga()
+    assert (saga.first_episode_uuid, saga.last_episode_uuid) == (None, None)
