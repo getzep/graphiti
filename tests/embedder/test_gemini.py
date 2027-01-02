@@ -439,6 +439,27 @@ class TestGeminiEmbedderCreateBatch:
         assert len(result) == 2
         assert all(len(embedding) == 512 for embedding in result)
 
+    @pytest.mark.asyncio
+    async def test_create_batch_count_mismatch_falls_back(
+        self, gemini_embedder: GeminiEmbedder, mock_gemini_client: Any
+    ) -> None:
+        short_response = MagicMock()
+        short_response.embeddings = [create_gemini_embedding(0.1)]
+        first_response = MagicMock()
+        first_response.embeddings = [create_gemini_embedding(0.2)]
+        second_response = MagicMock()
+        second_response.embeddings = [create_gemini_embedding(0.3)]
+        mock_gemini_client.aio.models.embed_content.side_effect = [
+            short_response,
+            first_response,
+            second_response,
+        ]
+        result = await gemini_embedder.create_batch(['Input 1', 'Input 2'])
+        assert result == [
+            first_response.embeddings[0].values,
+            second_response.embeddings[0].values,
+        ]
+
 
 if __name__ == '__main__':
     pytest.main(['-xvs', __file__])
