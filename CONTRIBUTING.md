@@ -132,7 +132,7 @@ Here is who does what:
    ```
 3. Set up your development environment:
 
-   - Ensure you have Python 3.10+ installed.
+   - Ensure you have Python 3.11+ installed.
    - Install uv: https://docs.astral.sh/uv/getting-started/installation/
    - Install project dependencies:
      ```
