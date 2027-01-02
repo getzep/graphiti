@@ -74,6 +74,7 @@ from graphiti_core.driver.relate.operations import (
     RelateSearchOperations,
 )
 from graphiti_core.driver.relate.translation import translate_relate_query
+from graphiti_core.graph_queries import get_fulltext_indices, get_range_indices
 from graphiti_core.utils.datetime_utils import ensure_utc
 
 logger = logging.getLogger(__name__)
@@ -190,6 +191,7 @@ class RelateDriver(GraphDriver):
         self._store: RelateStore | None = store
         self._open_lock: asyncio.Lock | None = None
         self._closed = False
+        self._indices_ready = False
 
         self._entity_node_ops = RelateEntityNodeOperations()
         self._episode_node_ops = RelateEpisodeNodeOperations()
@@ -221,18 +223,29 @@ class RelateDriver(GraphDriver):
     async def _ensure_store(self) -> RelateStore:
         if self._closed:
             raise StoreClosedError('store does not accept new operations')
-        if self._store is not None:
+        if self._store is not None and self._indices_ready:
             return self._store
         async with self._get_open_lock():
             if self._closed:
                 raise StoreClosedError('store does not accept new operations')
             if self._store is None:
-                opened: RelateStore = await RelateStore.open(
-                    self._database, namespace=self._namespace
-                )
-                self._store = opened
-                return opened
+                self._store = await RelateStore.open(self._database, namespace=self._namespace)
+            if not self._indices_ready:
+                await self._build_default_indices(self._store)
+                self._indices_ready = True
             return self._store
+
+    async def _build_default_indices(self, store: RelateStore) -> None:
+        # Neo4jDriver and FalkorDriver schedule build_indices_and_constraints() when
+        # they are constructed. RelateDriver opens its store lazily, so it builds the
+        # same indices here, once, before the first query. Index creation is
+        # idempotent, so this is safe on a graph that already has them. The queries
+        # go to the store directly: execute_query() would wait on the open lock.
+        queries = get_range_indices(GraphProvider.RELATE) + get_fulltext_indices(
+            GraphProvider.RELATE
+        )
+        for query in queries:
+            await store.execute(translate_relate_query(query))
 
     # --- Operations properties ---
 
