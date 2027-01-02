@@ -106,3 +106,28 @@ def test_edge_temporal_filter_single_or_group_keeps_predictable_keys(field):
     missing = referenced - set(params.keys())
     assert not missing, f'query references params not provided: {missing}; query={query_text}'
     assert params, 'expected at least one bound parameter'
+
+
+@pytest.mark.parametrize(
+    'field',
+    ['valid_at', 'invalid_at', 'created_at', 'expired_at'],
+)
+def test_empty_temporal_filter_list_emits_no_clause(field):
+    """An empty date-filter list must not emit a dangling '(' into the Cypher WHERE.
+
+    Callers commonly build temporal filters programmatically and pass [] when no
+    conditions were collected. SearchFilters accepts that value, but the query
+    constructor turned it into an unmatched opening parenthesis, producing an
+    invalid Cypher statement and a failed search.
+    """
+    filters = SearchFilters.model_construct(**{field: []})
+
+    queries, params = edge_search_filter_query_constructor(filters)
+
+    assert queries == [], f'empty {field} emitted filter clauses: {queries}'
+    assert params == {}, f'empty {field} emitted filter params: {params}'
+
+    where_clause = (' WHERE ' + ' AND '.join(queries)) if queries else ''
+    assert where_clause.count('(') == where_clause.count(')'), (
+        f'unbalanced parentheses in generated filter: {where_clause}'
+    )
