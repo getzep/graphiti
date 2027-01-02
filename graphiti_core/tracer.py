@@ -16,7 +16,7 @@ limitations under the License.
 
 from abc import ABC, abstractmethod
 from collections.abc import Generator
-from contextlib import AbstractContextManager, contextmanager, suppress
+from contextlib import AbstractContextManager, ExitStack, contextmanager, suppress
 from typing import Any
 
 try:
@@ -144,13 +144,14 @@ class OpenTelemetryTracer(Tracer):
     @contextmanager
     def start_span(self, name: str) -> Generator[OpenTelemetrySpan | NoOpSpan, None, None]:
         """Start a new OpenTelemetry span with the configured prefix."""
-        try:
-            full_name = f'{self._span_prefix}.{name}'
-            with self._tracer.start_as_current_span(full_name) as span:
+        full_name = f'{self._span_prefix}.{name}'
+        with ExitStack() as stack:
+            try:
+                span = stack.enter_context(self._tracer.start_as_current_span(full_name))
+            except Exception:
+                yield NoOpSpan()
+            else:
                 yield OpenTelemetrySpan(span)
-        except Exception:
-            # If tracing fails, yield a no-op span to prevent breaking the operation
-            yield NoOpSpan()
 
 
 def create_tracer(otel_tracer: Any | None = None, span_prefix: str = 'graphiti') -> Tracer:
