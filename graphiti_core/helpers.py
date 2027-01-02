@@ -28,6 +28,7 @@ from numpy.typing import NDArray
 from pydantic import BaseModel, ValidationError
 
 from graphiti_core.errors import GroupIdValidationError, NodeLabelValidationError
+from graphiti_core.utils.datetime_utils import ensure_utc
 
 SAFE_CYPHER_IDENTIFIER_PATTERN = re.compile(r'^[A-Za-z_][A-Za-z0-9_]*$')
 
@@ -100,7 +101,10 @@ def decode_nested_attribute_values(
 
 def parse_db_date(input_date: neo4j_time.DateTime | str | None) -> datetime | None:
     if isinstance(input_date, neo4j_time.DateTime):
-        return input_date.to_native()
+        native = input_date.to_native()
+        # Neo4j may hydrate offset UTC as a named zone. Re-saving that value
+        # changes Cypher equality/order at an otherwise identical instant.
+        return ensure_utc(native) if native.tzinfo is not None else native
 
     if isinstance(input_date, str):
         return datetime.fromisoformat(input_date)
