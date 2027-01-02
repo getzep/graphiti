@@ -246,3 +246,39 @@ async def test_community_node_save_uses_community_name_index():
         'community_name', [{'name': 'community', 'uuid': 'community-uuid', 'group_id': 'group-a'}]
     )
     assert len(driver.calls) == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('group_ids', [None, ['group-a']])
+async def test_community_similarity_decodes_neptune_embeddings(group_ids: list[str] | None):
+    class SimilarityDriver(StubNeptuneDriver):
+        async def execute_query(self, cypher_query: str, **params: Any):
+            self.calls.append((cypher_query, params))
+            if 'ids' not in params:
+                return [{'id': 'node-1', 'embedding': '1.0,0.0'}], None, None
+            record = {
+                'uuid': 'community-1',
+                'name': 'Graph',
+                'group_id': 'group-a',
+                'created_at': datetime.datetime(2025, 1, 1, tzinfo=datetime.UTC),
+                'summary': '',
+                'name_embedding': [1.0, 0.0],
+            }
+            return [record], None, None
+
+    driver = SimilarityDriver()
+    results = await driver.search_ops.community_similarity_search(
+        driver,
+        [1.0, 0.0],
+        group_ids=group_ids,  # type: ignore[arg-type]
+    )
+    lookup, params = driver.calls[0]
+    if group_ids is not None:
+        assert 'MATCH (c:Community) WHERE c.group_id IN $group_ids' in ' '.join(lookup.split())
+        assert params['group_ids'] == group_ids
+    else:
+        assert '$group_ids' not in lookup
+    projection, _ = driver.calls[1]
+    assert 'split(comm.name_embedding' in projection
+    assert 'toFloat(' in projection
+    assert results[0].name_embedding == [1.0, 0.0]
