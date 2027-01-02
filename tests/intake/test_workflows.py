@@ -126,9 +126,9 @@ def test_pr_intake_runs_for_fork_pull_requests_without_touching_their_code():
         assert step['with']['persist-credentials'] == 'false'
 
 
-def test_ai_moderator_workflow_exists_and_reads_models():
+def test_retired_ai_moderator_workflow_stays_removed():
     path = REPO_ROOT / '.github' / 'workflows' / 'ai-moderator.yml'
-    document = yaml.load(path.read_text(), Loader=yaml.BaseLoader)
-
-    job = document['jobs']['spam-detection']
-    assert job['permissions']['models'] == 'read'
+    assert not path.exists()
+    assert 'ai-moderator.yml' not in (REPO_ROOT / '.github' / 'intake' / 'README.md').read_text(
+        encoding='utf-8'
+    )
