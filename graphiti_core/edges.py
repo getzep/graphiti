@@ -43,6 +43,7 @@ ENTITY_EDGE_RESERVED_KEYS = ENTITY_EDGE_ENDPOINT_KEYS | {
     'valid_at',
     'invalid_at',
     'reference_time',
+    'authority',
 }
 
 
@@ -74,6 +75,7 @@ class EpisodicEdge(Edge):
 
 class EntityEdge(Edge):
     name: str = Field(description='name of the edge, relation name')
+    authority: int = 0
     fact: str = Field(description='fact representing the edge and nodes that it connects')
     fact_embedding: list[float] | None = Field(default=None, description='embedding of the fact')
     episodes: list[str] = Field(
@@ -134,7 +136,11 @@ class NextEpisodeEdge(Edge):
 # Edge helpers
 def entity_edge_attributes_without_endpoint_keys(edge: EntityEdge) -> dict[str, Any]:
     attributes = graph_safe_attribute_values(edge.attributes or {})
-    return {key: value for key, value in attributes.items() if key not in ENTITY_EDGE_ENDPOINT_KEYS}
+    return {
+        key: value
+        for key, value in attributes.items()
+        if key not in ENTITY_EDGE_ENDPOINT_KEYS and key != 'authority'
+    }
 
 
 def get_entity_edge_from_record(record: Any) -> EntityEdge:
@@ -146,6 +152,7 @@ def get_entity_edge_from_record(record: Any) -> EntityEdge:
         source_node_uuid=record['source_node_uuid'],
         target_node_uuid=record['target_node_uuid'],
         fact=record['fact'],
+        authority=record.get('authority') or 0,
         fact_embedding=record.get('fact_embedding'),
         name=record['name'],
         group_id=record['group_id'],

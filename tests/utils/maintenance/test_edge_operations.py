@@ -4,8 +4,9 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 from pydantic import BaseModel, create_model
 
-from graphiti_core.edges import EntityEdge
-from graphiti_core.nodes import EntityNode, EpisodicNode
+from graphiti_core.driver.record_parsers import entity_edge_from_record, episodic_node_from_record
+from graphiti_core.edges import EntityEdge, get_entity_edge_from_record
+from graphiti_core.nodes import EntityNode, EpisodicNode, get_episodic_node_from_record
 from graphiti_core.prompts import (
     ChatPrompt,
     SystemMessage,
@@ -255,8 +256,13 @@ async def test_resolve_extracted_edge_sorts_candidates_before_prompt(
 
 
 @pytest.mark.parametrize('exact_match', [True, False])
+@pytest.mark.parametrize(
+    ('stored_authority', 'incoming_authority', 'authority'), [(-3, -1, -1), (5, 2, 5)]
+)
 @pytest.mark.asyncio
-async def test_resolve_extracted_edge_merges_episode_provenance(exact_match, mock_llm_client):
+async def test_resolve_extracted_edge_merges_episode_provenance(
+    exact_match, stored_authority, incoming_authority, authority, mock_llm_client
+):
     episode = EpisodicNode(
         uuid='episode_2',
         name='Episode',
@@ -273,6 +279,7 @@ async def test_resolve_extracted_edge_merges_episode_provenance(exact_match, moc
         name='test_edge',
         group_id='group_1',
         fact='Related fact' if exact_match else 'Extracted fact',
+        authority=incoming_authority,
         episodes=['episode_1', 'episode_2'],
         created_at=datetime.now(UTC),
     )
@@ -284,6 +291,7 @@ async def test_resolve_extracted_edge_merges_episode_provenance(exact_match, moc
         group_id='group_1',
         fact='Related fact',
         episodes=['episode_0'],
+        authority=stored_authority,
         created_at=datetime.now(UTC) - timedelta(days=1),
     )
 
@@ -303,6 +311,7 @@ async def test_resolve_extracted_edge_merges_episode_provenance(exact_match, moc
     )
     assert resolved_edge is existing_edge
     assert resolved_edge.episodes == ['episode_0', 'episode_1', 'episode_2']
+    assert resolved_edge.authority == authority
 
     resolved_edge, _, _ = await resolve_extracted_edge(
         _clients_for(mock_llm_client),
@@ -826,6 +835,86 @@ async def test_decide_edge_contradiction_wins_over_duplicate(monkeypatch):
 
     assert decision.duplicates == []
     assert decision.contradicted == [related_edge]
+
+
+@pytest.mark.parametrize(
+    ('incoming_authority', 'existing_authority', 'incoming_is_newer', 'supersedes'),
+    [(3, 1, True, True), (0, 0, True, True), (-1, 0, True, False), (3, 1, False, False)],
+)
+def test_contradiction_authority_and_recency(
+    mock_extracted_edge,
+    mock_existing_edges,
+    incoming_authority,
+    existing_authority,
+    incoming_is_newer,
+    supersedes,
+):
+    incoming = mock_extracted_edge
+    existing = mock_existing_edges[0]
+    incoming.authority = incoming_authority
+    existing.authority = existing_authority
+    existing.valid_at = datetime(2025, 1, 2, tzinfo=UTC)
+    incoming.valid_at = existing.valid_at + timedelta(days=1 if incoming_is_newer else -1)
+
+    assert edge_ops.contradiction_invalid_at(incoming, existing) == (
+        incoming.valid_at if supersedes else None
+    )
+    assert edge_ops.apply_temporal_invalidation(incoming, [existing]) == (
+        [existing] if supersedes else []
+    )
+    assert incoming.invalid_at is None
+    assert incoming.expired_at is None
+    assert existing.invalid_at == (incoming.valid_at if supersedes else None)
+
+
+@pytest.mark.asyncio
+async def test_authority_filters_contradictions_before_classification(
+    monkeypatch, mock_extracted_edge, mock_existing_edges, mock_current_episode
+):
+    incoming = mock_extracted_edge
+    incoming.valid_at = datetime(2025, 1, 2, tzinfo=UTC)
+    protected = mock_existing_edges[0]
+    protected.authority = 1
+    protected.valid_at = incoming.valid_at - timedelta(days=1)
+    eligible = protected.model_copy(
+        update={'uuid': 'eligible', 'fact': 'Eligible fact', 'authority': -1}
+    )
+    respond = AsyncMock(return_value={'duplicate_facts': [], 'contradicted_facts': [0]})
+    monkeypatch.setattr(edge_ops, 'generate_prompt_response', respond)
+
+    resolved, invalidated, _ = await resolve_extracted_edge(
+        _clients_for(), incoming, [], [protected, eligible], mock_current_episode, None
+    )
+
+    assert respond.await_args.args[2]['edge_invalidation_candidates'] == [
+        {'idx': 0, 'fact': eligible.fact}
+    ]
+    assert invalidated == [eligible]
+    assert protected.invalid_at is None
+    assert resolved.invalid_at is None
+
+    respond.reset_mock()
+    _, invalidated, _ = await resolve_extracted_edge(
+        _clients_for(), incoming, [], [protected], mock_current_episode, None
+    )
+    assert invalidated == []
+    respond.assert_not_awaited()
+
+
+@pytest.mark.parametrize('stored_authority', [{}, {'authority': None}, {'authority': -8}])
+def test_authority_read_from_records(mock_extracted_edge, mock_current_episode, stored_authority):
+    episode_record = mock_current_episode.model_dump(exclude={'authority'}, mode='json')
+    edge_record = mock_extracted_edge.model_dump(exclude={'authority'}, mode='json')
+    edge_record['attributes']['authority'] = stored_authority.get('authority')
+    expected_authority = stored_authority.get('authority') or 0
+
+    assert mock_extracted_edge.authority == mock_current_episode.authority == 0
+    for parse in (entity_edge_from_record, get_entity_edge_from_record):
+        edge = parse({**edge_record, **stored_authority})
+        assert edge.authority == expected_authority
+        assert 'authority' not in edge.attributes
+    for parse in (episodic_node_from_record, get_episodic_node_from_record):
+        assert parse({**episode_record, **stored_authority}).authority == expected_authority
 
 
 @pytest.mark.asyncio
@@ -1435,6 +1524,7 @@ async def test_extract_edges_materializes_missing_target_endpoint():
         source_description='desc',
         content='AMI is pinned at version 2.18.1.',
         valid_at=datetime.now(UTC),
+        authority=-7,
     )
 
     edges, materialized = await extract_edges(
@@ -1448,6 +1538,7 @@ async def test_extract_edges_materializes_missing_target_endpoint():
 
     assert len(edges) == 1
     assert edges[0].name == 'PINNED_AT'
+    assert edges[0].authority == -7
     assert edges[0].source_node_uuid == 'ami_uuid'
     assert {n.name for n in nodes} == {'AMI', 'version 2.18.1'}
     assert len(materialized) == 1

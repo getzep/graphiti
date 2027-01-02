@@ -192,6 +192,7 @@ class ConcurrentIngestor:
         saga: str | SagaNode | None,
         saga_previous_episode_uuid: str | None,
         identity_properties: dict[str, list[str]] | None,
+        authority: int = 0,
     ) -> 'AddEpisodeResults':
         from graphiti_core.graphiti import AddEpisodeResults
 
@@ -215,6 +216,7 @@ class ConcurrentIngestor:
                             source=source,
                             uuid=uuid,
                             previous_episode_uuids=previous_episode_uuids,
+                            authority=authority,
                         )
 
                     async def analyze(unit: AdmittedUnit):

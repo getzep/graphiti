@@ -25,7 +25,7 @@ from graphiti_core.edges import EntityEdge
 from graphiti_core.errors import EdgeNotFoundError
 from graphiti_core.graphiti import Graphiti
 from graphiti_core.llm_client import LLMClient
-from graphiti_core.nodes import EntityNode
+from graphiti_core.nodes import EntityNode, EpisodeType, EpisodicNode
 from tests.helpers_test import group_id
 from tests.llm_runtime_helpers import make_llm_runtime
 
@@ -59,8 +59,17 @@ def mock_cross_encoder_client():
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ('edge_authority', 'authority', 'expected_authority'),
+    [(None, 0, -4), (0, 0, 0), (3, 0, 3), (3, -2, -2)],
+)
 async def test_add_triplet_merges_attributes_when_endpoints_resolve_to_same_node(
-    mock_llm_client, mock_embedder, mock_cross_encoder_client
+    mock_llm_client,
+    mock_embedder,
+    mock_cross_encoder_client,
+    edge_authority,
+    authority,
+    expected_authority,
 ):
     graph_driver = Mock()
     graph_driver.__class__ = GraphDriver
@@ -116,6 +125,17 @@ async def test_add_triplet_merges_attributes_when_endpoints_resolve_to_same_node
         valid_at=now,
         fact_embedding=[0.1],
     )
+    if edge_authority is not None:
+        edge.authority = edge_authority
+    episode = EpisodicNode(
+        name='Episode',
+        group_id=group_id,
+        source=EpisodeType.message,
+        source_description='test',
+        content='Alice knows Alice',
+        valid_at=now,
+        authority=-4,
+    )
 
     save = AsyncMock()
     with (
@@ -150,9 +170,10 @@ async def test_add_triplet_merges_attributes_when_endpoints_resolve_to_same_node
             new=save,
         ),
     ):
-        await graphiti.add_triplet(source, edge, target)
+        await graphiti.add_triplet(source, edge, target, episode, authority=authority)
 
     saved_nodes = save.await_args.args[3]
+    assert save.await_args.args[4][0].authority == expected_authority
     assert len(saved_nodes) == 1
     assert saved_nodes[0].uuid == 'canonical-person'
     assert saved_nodes[0].attributes == {

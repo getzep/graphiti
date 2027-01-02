@@ -102,6 +102,7 @@ class Node(BaseModel, ABC):
 
 class EpisodicNode(Node):
     source: EpisodeType = Field(description='source type')
+    authority: int = 0
     source_description: str = Field(description='description of the data source')
     content: str = Field(description='raw episode data')
     valid_at: datetime = Field(
@@ -187,6 +188,7 @@ def get_episodic_node_from_record(record: Any) -> EpisodicNode:
 
     return EpisodicNode(
         content=record['content'],
+        authority=record.get('authority') or 0,
         created_at=created_at,
         valid_at=valid_at,
         uuid=record['uuid'],

@@ -28,11 +28,12 @@ from graphiti_core.utils.datetime_utils import ensure_utc
 
 
 class AddEpisodesToEdge(BaseModel):
-    """Add episode UUIDs to the `episodes` list of a stored edge."""
+    """Add episode UUIDs and promote the authority of a stored edge."""
 
     op: Literal['add_episodes_to_edge'] = 'add_episodes_to_edge'
     edge_uuid: str
     episode_uuids: list[str]
+    authority: int | None = None
 
 
 class EndEdge(BaseModel):
@@ -43,6 +44,7 @@ class EndEdge(BaseModel):
     invalid_at: datetime | None = None
     expired_at: datetime
     only_if_open: bool = False
+    source_authority: int = 0
 
 
 class SetEdgeAttributes(BaseModel):
@@ -148,7 +150,8 @@ class _EdgeState:
     attributes: dict[str, Any]
     invalid_at: datetime | None
     expired_at: datetime | None
-    ended_as_candidate: bool = False
+    authority: int
+    ended_by_authority: int | None = None
 
 
 @dataclass
@@ -215,14 +218,15 @@ class ResolutionTrace:
                 attributes=deepcopy(edge.attributes or {}),
                 invalid_at=edge.invalid_at,
                 expired_at=edge.expired_at,
+                authority=edge.authority,
             )
 
-    def mark_ended_as_candidate(self, edges: list[EntityEdge]) -> None:
+    def mark_ended_as_candidate(self, edges: list[EntityEdge], source_authority: int = 0) -> None:
         """Mark stored edges that a contradiction ended (`only_if_open=False`)."""
         for edge in edges:
             state = self._edge_states.get(id(edge))
             if state is not None:
-                state.ended_as_candidate = True
+                state.ended_by_authority = source_authority
 
     def collect_edge_operations(self, edges: list[EntityEdge] | None = None) -> list[EdgeOperation]:
         """Make one operation for each change to a watched edge, and stop the watch.
@@ -245,8 +249,15 @@ def _diff_edge_state(state: _EdgeState) -> list[EdgeOperation]:
     operations: list[EdgeOperation] = []
 
     added_episodes = [uuid for uuid in edge.episodes if uuid not in state.episodes]
-    if added_episodes:
-        operations.append(AddEpisodesToEdge(edge_uuid=edge.uuid, episode_uuids=added_episodes))
+    promoted_authority = edge.authority if edge.authority > state.authority else None
+    if added_episodes or promoted_authority is not None:
+        operations.append(
+            AddEpisodesToEdge(
+                edge_uuid=edge.uuid,
+                episode_uuids=added_episodes,
+                authority=promoted_authority,
+            )
+        )
 
     current_attributes = edge.attributes or {}
     if current_attributes != state.attributes:
@@ -265,7 +276,8 @@ def _diff_edge_state(state: _EdgeState) -> list[EdgeOperation]:
                 edge_uuid=edge.uuid,
                 invalid_at=edge.invalid_at if edge.invalid_at != state.invalid_at else None,
                 expired_at=edge.expired_at,
-                only_if_open=not state.ended_as_candidate,
+                only_if_open=state.ended_by_authority is None,
+                source_authority=state.ended_by_authority or 0,
             )
         )
     return operations
@@ -299,9 +311,14 @@ def apply_edge_operation(edge: EntityEdge, operation: EdgeOperation) -> bool:
     if isinstance(operation, AddEpisodesToEdge):
         added = [uuid for uuid in operation.episode_uuids if uuid not in edge.episodes]
         edge.episodes.extend(dict.fromkeys(added))
+        if operation.authority is not None and operation.authority > edge.authority:
+            edge.authority = operation.authority
+            return True
         return bool(added)
 
     if isinstance(operation, EndEdge):
+        if not operation.only_if_open and operation.source_authority < edge.authority:
+            return False
         if operation.only_if_open and edge.expired_at is not None:
             return False
         changed = False

@@ -363,6 +363,7 @@ async def admit_episode(
     source: EpisodeType = EpisodeType.message,
     uuid: str | None = None,
     previous_episode_uuids: list[str] | None = None,
+    authority: int = 0,
 ) -> AdmittedUnit:
     """Admit one episode: get its sequence number and make the episode node visible.
 
@@ -419,6 +420,7 @@ async def admit_episode(
                             source_description=source_description,
                             created_at=now,
                             valid_at=reference_time,
+                            authority=authority,
                         )
                         await add_nodes_and_edges_bulk(
                             driver,
@@ -516,6 +518,7 @@ async def admit_bulk(
                         group_id=group_id,
                         created_at=now,
                         valid_at=raw_episode.reference_time,
+                        authority=raw_episode.authority,
                     )
                     episodes.append(episode)
                     new_episodes.append(episode)
@@ -1074,7 +1077,11 @@ def _move_end_date_to_earliest_contradiction(
         return
     for candidate in contradicted:
         candidate_valid_at = ensure_utc(candidate.valid_at)
-        if candidate_valid_at is not None and valid_at < candidate_valid_at < invalid_at:
+        if (
+            candidate.authority == edge.authority
+            and candidate_valid_at is not None
+            and valid_at < candidate_valid_at < invalid_at
+        ):
             edge.invalid_at = candidate.valid_at
             invalid_at = candidate_valid_at
 
@@ -1146,7 +1153,9 @@ async def _repair_edges(
                     *delta_similar_uuids[index],
                 ]
             )
-            if uuid in current and uuid not in excluded
+            if uuid in current
+            and uuid not in excluded
+            and current[uuid].authority <= edge.authority
         ]
         if duplicates or invalidations:
             collided.append((edge, duplicates, invalidations))
@@ -1183,6 +1192,7 @@ async def _repair_edges(
         resolved_edge = edge
         if target is not None:
             target.episodes.extend(uuid for uuid in edge.episodes if uuid not in target.episodes)
+            target.authority = max(target.authority, edge.authority)
             replaced[edge.uuid] = target.uuid
             resolved_edge = target
         if decision.exact_match is not None:
@@ -1196,7 +1206,7 @@ async def _repair_edges(
             # later, so an earlier one of this commit moves the end date.
             _move_end_date_to_earliest_contradiction(edge, decision.contradicted)
         invalidated = apply_temporal_invalidation(resolved_edge, list(decision.contradicted))
-        trace.mark_ended_as_candidate(invalidated)
+        trace.mark_ended_as_candidate(invalidated, resolved_edge.authority)
         ended_uuids.extend(candidate.uuid for candidate in invalidated)
         ended_count += len(invalidated) + int(was_open and resolved_edge.expired_at is not None)
 

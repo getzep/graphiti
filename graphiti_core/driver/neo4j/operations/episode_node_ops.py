@@ -50,6 +50,7 @@ class Neo4jEpisodeNodeOperations(EpisodeNodeOperations):
             'name': node.name,
             'group_id': node.group_id,
             'source_description': node.source_description,
+            'authority': node.authority,
             'content': node.content,
             'entity_edges': node.entity_edges,
             'created_at': node.created_at,

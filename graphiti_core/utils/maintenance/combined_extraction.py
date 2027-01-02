@@ -280,6 +280,14 @@ async def extract_nodes_and_edges(
                 name=edge_data.relation_type,
                 group_id=primary_episode.group_id,
                 fact=edge_data.fact,
+                authority=max(
+                    (
+                        episodes[idx].authority
+                        for idx in edge_data.episode_indices
+                        if 0 <= idx < len(episodes)
+                    ),
+                    default=primary_episode.authority,
+                ),
                 episodes=edge_episode_uuids,
                 created_at=utc_now(),
                 reference_time=edge_reference_time,
