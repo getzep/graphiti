@@ -82,7 +82,9 @@ uv run azure_openai_neo4j.py
 The example shows how to configure Graphiti to use Azure OpenAI with the OpenAI v1 API:
 
 ```python
+from graphiti_core.cross_encoder.openai_reranker_client import OpenAIRerankerClient
 from graphiti_core.driver.neo4j_driver import Neo4jDriver
+from graphiti_core.llm_client import LLMConfig, LLMRuntime, LLMTransport
 
 # Initialize Azure OpenAI client using the standard OpenAI client
 # with Azure's v1 API endpoint
@@ -101,11 +103,17 @@ embedder_client = AzureOpenAIEmbedderClient(
     model=azure_embedding_deployment
 )
 
+# Reuse Azure for the cross-encoder instead of requiring OPENAI_API_KEY.
+cross_encoder = OpenAIRerankerClient(
+    config=LLMConfig(model=azure_deployment), client=azure_client
+)
+
 # Initialize Graphiti with custom clients
 graphiti = Graphiti(
     graph_driver=Neo4jDriver(neo4j_uri, neo4j_user, neo4j_password),
     llm_runtime=llm_runtime,
     embedder=embedder_client,
+    cross_encoder=cross_encoder,
 )
 ```
 
