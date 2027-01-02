@@ -16,7 +16,7 @@ env:
 
 jobs:
   release:
-    runs-on: depot-ubuntu-24.04-small
+    runs-on: ${{ vars.DEPOT_ENABLED == 'false' && 'ubuntu-22.04' || 'depot-ubuntu-24.04-small' }}
     permissions:
       contents: write
       id-token: write
