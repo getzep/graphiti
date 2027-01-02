@@ -306,7 +306,11 @@ class GeminiClient(LLMClient):
             output_tokens = 0
             if hasattr(response, 'usage_metadata') and response.usage_metadata:
                 input_tokens = getattr(response.usage_metadata, 'prompt_token_count', 0) or 0
-                output_tokens = getattr(response.usage_metadata, 'candidates_token_count', 0) or 0
+                # Thinking tokens are billed as output but reported separately
+                # from candidates_token_count.
+                output_tokens = (
+                    getattr(response.usage_metadata, 'candidates_token_count', 0) or 0
+                ) + (getattr(response.usage_metadata, 'thoughts_token_count', 0) or 0)
 
             # Always capture the raw output for debugging
             raw_output = getattr(response, 'text', None)
