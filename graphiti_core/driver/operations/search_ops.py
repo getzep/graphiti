@@ -16,6 +16,7 @@ limitations under the License.
 
 from __future__ import annotations
 
+import math
 from typing import TYPE_CHECKING, Any, LiteralString
 
 from graphiti_core.driver.driver import GraphProvider
@@ -24,6 +25,7 @@ from graphiti_core.graph_queries import (
     get_nodes_query,
     get_relationships_query,
     get_vector_cosine_func_query,
+    get_vector_valid_filter_query,
 )
 from graphiti_core.models.edges.edge_db_queries import get_entity_edge_return_query
 from graphiti_core.models.nodes.node_db_queries import (
@@ -53,6 +55,23 @@ from graphiti_core.search.search_utils_helpers import (
 
 if TYPE_CHECKING:
     from graphiti_core.driver.driver import GraphDriver
+
+
+def _parse_neptune_embedding(raw_embedding: Any, expected_dim: int) -> list[float] | None:
+    """Parse a Neptune comma-separated embedding string, skipping null/malformed/non-finite/mismatched vectors."""
+    if not raw_embedding or not isinstance(raw_embedding, str):
+        return None
+    try:
+        vec = [float(x) for x in raw_embedding.split(',')]
+    except ValueError:
+        return None
+    if len(vec) != expected_dim or not all(math.isfinite(x) for x in vec):
+        return None
+    return vec
+
+
+def _is_valid_search_vector(search_vector: list[float]) -> bool:
+    return bool(search_vector) and all(math.isfinite(x) for x in search_vector)
 
 
 class SearchOperations:
@@ -149,6 +168,9 @@ class SearchOperations:
         limit=RELEVANT_SCHEMA_LIMIT,
         min_score: float = DEFAULT_MIN_SCORE,
     ) -> list[EntityNode]:
+        if not _is_valid_search_vector(search_vector):
+            return []
+
         filter_queries, filter_params = node_search_filter_query_constructor(
             search_filter,
         )
@@ -157,13 +179,12 @@ class SearchOperations:
             filter_queries.append('n.group_id IN $group_ids')
             filter_params['group_ids'] = group_ids
 
-        filter_query = ''
-        if filter_queries:
-            filter_query = ' WHERE ' + (' AND '.join(filter_queries))
-
         search_vector_var = '$search_vector'
 
         if driver.provider == GraphProvider.NEPTUNE:
+            filter_query = ''
+            if filter_queries:
+                filter_query = ' WHERE ' + (' AND '.join(filter_queries))
             query = (
                 """
                                                                                                                                     MATCH (n:Entity)
@@ -181,15 +202,17 @@ class SearchOperations:
             )
 
             if len(resp) > 0:
-                # Calculate Cosine similarity then return the edge ids
+                # Calculate Cosine similarity then return the node ids
                 input_ids = []
                 for r in resp:
-                    if r['embedding']:
-                        score = calculate_cosine_similarity(
-                            search_vector, list(map(float, r['embedding'].split(',')))
-                        )
+                    vec = _parse_neptune_embedding(r['embedding'], len(search_vector))
+                    if vec is not None:
+                        score = calculate_cosine_similarity(search_vector, vec)
                         if score > min_score:
                             input_ids.append({'id': r['id'], 'score': score})
+
+                if not input_ids:
+                    return []
 
                 # Match the edge ides and return the values
                 query = (
@@ -215,6 +238,14 @@ class SearchOperations:
             else:
                 return []
         else:
+            vector_filter = get_vector_valid_filter_query(
+                'n.name_embedding', search_vector_var, driver.provider
+            )
+            if vector_filter:
+                filter_queries.append(vector_filter)
+            filter_query = ''
+            if filter_queries:
+                filter_query = ' WHERE ' + (' AND '.join(filter_queries))
             query = (
                 """
                                                                                                                                     MATCH (n:Entity)
@@ -421,6 +452,9 @@ class SearchOperations:
         limit: int = RELEVANT_SCHEMA_LIMIT,
         min_score: float = DEFAULT_MIN_SCORE,
     ) -> list[EntityEdge]:
+        if not _is_valid_search_vector(search_vector):
+            return []
+
         match_query = """
         MATCH (n:Entity)-[e:RELATES_TO]->(m:Entity)
     """
@@ -432,13 +466,12 @@ class SearchOperations:
             filter_queries.append('e.group_id IN $group_ids')
             filter_params['group_ids'] = group_ids
 
-        filter_query = ''
-        if filter_queries:
-            filter_query = ' WHERE ' + (' AND '.join(filter_queries))
-
         search_vector_var = '$search_vector'
 
         if driver.provider == GraphProvider.NEPTUNE:
+            filter_query = ''
+            if filter_queries:
+                filter_query = ' WHERE ' + (' AND '.join(filter_queries))
             query = (
                 """
                             MATCH (n:Entity)-[e:RELATES_TO]->(m:Entity)
@@ -459,12 +492,14 @@ class SearchOperations:
                 # Calculate Cosine similarity then return the edge ids
                 input_ids = []
                 for r in resp:
-                    if r['embedding']:
-                        score = calculate_cosine_similarity(
-                            search_vector, list(map(float, r['embedding'].split(',')))
-                        )
+                    vec = _parse_neptune_embedding(r['embedding'], len(search_vector))
+                    if vec is not None:
+                        score = calculate_cosine_similarity(search_vector, vec)
                         if score > min_score:
                             input_ids.append({'id': r['id'], 'score': score})
+
+                if not input_ids:
+                    return []
 
                 # Match the edge ides and return the values
                 query = """
@@ -497,6 +532,14 @@ class SearchOperations:
             else:
                 return []
         else:
+            vector_filter = get_vector_valid_filter_query(
+                'e.fact_embedding', search_vector_var, driver.provider
+            )
+            if vector_filter:
+                filter_queries.append(vector_filter)
+            filter_query = ''
+            if filter_queries:
+                filter_query = ' WHERE ' + (' AND '.join(filter_queries))
             query = (
                 match_query
                 + filter_query
@@ -776,6 +819,9 @@ class SearchOperations:
         limit=RELEVANT_SCHEMA_LIMIT,
         min_score=DEFAULT_MIN_SCORE,
     ) -> list[CommunityNode]:
+        if not _is_valid_search_vector(search_vector):
+            return []
+
         query_params: dict[str, Any] = {}
 
         group_filter_query: LiteralString = ''
@@ -801,15 +847,17 @@ class SearchOperations:
             )
 
             if len(resp) > 0:
-                # Calculate Cosine similarity then return the edge ids
+                # Calculate Cosine similarity then return the community ids
                 input_ids = []
                 for r in resp:
-                    if r['embedding']:
-                        score = calculate_cosine_similarity(
-                            search_vector, list(map(float, r['embedding'].split(',')))
-                        )
+                    vec = _parse_neptune_embedding(r['embedding'], len(search_vector))
+                    if vec is not None:
+                        score = calculate_cosine_similarity(search_vector, vec)
                         if score > min_score:
                             input_ids.append({'id': r['id'], 'score': score})
+
+                if not input_ids:
+                    return []
 
                 # Match the edge ides and return the values
                 query = """
@@ -837,12 +885,23 @@ class SearchOperations:
                 return []
         else:
             search_vector_var = '$search_vector'
+            filter_queries: list[str] = []
+            if group_ids is not None:
+                filter_queries.append('c.group_id IN $group_ids')
+            vector_filter = get_vector_valid_filter_query(
+                'c.name_embedding', search_vector_var, driver.provider
+            )
+            if vector_filter:
+                filter_queries.append(vector_filter)
+            filter_query = ''
+            if filter_queries:
+                filter_query = ' WHERE ' + (' AND '.join(filter_queries))
 
             query = (
                 """
                                                                                                                                     MATCH (c:Community)
                                                                                                                                     """
-                + group_filter_query
+                + filter_query
                 + """
             WITH c,
             """
