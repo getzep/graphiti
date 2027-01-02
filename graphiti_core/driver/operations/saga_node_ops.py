@@ -153,7 +153,7 @@ class SagaNodeOperations(ABC):
                 """
                 MATCH (s:Saga {uuid: $saga_uuid, group_id: $group_id})
                       -[:HAS_EPISODE]->(e:Episodic {group_id: $group_id})
-                WHERE e.group_id = s.group_id AND e.created_at IS NOT NULL
+                WHERE e.group_id = s.group_id AND e.created_at IS NOT NULL AND e.content <> ''
                       AND (e.created_at > $since OR (e.created_at = $since AND e.uuid > $after_uuid))
                 RETURN e.content AS content, e.valid_at AS valid_at, e.created_at AS created_at,
                        e.uuid AS uuid
@@ -177,7 +177,7 @@ class SagaNodeOperations(ABC):
                 """
                 MATCH (s:Saga {uuid: $saga_uuid, group_id: $group_id})
                       -[:HAS_EPISODE]->(e:Episodic {group_id: $group_id})
-                WHERE e.group_id = s.group_id AND e.created_at IS NOT NULL
+                WHERE e.group_id = s.group_id AND e.created_at IS NOT NULL AND e.content <> ''
                       AND e.created_at >= $since
                 RETURN e.content AS content, e.valid_at AS valid_at, e.created_at AS created_at,
                        e.uuid AS uuid
@@ -195,7 +195,7 @@ class SagaNodeOperations(ABC):
                 """
                 MATCH (s:Saga {uuid: $saga_uuid, group_id: $group_id})
                       -[:HAS_EPISODE]->(e:Episodic {group_id: $group_id})
-                WHERE e.group_id = s.group_id AND e.created_at IS NOT NULL
+                WHERE e.group_id = s.group_id AND e.created_at IS NOT NULL AND e.content <> ''
                 RETURN e.content AS content, e.valid_at AS valid_at, e.created_at AS created_at,
                        e.uuid AS uuid
                 ORDER BY e.created_at ASC, e.uuid ASC
