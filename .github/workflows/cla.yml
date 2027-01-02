@@ -14,6 +14,9 @@ permissions:
 
 jobs:
   CLAAssistant:
+    # Set the repository Actions variable CLA_ASSISTANT_ENABLED=false to skip
+    # CLA checks in a fork. Unset or any other value preserves the default.
+    if: vars.CLA_ASSISTANT_ENABLED != 'false'
     runs-on: ubuntu-latest
     steps:
       # Mint a short-lived GitHub App installation token (≈1h, auto-revoked at job
