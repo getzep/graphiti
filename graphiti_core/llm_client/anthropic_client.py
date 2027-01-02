@@ -193,8 +193,10 @@ class AnthropicClient(LLMClient):
             RefusalError: If the LLM refuses to respond.
             Exception: If an error occurs during the generation process.
         """
-        system_message = messages[0]
-        user_messages = [{'role': m.role, 'content': m.content} for m in messages[1:]]
+        system_message = '\n\n'.join(m.content for m in messages if m.role == 'system')
+        user_messages = [
+            {'role': m.role, 'content': m.content} for m in messages if m.role != 'system'
+        ]
         user_messages_cast = typing.cast(list[MessageParam], user_messages)
 
         effective_model: str = model or self.model
@@ -205,7 +207,7 @@ class AnthropicClient(LLMClient):
             # Create the appropriate tool based on whether response_model is provided
             tools, tool_choice = self._create_tool(response_model)
             result = await self.client.messages.create(
-                system=system_message.content,
+                system=system_message,
                 max_tokens=max_creation_tokens,
                 messages=user_messages_cast,
                 model=effective_model,
