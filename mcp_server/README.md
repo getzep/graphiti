@@ -200,6 +200,18 @@ Setting a provider other than `auto` or setting a model enables cross-encoder re
 node and fact searches. With neither override, searches use reciprocal rank fusion. A search
 with `center_node_uuid` always ranks by node distance.
 
+The embedder supports the following settings:
+
+```yaml
+embedder:
+  provider: "openai"
+  model: "text-embedding-3-small"
+  dimensions: 1536
+  batch_size: 32
+```
+
+`embedder.batch_size` sets the maximum number of texts sent in each embedding API request. It must be a positive integer and defaults to `32` when omitted. Graphiti splits larger inputs into sequential requests and preserves the original embedding order. With the default batch size of `32`, bulk inputs containing more than 32 texts now require multiple embedding API requests instead of a single request, increasing the request count compared with the previous behavior.
+
 ### Using Ollama for Local LLM
 
 To use Ollama with the MCP server, configure it as an OpenAI-compatible endpoint:
