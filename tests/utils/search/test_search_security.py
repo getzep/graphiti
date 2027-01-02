@@ -39,6 +39,15 @@ def test_node_search_filter_constructor_rejects_unsafe_labels_bypassing_pydantic
         node_search_filter_query_constructor(filters)
 
 
+def test_edge_search_filter_constructor_scopes_to_any_endpoint():
+    filters = SearchFilters(edge_node_uuids=['node-a', 'node-b'])
+
+    filter_queries, filter_params = edge_search_filter_query_constructor(filters)
+
+    assert filter_queries == ['(n.uuid IN $edge_node_uuids OR m.uuid IN $edge_node_uuids)']
+    assert filter_params == {'edge_node_uuids': ['node-a', 'node-b']}
+
+
 def test_edge_search_filter_constructor_rejects_unsafe_labels_bypassing_pydantic():
     filters = SearchFilters.model_construct(node_labels=['Entity`) DETACH DELETE x //'])
 

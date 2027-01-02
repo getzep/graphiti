@@ -9,9 +9,9 @@ Two uses:
 
 1. As pytest tests (CI): each scenario asserts the current contract --
    the duplicate-candidate search is pre-filtered to the extracted edge's
-   endpoints (never graph-wide), only the invalidation search is
-   graph-wide, and a fact is never merged into an edge between unrelated
-   nodes.
+   endpoints (never graph-wide), the invalidation search stays inside the
+   extracted edge's entity boundary, and a fact is never merged into an edge
+   between unrelated nodes.
 
 2. As a cross-version A/B reporter: run the file directly, pointing
    PYTHONPATH at any graphiti checkout, and diff the printed reports::
@@ -134,8 +134,18 @@ async def run_scenario(scenario: dict) -> dict:
     async def fake_search(clients, query, group_ids=None, config=None, search_filter=None, **kw):
         source_ids = getattr(search_filter, 'edge_source_node_uuids', None)
         target_ids = getattr(search_filter, 'edge_target_node_uuids', None)
+        node_ids = getattr(search_filter, 'edge_node_uuids', None)
         uuids = getattr(search_filter, 'edge_uuids', None)
-        if source_ids or target_ids:
+        if node_ids:
+            # Entity-boundary filter of the invalidation search: an edge stays
+            # in the pool when it touches at least one endpoint of the new edge.
+            pool = [
+                e
+                for e in graph_edges
+                if e.source_node_uuid in set(node_ids) or e.target_node_uuid in set(node_ids)
+            ]
+            stats['searches'].append('endpoint-filtered')
+        elif source_ids or target_ids:
             # Endpoint pre-filter (current design): ranking runs over the
             # endpoint-scoped subset only -- never the whole graph.
             pool = [
@@ -244,7 +254,7 @@ async def run_scenario(scenario: dict) -> dict:
 
 async def test_cross_endpoint_identical_text_is_not_merged():
     report = await run_scenario(SCENARIOS['cross_endpoint_identical_text'])
-    assert report['searches'] == ['pair-filtered', 'graph-wide']
+    assert report['searches'] == ['pair-filtered', 'endpoint-filtered']
     assert report['existing_facts'] == [], 'no duplicate candidates from other node pairs'
     assert report['merged_cross_endpoint'] is False
     assert report['resolved_uuid'] == report['extracted_uuid']
@@ -256,13 +266,13 @@ async def test_same_pair_duplicate_fast_path_one_search():
     report = await run_scenario(SCENARIOS['same_pair_duplicate'])
     assert report['resolved_uuid'] == 'E2'
     assert report['llm_called'] is False, 'exact match resolves without an LLM call'
-    assert report['searches'] == ['pair-filtered', 'graph-wide']
+    assert report['searches'] == ['pair-filtered', 'endpoint-filtered']
 
 
 async def test_reverse_direction_duplicate_is_caught():
     report = await run_scenario(SCENARIOS['reverse_direction_duplicate'])
     assert report['resolved_uuid'] == 'E3'
-    assert report['searches'] == ['pair-filtered', 'graph-wide']
+    assert report['searches'] == ['pair-filtered', 'endpoint-filtered']
 
 
 async def test_contradiction_on_new_pair_reaches_invalidation_list():

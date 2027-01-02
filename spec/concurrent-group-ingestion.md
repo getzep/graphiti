@@ -160,7 +160,8 @@ stores, and it ships no other store:
   exact-name lookup, and a cosine search (`node_operations.py` 456-484).
 - Edge resolution reads the graph two times for each edge: a search with an
   endpoint filter for duplicates (`edge_operations.py` 526-539), and a search
-  with an empty `SearchFilters()` for invalidation candidates (558-571).
+  restricted to edges that touch one of the new edge's endpoints for
+  invalidation candidates (`touching_search_filter` in `edge_operations.py`).
 - Resolution changes stored records in memory. A duplicate fact resolves to
   the stored edge object, and the code adds the episode to it (947-955,
   1009-1015, 905-908). An invalidation sets `invalid_at` and `expired_at` on
@@ -428,12 +429,12 @@ episode. This step makes no model call.
 3. Remove the candidates in `seen_duplicate_candidates` for the edge, and the
    edges that this unit creates.
 
-**C6. Find edge contradictions.** This pass is separate from C5 and has no
-endpoint filter. For each edge in `create_edges`:
+**C6. Find edge contradictions.** This pass is separate from C5 and stays
+inside the entity boundary of the new edge. For each edge in `create_edges`:
 
-1. Search the graph with an empty `SearchFilters()`, as `edge_operations.py`
-   558-571 does. This is the search of serial ingestion, at the time of the
-   commit.
+1. Search the graph with a filter that keeps edges touching one of the new
+   edge's endpoints, as `edge_operations.py` does. This is the search of serial
+   ingestion, at the time of the commit.
 2. Add the edges that the delta created and that have a cosine similarity of
    the fact embeddings of `DEFAULT_MIN_SCORE` or more. Keep at most
    `DEFAULT_SEARCH_LIMIT` delta edges, with the largest similarity first.
@@ -1425,7 +1426,7 @@ part of this spec that answers the finding.
 |---|---|---|
 | F1 | A change set must not contain a full copy of a stored record. The save queries replace the full record, so a stale copy removes a newer end date. | Section 6.3: a change set has operations and UUIDs only. Step C8: each operation applies to the current record. Section 5 gives the save queries of each driver. Tests: section 14.1, "A lost invalidation" and "Two end dates". |
 | F2 | Record the snapshot before the first graph read. Cover commits before the snapshot that a search does not return yet. | Section 6.2 step 1. Step C2 and `index_lag_seconds` (section 10). The store keeps a unit for `retain_seconds` (section 8.3). |
-| F3 | Resolve nodes first, map all edges, then find duplicates, then find contradictions with a pass that is not narrower than the serial search. Apply the dates in the two directions. | Steps C3 to C7 in that order. Step C6 runs the search of serial ingestion at commit time and adds the delta. Step C7 item 4. |
+| F3 | Resolve nodes first, map all edges, then find duplicates, then find contradictions in the same entity boundary as the serial search. Apply the dates in the two directions. | Steps C3 to C7 in that order. Step C6 runs the search of serial ingestion at commit time and adds the delta. Step C7 item 4. |
 | F4 | The admission order must come from the state store. | Section 6.1: `begin_admit` assigns `seq` with the admit lease. Section 9.1 gives the rule for a host that assigns the number earlier. |
 | F5 | Writers outside the commit log can change a record after the snapshot. | Step C8 reads the current record and drops an operation on a deleted record. Steps C3, C5, and C6 read the graph at commit time. Section 12.2 gives the limit that stays. |
 | F6 | General rule: a host needs a hook before the commit write and before each enrichment write. | Section 9.2. |
@@ -1482,7 +1483,7 @@ commit. Each line that this table names was read.
 | 20 | The model gets 120 characters of each candidate summary. | `node_operations.py` 703-709 |
 | 21 | A duplicate node gets labels and attributes of the extracted node. | `graphiti_core/utils/maintenance/dedup_helpers.py` 171-204 |
 | 22 | Duplicate candidates use an endpoint filter, in either direction. | `graphiti_core/utils/maintenance/edge_operations.py` 399-421, 526-543 |
-| 23 | Invalidation candidates use an empty `SearchFilters()`. | `edge_operations.py` 558-571 |
+| 23 | Invalidation candidates touch at least one endpoint of the new edge. | `touching_search_filter`, `edge_operations.py` |
 | 24 | A duplicate fact resolves to the stored edge object. | `edge_operations.py` 947-955, 1009-1015 |
 | 25 | The code adds the episode to the resolved edge. | `edge_operations.py` 905-908 |
 | 26 | Resolution sets attributes on the resolved edge. | `edge_operations.py` 1041-1076 |

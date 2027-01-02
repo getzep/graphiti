@@ -73,6 +73,22 @@ async def test_edge_fulltext_search_resolves_endpoints_without_re_matching():
 
 
 @pytest.mark.asyncio
+async def test_edge_fulltext_search_applies_any_endpoint_filter():
+    executor = RecordingExecutor()
+
+    await SearchOperations().edge_fulltext_search(
+        executor,  # pyright: ignore[reportArgumentType]
+        'anything',
+        SearchFilters(edge_node_uuids=['node-a', 'node-b']),
+        group_ids=['group-a'],
+        limit=10,
+    )
+
+    assert '(n.uuid IN $edge_node_uuids OR m.uuid IN $edge_node_uuids)' in executor.cypher_query
+    assert executor.params['edge_node_uuids'] == ['node-a', 'node-b']
+
+
+@pytest.mark.asyncio
 async def test_edge_fulltext_search_still_applies_group_and_limit():
     executor = RecordingExecutor()
 
