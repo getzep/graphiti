@@ -611,17 +611,36 @@ class Graphiti:
         after_uuid = saga.last_summarized_episode_uuid
         existing_summary = truncate_at_sentence(saga.summary or '', SAGA_SUMMARY_MAX_CHARS)
 
-        records = await driver.saga_node_ops.get_episodes_for_summary(
-            driver, saga_id, group_id, since, limit=max_episodes, after_uuid=after_uuid
-        )
         episodes_data: list[tuple[str, datetime | None, datetime]] = []
         episode_uuids: list[str | None] = []
-        for r in records:
-            content = r.get('content')
-            created_at = parse_db_date(r.get('created_at'))
-            if content and created_at is not None:
-                episodes_data.append((content, parse_db_date(r.get('valid_at')), created_at))
-                episode_uuids.append(r.get('uuid'))
+        cursor_since = since
+        cursor_after_uuid = after_uuid
+        while True:
+            records = await driver.saga_node_ops.get_episodes_for_summary(
+                driver,
+                saga_id,
+                group_id,
+                cursor_since,
+                limit=max_episodes,
+                after_uuid=cursor_after_uuid,
+            )
+            for r in records:
+                content = r.get('content')
+                created_at = parse_db_date(r.get('created_at'))
+                if content and created_at is not None:
+                    episodes_data.append((content, parse_db_date(r.get('valid_at')), created_at))
+                    episode_uuids.append(r.get('uuid'))
+            if episodes_data or len(records) < max_episodes:
+                break
+            last_record = records[-1]
+            next_since = parse_db_date(last_record.get('created_at'))
+            next_after_uuid = last_record.get('uuid')
+            if next_since is None or (
+                next_since == cursor_since and next_after_uuid == cursor_after_uuid
+            ):
+                break
+            cursor_since = next_since
+            cursor_after_uuid = next_after_uuid
 
         if not episodes_data:
             saga._summary_episodes_fetched = 0
