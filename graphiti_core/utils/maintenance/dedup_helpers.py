@@ -169,7 +169,7 @@ def has_high_entropy(normalized_name: str) -> bool:
 def _shingles(normalized_name: str) -> set[str]:
     """Create 3-gram shingles from the normalized name for MinHash calculations."""
     cleaned = normalized_name.replace(' ', '')
-    if len(cleaned) < 2:
+    if len(cleaned) < 3:
         return {cleaned} if cleaned else set()
 
     return {cleaned[i : i + 3] for i in range(len(cleaned) - 2)}
