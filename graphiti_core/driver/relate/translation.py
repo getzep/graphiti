@@ -14,12 +14,12 @@
 
 """Narrow Cypher query translations for embedded Relate compatibility.
 
-Relate executes most Graphiti Cypher verbatim. The translator adjusts four unsupported features:
+Relate executes most Graphiti Cypher verbatim. The translator handles four compatibility cases:
 1. Neo4j vector-property procedures (``db.create.setNodeVectorProperty`` and
    ``db.create.setRelationshipVectorProperty``) do not exist; direct property
    assignment preserves cosine vector similarity searchability.
-2. Fulltext search procedures accept two arguments (index name and query) rather
-   than three (``{limit: $limit}``), relying on trailing ``ORDER BY ... LIMIT``.
+2. Fulltext search uses the two-argument procedure form for compatibility.
+   Graphiti applies ``ORDER BY ... LIMIT`` in Cypher after filtering the hits.
 3. ``CALL (n) { DETACH DELETE n } IN TRANSACTIONS`` is rejected inside explicit
    transactions; ``RelateStore`` executes inside explicit transactions.
 4. Variable-length traversals above Relate's default 500-hop safety limit fail with

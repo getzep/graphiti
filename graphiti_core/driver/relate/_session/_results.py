@@ -22,6 +22,7 @@ from dataclasses import dataclass, field, fields
 from datetime import date, datetime, time, timedelta
 from types import MappingProxyType
 from typing import Any, TypeAlias
+from uuid import UUID
 
 from relate import Duration as _NativeDuration
 from relate import Node as _NativeNode
@@ -249,6 +250,8 @@ def _normalize_value(value: object, location: str) -> Value:
         return value
     if value is None or isinstance(value, (bool, int, float, str, bytes)):
         return value
+    if isinstance(value, UUID):
+        return str(value)
     if isinstance(value, bytearray):
         return bytes(value)
     if isinstance(value, (datetime, date, time, timedelta)):
