@@ -84,6 +84,7 @@ from graphiti_core.search.search_utils import (
     DEFAULT_MMR_LAMBDA,
     MAX_SEARCH_DEPTH,
     RELEVANT_SCHEMA_LIMIT,
+    get_communities_by_nodes,
     get_mentioned_nodes,
 )
 from graphiti_core.telemetry import capture_event
@@ -2427,6 +2428,9 @@ class Graphiti:
             )
             if episode_count == 1:
                 nodes_to_delete.append(node)
+        communities = (
+            await get_communities_by_nodes(driver, nodes_to_delete) if nodes_to_delete else []
+        )
 
         # add_episode may write to the group while this method runs. Each of the next two
         # statements reads again what it changes, so a fact that another episode now supports,
@@ -2441,6 +2445,10 @@ class Graphiti:
                 driver, [node.uuid for node in nodes_to_delete], episode.uuid, group_id
             )
         )
+        if communities:
+            await driver.community_node_ops.delete_empty(
+                driver, [community.uuid for community in communities], group_id
+            )
         surviving_nodes = [node for node in nodes if node.uuid not in deleted_node_uuids]
         await driver.episode_node_ops.delete(driver, episode)
 

@@ -64,6 +64,26 @@ class CommunityNodeOperations(ABC):
         batch_size: int = 100,
     ) -> None: ...
 
+    async def delete_empty(
+        self,
+        executor: QueryExecutor,
+        uuids: list[str],
+        group_id: str,
+    ) -> None:
+        """Delete the given communities that have no members."""
+        await executor.execute_query(
+            """
+            MATCH (c:Community)
+            WHERE c.uuid IN $uuids AND c.group_id = $group_id
+            OPTIONAL MATCH (c)-[:HAS_MEMBER]->(member)
+            WITH c, count(member) AS members
+            WHERE members = 0
+            DETACH DELETE c
+            """,
+            uuids=uuids,
+            group_id=group_id,
+        )
+
     @abstractmethod
     async def get_by_uuid(
         self,
