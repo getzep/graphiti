@@ -904,6 +904,9 @@ Notes:
   recovered unit uses the value of the call that recovers it.
 - The graph of a window larger than 1 can be different from the graph of serial ingestion, because the LLM sees the
   episodes in a different context. The mode does not guarantee an equal graph.
+- Do not call `remove_episode` for an episode while its `add_episode` call is in progress. This is not supported. If you
+  remove any other episode, or delete nodes or edges, during an add, the new episode can lose a fact without an error.
+  Do these deletes when no add for the same graph is in progress.
 - The tests of this mode run on an in-memory graph and on embedded FalkorDB. The mode is not tested on Neo4j or
   Amazon Neptune.
 
