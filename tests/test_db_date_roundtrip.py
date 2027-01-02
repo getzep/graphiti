@@ -1,6 +1,6 @@
 """Database datetime round trips must not introduce a named UTC time zone."""
 
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta, timezone
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 
@@ -10,12 +10,13 @@ from neo4j.time import DateTime
 
 from graphiti_core.driver.driver import GraphProvider
 from graphiti_core.driver.neo4j.operations.entity_edge_ops import Neo4jEntityEdgeOperations
+from graphiti_core.driver.neo4j.operations.graph_ops import Neo4jGraphMaintenanceOperations
 from graphiti_core.driver.record_parsers import entity_edge_from_record
 from graphiti_core.edges import get_entity_edge_from_record
 from graphiti_core.helpers import parse_db_date
 from graphiti_core.utils.bulk_utils import add_nodes_and_edges_bulk_tx
 
-BOUNDARY = datetime(2026, 1, 11, microsecond=123456, tzinfo=timezone.utc)
+BOUNDARY = datetime(2026, 1, 11, microsecond=123456, tzinfo=UTC)
 
 
 @pytest.mark.parametrize('zone', [pytz.UTC, pytz.timezone('Asia/Bangkok'), pytz.FixedOffset(330)])
@@ -29,16 +30,16 @@ def test_neo4j_aware_dates_preserve_the_instant_in_fixed_utc(zone):
     assert parsed.microsecond == BOUNDARY.microsecond
     # Neo4j serializes named UTC and fixed-offset UTC differently. Python
     # datetime equality alone cannot catch that storage representation change.
-    assert parsed.tzinfo is timezone.utc
+    assert parsed.tzinfo is UTC
     reparsed = parse_db_date(DateTime.from_native(parsed))
     assert reparsed == BOUNDARY
-    assert reparsed.tzinfo is timezone.utc
+    assert reparsed.tzinfo is UTC
 
 
 def test_fixed_utc_neo4j_date_remains_fixed_utc():
     parsed = parse_db_date(DateTime.from_native(BOUNDARY))
     assert parsed == BOUNDARY
-    assert parsed.tzinfo is timezone.utc
+    assert parsed.tzinfo is UTC
 
 
 def test_neo4j_local_datetime_remains_naive():
@@ -89,22 +90,17 @@ def named_utc_record():
     }
 
 
-@pytest.mark.parametrize('parser', ['legacy', 'operations'])
-@pytest.mark.parametrize('save_path', ['individual', 'legacy_bulk', 'operations_bulk'])
+@pytest.mark.parametrize('parser', [get_entity_edge_from_record, entity_edge_from_record])
+@pytest.mark.parametrize('save_path', ['individual', 'ingestion_bulk', 'operations_bulk'])
 async def test_reloaded_edges_keep_fixed_utc_in_individual_and_bulk_payloads(parser, save_path):
-    record = named_utc_record()
-    edge = (
-        get_entity_edge_from_record(record, GraphProvider.NEO4J)
-        if parser == 'legacy'
-        else entity_edge_from_record(record)
-    )
+    edge = parser(named_utc_record())
     driver = SimpleNamespace(
         provider=GraphProvider.NEO4J,
-        graph_operations_interface=None,
+        graph_ops=Neo4jGraphMaintenanceOperations(),
         execute_query=AsyncMock(),
     )
     if save_path == 'individual':
-        await edge.save(driver)
+        await Neo4jEntityEdgeOperations().save(driver, edge)
         payload = driver.execute_query.await_args.kwargs['edge_data']
     elif save_path == 'operations_bulk':
         await Neo4jEntityEdgeOperations().save_bulk(driver, [edge])
@@ -120,7 +116,7 @@ async def test_reloaded_edges_keep_fixed_utc_in_individual_and_bulk_payloads(par
         )
         embedder.create.assert_not_called()
 
-    for field in ['created_at', 'valid_at', 'invalid_at']:
+    for field in ['created_at', 'valid_at', 'invalid_at', 'reference_time']:
         assert payload[field] == BOUNDARY
-        assert payload[field].tzinfo is timezone.utc
+        assert payload[field].tzinfo is UTC
     assert payload['expired_at'] is None
