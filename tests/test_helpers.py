@@ -169,9 +169,22 @@ def test_lucene_sanitize():
     queries = [
         (
             'This has every escape character + - && || ! ( ) { } [ ] ^ " ~ * ? : \\ /',
-            '\\This has every escape character \\+ \\- \\&\\& \\|\\| \\! \\( \\) \\{ \\} \\[ \\] \\^ \\" \\~ \\* \\? \\: \\\\ \\/',
+            'This has every escape character \\+ \\- \\&\\& \\|\\| \\! \\( \\) \\{ \\} \\[ \\] \\^ \\" \\~ \\* \\? \\: \\\\ \\/',
         ),
         ('this has no escape characters', 'this has no escape characters'),
+        # Uppercase boolean operators as whole words are quoted, since Lucene
+        # only treats the uppercase spellings as operators and backslash
+        # escaping a letter is not a Lucene escape.
+        ('AND OR NOT', '"AND" "OR" "NOT"'),
+        ('AND:x', '"AND"\\:x'),
+        # Lowercase spellings are ordinary terms.
+        ('and or not', 'and or not'),
+        ('fish and chips', 'fish and chips'),
+        # Operators already inside a quoted phrase are left alone.
+        ('say "AND" now', 'say \\"AND\\" now'),
+        # Boolean operator letters inside other words are not touched.
+        ('Order Random NOTICE', 'Order Random NOTICE'),
+        ('default', 'default'),
     ]
 
     for query, expected in queries:
