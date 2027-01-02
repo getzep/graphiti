@@ -22,7 +22,7 @@ from time import time
 from typing import TYPE_CHECKING, Any, Protocol, TypeVar
 from uuid import uuid4
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from graphiti_core.cross_encoder.client import CrossEncoderClient
 from graphiti_core.cross_encoder.openai_reranker_client import OpenAIRerankerClient
@@ -218,6 +218,12 @@ def select_saga_summary_episodes(
     return selected, selected_bytes, dropped
 
 
+_INVALIDATED_BY_DESCRIPTION = (
+    'The uuid of each edge this call invalidated, mapped to the uuids of the edges that '
+    'invalidated it. Empty under concurrent ingestion.'
+)
+
+
 class AddEpisodeResults(BaseModel):
     episode: EpisodicNode
     episodic_edges: list[EpisodicEdge]
@@ -225,6 +231,9 @@ class AddEpisodeResults(BaseModel):
     edges: list[EntityEdge]
     communities: list[CommunityNode]
     community_edges: list[CommunityEdge]
+    invalidated_by: dict[str, list[str]] = Field(
+        default_factory=dict, description=_INVALIDATED_BY_DESCRIPTION
+    )
 
 
 class AddBulkEpisodeResults(BaseModel):
@@ -234,11 +243,17 @@ class AddBulkEpisodeResults(BaseModel):
     edges: list[EntityEdge]
     communities: list[CommunityNode]
     community_edges: list[CommunityEdge]
+    invalidated_by: dict[str, list[str]] = Field(
+        default_factory=dict, description=_INVALIDATED_BY_DESCRIPTION
+    )
 
 
 class AddTripletResults(BaseModel):
     nodes: list[EntityNode]
     edges: list[EntityEdge]
+    invalidated_by: dict[str, list[str]] = Field(
+        default_factory=dict, description=_INVALIDATED_BY_DESCRIPTION
+    )
 
 
 class _HasUuid(Protocol):
@@ -897,8 +912,12 @@ class Graphiti:
         *,
         clients: GraphitiClients,
         trace: 'ResolutionTrace | None' = None,
+        invalidated_by: dict[str, list[str]] | None = None,
     ) -> tuple[list[EntityEdge], list[EntityEdge], list[EntityEdge]]:
         """Extract edges from episode(s) and resolve against existing graph.
+
+        When ``invalidated_by`` is given, it is filled with the uuid of every invalidated
+        edge mapped to the uuids of the resolved edges that invalidated it.
 
         Returns
         -------
@@ -950,6 +969,7 @@ class Graphiti:
             edge_types or {},
             edge_type_map,
             custom_extraction_instructions=custom_extraction_instructions,
+            invalidated_by=invalidated_by,
             **trace_kwargs,
         )
 
@@ -1166,10 +1186,13 @@ class Graphiti:
         hydrate: bool = True,
         trace: 'ResolutionTrace | None' = None,
         custom_extraction_instructions: str | None = None,
+        invalidated_by: dict[str, list[str]] | None = None,
     ) -> tuple[list[EntityNode], list[EntityEdge], list[EntityEdge], dict[str, str]]:
         """Resolve nodes and edges against the existing graph.
 
         With ``hydrate=False``, the method does not extract node attributes and summaries.
+        When ``invalidated_by`` is given, it is filled with the uuid of every invalidated
+        edge mapped to the uuids of the resolved edges that invalidated it.
         """
         trace_kwargs: dict[str, Any] = {'trace': trace} if trace is not None else {}
         nodes_by_uuid: dict[str, EntityNode] = {
@@ -1345,6 +1368,7 @@ class Graphiti:
                     edge_types or {},
                     edge_type_map,
                     custom_extraction_instructions=custom_extraction_instructions,
+                    invalidated_by=invalidated_by,
                     **trace_kwargs,
                 )
                 for episode in episodes
@@ -1644,6 +1668,7 @@ class Graphiti:
                 )
 
                 # Extract and resolve edges before node attribute extraction
+                invalidated_by: dict[str, list[str]] = {}
                 (
                     resolved_edges,
                     invalidated_edges,
@@ -1661,6 +1686,7 @@ class Graphiti:
                     entity_types=entity_types,
                     identity_properties=identity_properties,
                     clients=clients,
+                    invalidated_by=invalidated_by,
                 )
 
                 entity_edges = resolved_edges + invalidated_edges
@@ -1717,6 +1743,7 @@ class Graphiti:
                     edges=entity_edges,
                     communities=[],
                     community_edges=[],
+                    invalidated_by=invalidated_by,
                 )
 
             except Exception as e:
@@ -1916,6 +1943,7 @@ class Graphiti:
                 )
 
                 # Resolve nodes and edges against the existing graph
+                invalidated_by: dict[str, list[str]] = {}
                 (
                     final_hydrated_nodes,
                     resolved_edges,
@@ -1932,6 +1960,7 @@ class Graphiti:
                     identity_properties=identity_properties,
                     clients=clients,
                     custom_extraction_instructions=custom_extraction_instructions,
+                    invalidated_by=invalidated_by,
                 )
 
                 # Resolved pointers for episodic edges
@@ -2027,6 +2056,7 @@ class Graphiti:
                     edges=edges_to_save,
                     communities=[],
                     community_edges=[],
+                    invalidated_by=invalidated_by,
                 )
 
             except Exception as e:
@@ -2389,7 +2419,11 @@ class Graphiti:
         await create_entity_node_embeddings(clients.embedder, nodes)
 
         await add_nodes_and_edges_bulk(driver, [], [], nodes, edges, clients.embedder)
-        return AddTripletResults(edges=edges, nodes=nodes)
+        return AddTripletResults(
+            edges=edges,
+            nodes=nodes,
+            invalidated_by={edge.uuid: [resolved_edge.uuid] for edge in invalidated_edges},
+        )
 
     async def remove_episode(self, episode_uuid: str, group_id: str):
         """Remove an episode and its related nodes and edges.
