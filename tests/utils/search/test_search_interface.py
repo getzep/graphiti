@@ -154,6 +154,19 @@ def test_build_search_config_validates_required_values():
         build_search_config(scopes=[SearchScope.edges], reranker='invalid')
 
 
+def test_search_config_rejects_non_positive_limit():
+    # Direct construction (as in search_config_recipes) must enforce the same
+    # limit >= 1 invariant as build_search_config; a negative limit would
+    # slice reranked results from the tail and reach the database as a
+    # negative LIMIT parameter.
+    for limit in (0, -1):
+        with pytest.raises(ValueError):
+            SearchConfig(limit=limit)
+
+    assert SearchConfig(limit=1).limit == 1
+    assert SearchConfig().limit == 10
+
+
 def test_build_search_config_coerces_strings_and_deduplicates_scopes():
     config = build_search_config(
         scopes=['nodes', SearchScope.nodes],
