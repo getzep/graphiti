@@ -59,9 +59,11 @@ def truncate_at_sentence(text: str, max_chars: int) -> str:
     # Find all sentence boundaries (., !, ?) up to max_chars
     truncated = text[:max_chars]
 
-    # Look for sentence boundaries: period, exclamation, or question mark followed by space or end
-    sentence_pattern = r'[.!?](?:\s|$)'
-    matches = list(re.finditer(sentence_pattern, truncated))
+    # Look for sentence boundaries: period, exclamation, or question mark followed by space.
+    # Include the character after the limit, so that a limit inside a token such as "3.14"
+    # is not read as the end of a sentence.
+    sentence_pattern = r'[.!?](?=\s)'
+    matches = list(re.finditer(sentence_pattern, text[: max_chars + 1]))
 
     if matches:
         # Truncate at the last sentence boundary found

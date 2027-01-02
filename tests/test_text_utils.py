@@ -14,6 +14,8 @@ See the License for the specific language governing permissions and
 limitations under the License.
 """
 
+import pytest
+
 from graphiti_core.utils.text_utils import (
     MAX_SUMMARY_CHARS,
     SAGA_SUMMARY_MAX_CHARS,
@@ -88,6 +90,27 @@ def test_truncate_at_sentence_strips_trailing_whitespace():
     result = truncate_at_sentence(text, 20)
     assert result == 'First sentence.'
     assert not result.endswith(' ')
+
+
+@pytest.mark.parametrize(
+    ('text', 'cut_after'),
+    [
+        ('Alice joined Acme. Revenue grew to 3.14 billion dollars.', 'to 3.'),
+        ('Alice joined Acme. She deployed version 2.10 today.', 'version 2.'),
+        ('Alice joined Acme. She manages example.com now.', 'example.'),
+    ],
+)
+def test_truncate_at_sentence_ignores_punctuation_inside_token(text, cut_after):
+    """Test that a limit inside a number or domain does not create a sentence boundary."""
+    max_chars = text.index(cut_after) + len(cut_after)
+    assert truncate_at_sentence(text, max_chars) == 'Alice joined Acme.'
+
+
+def test_truncate_at_sentence_boundary_at_limit():
+    """Test that a sentence that ends exactly at max_chars is kept."""
+    text = 'Alice joined Acme. Bob left. Carol stayed.'
+    max_chars = text.index('left.') + len('left.')
+    assert truncate_at_sentence(text, max_chars) == 'Alice joined Acme. Bob left.'
 
 
 def test_max_summary_chars_constant():
