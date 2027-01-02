@@ -44,29 +44,28 @@ else:
 
 logger = logging.getLogger(__name__)
 
-DEFAULT_MODEL = 'gemini-3-flash-preview'
+DEFAULT_MODEL = 'gemini-3.6-flash'
 DEFAULT_SMALL_MODEL = 'gemini-2.5-flash-lite'
 
 # Maximum output tokens for different Gemini models
 GEMINI_MODEL_MAX_TOKENS = {
-    # Gemini 3 (preview) models
-    'gemini-3-pro-preview': 65536,
+    # Gemini 3 models
+    'gemini-3.6-flash': 65536,
     'gemini-3-flash-preview': 65536,
     # Gemini 2.5 models
     'gemini-2.5-pro': 65536,
     'gemini-2.5-flash': 65536,
     'gemini-2.5-flash-lite': 64000,
-    # Gemini 2.0 models
-    'gemini-2.0-flash': 8192,
-    'gemini-2.0-flash-lite': 8192,
-    # Gemini 1.5 models
-    'gemini-1.5-pro': 8192,
-    'gemini-1.5-flash': 8192,
-    'gemini-1.5-flash-8b': 8192,
 }
 
 # Default max tokens for models not in the mapping
 DEFAULT_GEMINI_MAX_TOKENS = 8192
+
+# Finish reasons for a candidate whose output Gemini's filters removed. Like SAFETY, these are
+# raised as blocks and not retried.
+BLOCKED_FINISH_REASONS = frozenset(
+    {'SAFETY', 'RECITATION', 'BLOCKLIST', 'PROHIBITED_CONTENT', 'SPII'}
+)
 
 
 class GeminiClient(LLMClient):
@@ -82,8 +81,8 @@ class GeminiClient(LLMClient):
         max_tokens (int): The maximum number of tokens to generate in a response.
         thinking_config (types.ThinkingConfig | None): Optional thinking configuration for models that support it.
     Methods:
-        __init__(config: LLMConfig | None = None, cache: bool = False, thinking_config: types.ThinkingConfig | None = None):
-            Initializes the GeminiClient with the provided configuration, cache setting, and optional thinking config.
+        __init__(config: LLMConfig | None = None, thinking_config: types.ThinkingConfig | None = None):
+            Initializes the GeminiClient with the provided configuration and optional thinking config.
 
         _generate_response(messages: list[Message]) -> dict[str, typing.Any]:
             Generates a response from the language model based on the provided messages.
@@ -95,30 +94,23 @@ class GeminiClient(LLMClient):
     def __init__(
         self,
         config: LLMConfig | None = None,
-        cache: bool = False,
         max_tokens: int | None = None,
         thinking_config: types.ThinkingConfig | None = None,
         client: 'genai.Client | None' = None,
     ):
         """
-        Initialize the GeminiClient with the provided configuration, cache setting, and optional thinking config.
+        Initialize the GeminiClient with the provided configuration and optional thinking config.
 
         Args:
             config (LLMConfig | None): The configuration for the LLM client, including API key, model, temperature, and max tokens.
-            cache (bool): Whether to use caching for responses. Defaults to False.
             thinking_config (types.ThinkingConfig | None): Optional thinking configuration for models that support it.
                 Only use with models that support thinking (gemini-2.5+). Defaults to None.
             client (genai.Client | None): An optional async client instance to use. If not provided, a new genai.Client is created.
         """
-        if config is None:
-            config = LLMConfig()
-
-        super().__init__(config, cache)
-
-        self.model = config.model
+        super().__init__(config)
 
         if client is None:
-            self.client = genai.Client(api_key=config.api_key)
+            self.client = genai.Client(api_key=self.config.api_key)
         else:
             self.client = client
 
@@ -132,8 +124,12 @@ class GeminiClient(LLMClient):
             return
 
         candidate = response.candidates[0]
-        if not (hasattr(candidate, 'finish_reason') and candidate.finish_reason == 'SAFETY'):
+        finish_reason = getattr(candidate, 'finish_reason', None)
+        finish_reason = getattr(finish_reason, 'value', finish_reason)
+        if finish_reason not in BLOCKED_FINISH_REASONS:
             return
+        if finish_reason != 'SAFETY':
+            raise Exception(f'Response blocked by Gemini: finish_reason {finish_reason}')
 
         # Content was blocked for safety reasons - collect safety details
         safety_info = []
@@ -161,8 +157,15 @@ class GeminiClient(LLMClient):
         if block_reason:
             raise Exception(f'Prompt blocked by Gemini: {block_reason}')
 
-    def _get_model_for_size(self, model_size: ModelSize) -> str:
+    def _get_model_for_size(
+        self,
+        model_size: ModelSize,
+        *,
+        model: str | None = None,
+    ) -> str:
         """Get the appropriate model name based on the requested size."""
+        if model is not None:
+            return model
         if model_size == ModelSize.small:
             return self.small_model or DEFAULT_SMALL_MODEL
         else:
@@ -179,8 +182,8 @@ class GeminiClient(LLMClient):
         Precedence order (highest to lowest):
         1. Explicit max_tokens parameter passed to generate_response()
         2. Instance max_tokens set during client initialization
-        3. Model-specific maximum tokens from GEMINI_MODEL_MAX_TOKENS mapping
-        4. DEFAULT_MAX_TOKENS as final fallback
+        3. Model-specific maximum tokens from GEMINI_MODEL_MAX_TOKENS, with
+           DEFAULT_GEMINI_MAX_TOKENS as the fallback
 
         Args:
             requested_max_tokens: The max_tokens parameter passed to generate_response()
@@ -239,6 +242,8 @@ class GeminiClient(LLMClient):
         response_model: type[BaseModel] | None = None,
         max_tokens: int | None = None,
         model_size: ModelSize = ModelSize.medium,
+        *,
+        model: str | None,
     ) -> tuple[dict[str, typing.Any], int, int]:
         """
         Generate a response from the Gemini language model.
@@ -258,17 +263,7 @@ class GeminiClient(LLMClient):
         """
         try:
             gemini_messages: typing.Any = []
-            # If a response model is provided, add schema for structured output
             system_prompt = ''
-            if response_model is not None:
-                # Get the schema from the Pydantic model
-                pydantic_schema = response_model.model_json_schema()
-
-                # Create instruction to output in the desired JSON format
-                system_prompt += (
-                    f'Output ONLY valid JSON matching this schema: {json.dumps(pydantic_schema)}.\n'
-                    'Do not include any explanatory text before or after the JSON.\n\n'
-                )
 
             # Add messages content
             # First check for a system message
@@ -284,10 +279,10 @@ class GeminiClient(LLMClient):
                 )
 
             # Get the appropriate model for the requested size
-            model = self._get_model_for_size(model_size)
+            resolved_model = self._get_model_for_size(model_size, model=model)
 
             # Resolve max_tokens using precedence rules (see _resolve_max_tokens for details)
-            resolved_max_tokens = self._resolve_max_tokens(max_tokens, model)
+            resolved_max_tokens = self._resolve_max_tokens(max_tokens, resolved_model)
 
             # Create generation config
             generation_config = types.GenerateContentConfig(
@@ -301,7 +296,7 @@ class GeminiClient(LLMClient):
 
             # Generate content using the simple string approach
             response = await self.client.aio.models.generate_content(
-                model=model,
+                model=resolved_model,
                 contents=gemini_messages,
                 config=generation_config,
             )
@@ -366,10 +361,10 @@ class GeminiClient(LLMClient):
         response_model: type[BaseModel] | None = None,
         max_tokens: int | None = None,
         model_size: ModelSize = ModelSize.medium,
-        group_id: str | None = None,
         prompt_name: str | None = None,
         *,
         attribute_extraction: bool = False,
+        model: str | None = None,
     ) -> dict[str, typing.Any]:
         """
         Generate a response from the Gemini language model with retry logic and error handling.
@@ -380,7 +375,6 @@ class GeminiClient(LLMClient):
             response_model (type[BaseModel] | None): An optional Pydantic model to parse the response into.
             max_tokens (int | None): The maximum number of tokens to generate in the response.
             model_size (ModelSize): The size of the model to use (small or medium).
-            group_id (str | None): Optional partition identifier for the graph.
             prompt_name (str | None): Optional name of the prompt for tracing.
             attribute_extraction (bool): When True, prepends the shared attribute-extraction
                 framing to the system message so the strict "field descriptions are not
@@ -391,7 +385,7 @@ class GeminiClient(LLMClient):
         """
         self._apply_attribute_extraction_preamble(messages, attribute_extraction)
         # Add multilingual extraction instructions
-        messages[0].content += get_extraction_language_instruction(group_id)
+        messages[0].content += get_extraction_language_instruction()
 
         # Wrap entire operation in tracing span
         with self.tracer.start_span('llm.generate') as span:
@@ -417,6 +411,7 @@ class GeminiClient(LLMClient):
                         response_model=response_model,
                         max_tokens=max_tokens,
                         model_size=model_size,
+                        model=model,
                     )
                     total_input_tokens += input_tokens
                     total_output_tokens += output_tokens
@@ -440,9 +435,9 @@ class GeminiClient(LLMClient):
                     # Check if this is a safety block - these typically shouldn't be retried
                     error_text = str(e) or (str(e.__cause__) if e.__cause__ else '')
                     if 'safety' in error_text.lower() or 'blocked' in error_text.lower():
-                        logger.warning(f'Content blocked by safety filters: {e}')
+                        logger.warning(f'Content blocked by safety filters: {error_text}')
                         span.set_status('error', str(e))
-                        raise Exception(f'Content blocked by safety filters: {e}') from e
+                        raise Exception(f'Content blocked by safety filters: {error_text}') from e
 
                     retry_count += 1
 

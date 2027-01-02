@@ -26,12 +26,10 @@ class ModelSize(Enum):
 
 
 class LLMConfig:
-    """
-    Configuration class for the Language Learning Model (LLM).
+    """Store configuration values for an LLM client.
 
-    This class encapsulates the necessary parameters to interact with an LLM API,
-    such as OpenAI's GPT models. It stores the API key, model name, and base URL
-    for making requests to the LLM service.
+    It holds an optional API key, model names, a base URL, a temperature, and a
+    token limit.
     """
 
     def __init__(
@@ -51,14 +49,14 @@ class LLMConfig:
                                                 This is required for making authorized requests.
 
                 model (str, optional): The specific LLM model to use for generating responses.
-                                                                Defaults to "gpt-5.5".
+                                                                Defaults to "gpt-6-luna".
 
                 base_url (str, optional): The base URL of the LLM API service.
                                                                         Defaults to "https://api.openai.com", which is OpenAI's standard API endpoint.
                                                                         This can be changed if using a different provider or a custom endpoint.
 
                 small_model (str, optional): The specific LLM model to use for generating responses of simpler prompts.
-                                                                Defaults to "gpt-4.1-nano".
+                                                                Defaults to "gpt-6-luna".
         """
         self.base_url = base_url
         self.api_key = api_key

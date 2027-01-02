@@ -37,7 +37,9 @@ from .client import EmbedderClient, EmbedderConfig
 
 logger = logging.getLogger(__name__)
 
-DEFAULT_EMBEDDING_MODEL = 'text-embedding-001'  # gemini-embedding-001 or text-embedding-005
+# gemini-embedding-2 returns one aggregated embedding for a list of strings, and create_batch
+# sends a list. Thus the default is gemini-embedding-001, which returns one embedding per string.
+DEFAULT_EMBEDDING_MODEL = 'gemini-embedding-001'
 
 DEFAULT_BATCH_SIZE = 100
 
@@ -146,11 +148,15 @@ class GeminiEmbedder(EmbedderClient):
                 if not result.embeddings or len(result.embeddings) == 0:
                     raise Exception('No embeddings returned')
 
-                # Process embeddings from this batch
+                # Process embeddings from this batch. Keep them batch-local so a
+                # failure later in the batch does not leave a valid prefix behind
+                # for the per-item fallback to duplicate.
+                batch_embeddings = []
                 for embedding in result.embeddings:
                     if not embedding.values:
                         raise ValueError('Empty embedding values returned')
-                    all_embeddings.append(embedding.values)
+                    batch_embeddings.append(embedding.values)
+                all_embeddings.extend(batch_embeddings)
 
             except Exception as e:
                 # If batch processing fails, fall back to individual processing

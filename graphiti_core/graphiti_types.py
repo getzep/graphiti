@@ -14,20 +14,85 @@ See the License for the specific language governing permissions and
 limitations under the License.
 """
 
+from typing import Any
+
 from pydantic import BaseModel, ConfigDict
 
 from graphiti_core.cross_encoder import CrossEncoderClient
 from graphiti_core.driver.driver import GraphDriver
 from graphiti_core.embedder import EmbedderClient
 from graphiti_core.llm_client import LLMClient
+from graphiti_core.llm_client.config import ModelSize
+from graphiti_core.llm_client.llm_runtime import LLMRuntime
+from graphiti_core.prompts.models import Message
+from graphiti_core.prompts.names import PromptName
 from graphiti_core.tracer import Tracer
 
 
 class GraphitiClients(BaseModel):
     driver: GraphDriver
-    llm_client: LLMClient
     embedder: EmbedderClient
     cross_encoder: CrossEncoderClient
     tracer: Tracer
+    llm_runtime: LLMRuntime
+    max_coroutines: int | None = None
 
     model_config = ConfigDict(arbitrary_types_allowed=True)
+
+    @property
+    def llm_client(self) -> LLMClient:
+        """The client of the default model of ``llm_runtime``."""
+        return self.llm_runtime.client
+
+    async def complete_prompt(
+        self,
+        prompt_name: PromptName,
+        context: dict[str, Any],
+        *,
+        response_model: type[BaseModel] | None = None,
+        model_size: ModelSize = ModelSize.medium,
+        attribute_extraction: bool = False,
+        max_tokens: int | None = None,
+    ) -> dict[str, Any]:
+        """Resolve the prompt text and the fixed schema, and call the routed model.
+
+        Schemas come from the immutable builtin registry, not the user library.
+        """
+        return await self.llm_runtime.complete(
+            prompt_name,
+            context,
+            response_model=response_model,
+            attribute_extraction=attribute_extraction,
+            max_tokens=max_tokens,
+            model_size=model_size,
+        )
+
+
+def resolve_prompt_messages(
+    prompt_name: PromptName,
+    context: dict[str, Any],
+    *,
+    clients: GraphitiClients,
+) -> list[Message]:
+    model = clients.llm_runtime.resolve_model(prompt_name)
+    return clients.llm_runtime.resolve_builder(prompt_name, model)(context).as_messages()
+
+
+async def generate_prompt_response(
+    clients: GraphitiClients,
+    prompt_name: PromptName,
+    context: dict[str, Any],
+    *,
+    response_model: type[BaseModel] | None = None,
+    max_tokens: int | None = None,
+    model_size: ModelSize = ModelSize.medium,
+    attribute_extraction: bool = False,
+) -> dict[str, Any]:
+    return await clients.complete_prompt(
+        prompt_name,
+        context,
+        response_model=response_model,
+        model_size=model_size,
+        attribute_extraction=attribute_extraction,
+        max_tokens=max_tokens,
+    )

@@ -9,7 +9,7 @@ from pathlib import Path
 # Add the current directory to the path
 sys.path.insert(0, str(Path(__file__).parent.parent / 'src'))
 
-from config.schema import GraphitiConfig
+from config.schema import GraphitiConfig, ServerConfig
 from services.factories import DatabaseDriverFactory, EmbedderFactory, LLMClientFactory
 
 
@@ -26,11 +26,10 @@ def test_config_loading():
     print(f'  - LLM model: {config.llm.model}')
     print(f'  - Embedder provider: {config.embedder.provider}')
     print(f'  - Database provider: {config.database.provider}')
-    print(f'  - Group ID: {config.graphiti.group_id}')
 
     # Test environment variable override
     os.environ['LLM__PROVIDER'] = 'anthropic'
-    os.environ['LLM__MODEL'] = 'claude-3-opus'
+    os.environ['LLM__MODEL'] = 'claude-opus-5'
     config2 = GraphitiConfig()
 
     print('\n✓ Environment variable overrides work')
@@ -126,17 +125,20 @@ async def test_database_factory(config: GraphitiConfig):
 
             # Test actual connection would require initializing Graphiti
             from graphiti_core import Graphiti
+            from graphiti_core.driver.neo4j_driver import Neo4jDriver
 
             try:
                 # This will fail if Neo4j is not running, but tests the config
-                graphiti = Graphiti(
+                neo4j_driver = Neo4jDriver(
                     uri=db_config['uri'],
                     user=db_config['user'],
                     password=db_config['password'],
                 )
-                await graphiti.driver.client.verify_connectivity()
+                graphiti = Graphiti(graph_driver=neo4j_driver)
+                assert graphiti.driver is neo4j_driver
+                await neo4j_driver.client.verify_connectivity()
                 print('  ✓ Successfully connected to Neo4j')
-                await graphiti.driver.client.close()
+                await neo4j_driver.close()
             except Exception as e:
                 print(f'  ⚠ Could not connect to Neo4j (is it running?): {type(e).__name__}')
         except Exception as e:
@@ -156,13 +158,11 @@ def test_cli_override():
         host = '127.0.0.1'
         port = 9999
         llm_provider = 'anthropic'
-        model = 'claude-3-sonnet'
+        model = 'claude-sonnet-5'
         temperature = 0.5
         embedder_provider = 'voyage'
         embedder_model = 'voyage-3'
         database_provider = 'falkordb'
-        group_id = 'test-group'
-        user_id = 'test-user'
 
     config = GraphitiConfig()
     config.apply_cli_overrides(Args())
@@ -179,8 +179,6 @@ def test_cli_override():
     print(f'  - Temperature: {config.llm.temperature}')
     print(f'  - Embedder provider: {config.embedder.provider}')
     print(f'  - Database provider: {config.database.provider}')
-    print(f'  - Group ID: {config.graphiti.group_id}')
-    print(f'  - User ID: {config.graphiti.user_id}')
 
     # Test that defaults are preserved when CLI flags are omitted
     class MinimalArgs:
@@ -194,15 +192,17 @@ def test_cli_override():
         embedder_provider = None
         embedder_model = None
         database_provider = None
-        group_id = None
-        user_id = None
 
     default_config = GraphitiConfig()
     default_config.apply_cli_overrides(MinimalArgs())
 
-    assert default_config.server.host == '0.0.0.0', 'Default host should be preserved'
+    assert default_config.server.host == '127.0.0.1', 'Default host should be preserved'
     assert default_config.server.port == 8000, 'Default port should be preserved'
     print('✓ Defaults preserved when CLI flags are omitted')
+
+
+def test_server_config_default_host():
+    assert ServerConfig().host == '127.0.0.1'
 
 
 async def main():
@@ -234,3 +234,15 @@ async def main():
 
 if __name__ == '__main__':
     asyncio.run(main())
+
+
+def test_graphiti_initialization_without_prompt_configuration_uses_defaults():
+    """MCP may keep constructing Graphiti without prompt configuration."""
+    import inspect
+
+    from graphiti_core import Graphiti
+
+    params = inspect.signature(Graphiti.__init__).parameters
+    # Older graphiti-core has no prompt_library param; newer makes it optional.
+    if 'prompt_library' in params:
+        assert params['prompt_library'].default is None

@@ -1,9 +1,7 @@
 """Query-shape regression tests for edge_bfs_search (no live database).
 
 Completes #1500 on the generic path in ``graphiti_core/search/search_utils.py``,
-which is what executes today for FalkorDB and Neo4j (``driver.search_interface``
-is never assigned, so the driver-level operations modules patched by #1500 are
-not reached at runtime).
+which now runs through the shared ``driver.search_ops`` implementation.
 
 The BFS query must consume the relationships already produced by
 ``UNWIND relationships(path)`` directly (``startNode``/``endNode``) instead of
@@ -23,7 +21,7 @@ from typing import Any
 import pytest
 
 from graphiti_core.driver.driver import GraphProvider
-from graphiti_core.driver.neptune.operations.search_ops import NeptuneSearchOperations
+from graphiti_core.driver.operations.search_ops import SearchOperations
 from graphiti_core.search.search_filters import SearchFilters
 from graphiti_core.search.search_utils import edge_bfs_search, edge_fulltext_search
 
@@ -32,8 +30,7 @@ class RecordingDriver:
     """Captures the Cypher and params a search function emits, returning no rows."""
 
     provider = GraphProvider.NEO4J
-    search_interface = None
-    fulltext_syntax = ''
+    search_ops = SearchOperations()
 
     def __init__(self):
         self.cypher_query = ''
@@ -122,10 +119,10 @@ async def test_neptune_generic_edge_searches_return_reference_time():
 
 
 @pytest.mark.asyncio
-async def test_neptune_operations_bfs_search_returns_reference_time():
+async def test_search_operations_bfs_search_returns_reference_time():
     executor = RecordingNeptuneDriver()
 
-    await NeptuneSearchOperations().edge_bfs_search(
+    await SearchOperations().edge_bfs_search(
         executor,  # type: ignore[arg-type]
         ['origin-uuid'],
         2,

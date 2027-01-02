@@ -1,7 +1,8 @@
 import logging
+from typing import Annotated
 
 import pytest
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, conlist
 
 from graphiti_core.utils.maintenance.attribute_utils import (
     DEFAULT_ATTRIBUTE_MAX_LENGTH,
@@ -65,6 +66,12 @@ def test_non_string_fields_pass_through():
     assert dropped == set()
 
 
+def test_null_field_passes_through_cap():
+    kept, dropped = cap_string_attributes({'industry': None}, _Person)
+    assert kept == {'industry': None}
+    assert dropped == set()
+
+
 def test_list_with_one_overlong_element_drops_field():
     bleed = 'x' * (DEFAULT_ATTRIBUTE_MAX_LENGTH + 1)
     response = {'aliases': ['Sammy', bleed, 'Sam R.']}
@@ -87,6 +94,48 @@ def test_list_short_passes_through():
     kept, dropped = cap_string_attributes(response, _Person)
     assert kept == response
     assert dropped == set()
+
+
+class _CountCappedPerson(BaseModel):
+    aliases: list[str] = Field(default_factory=list, max_length=3)
+    tags: list[str] | None = Field(default=None, max_length=5)
+    roles: conlist(str, max_length=2) = Field(default_factory=list)  # type: ignore[valid-type]
+
+
+def test_list_field_max_length_counts_items_not_characters():
+    """Field(max_length=N) on a list limits the item count; it must not be used as a
+    per-string cap, or every valid list with an item longer than N chars is dropped."""
+    response = {
+        'aliases': ['Samantha Rivera', 'Sammy'],
+        'tags': ['engineer', 'marathon runner'],
+        'roles': ['founder', 'chief executive'],
+    }
+    _CountCappedPerson(**response)  # Valid per the schema.
+    kept, dropped = cap_string_attributes(response, _CountCappedPerson)
+    assert kept == response
+    assert dropped == set()
+
+
+def test_list_field_with_item_count_cap_still_uses_default_string_cap():
+    bleed = 'x' * (DEFAULT_ATTRIBUTE_MAX_LENGTH + 1)
+    kept, dropped = cap_string_attributes({'aliases': ['Sammy', bleed]}, _CountCappedPerson)
+    assert 'aliases' not in kept
+    assert dropped == {'aliases'}
+
+
+class _ItemCappedPerson(BaseModel):
+    quotes: list[Annotated[str, Field(max_length=500)]] | None = Field(default=None, max_length=2)
+
+
+def test_list_item_max_length_sets_per_item_cap():
+    long_quote = 'q' * 400  # Over the default cap, under the item type's max_length.
+    kept, dropped = cap_string_attributes({'quotes': [long_quote]}, _ItemCappedPerson)
+    assert kept == {'quotes': [long_quote]}
+    assert dropped == set()
+
+    kept, dropped = cap_string_attributes({'quotes': ['q' * 501]}, _ItemCappedPerson)
+    assert 'quotes' not in kept
+    assert dropped == {'quotes'}
 
 
 def test_required_field_overcap_kept_with_warning(caplog):
@@ -140,7 +189,7 @@ def test_logs_info_on_drop_with_uuid_and_group_id_no_pii(caplog):
 
 def test_log_aggregate_trigger_reports_aggregate_length_and_cap(caplog):
     """When list-aggregate fires, length= must be the total (not max element)
-    and cap= must be the aggregate cap, so DataDog operators see the breach
+    and cap= must be the aggregate cap, so logs show the breach
     directly instead of the misleading length=under-cap cap=per-item view."""
     item = 'x' * (DEFAULT_ATTRIBUTE_MAX_LENGTH - 1)
     items = [item] * (LIST_TOTAL_LENGTH_MULTIPLIER + 2)
@@ -229,11 +278,26 @@ def test_apply_overlay_keeps_prior_for_omitted_and_dropped_fields():
     assert dropped == {'phones'}
 
 
+def test_apply_overlay_keeps_list_with_item_count_cap():
+    llm = {'aliases': ['Samantha Rivera', 'Sammy']}
+    merged, dropped = apply_capped_attributes(llm, _CountCappedPerson, {}, merge_mode='overlay')
+    assert merged == llm
+    assert dropped == set()
+
+
 def test_apply_overlay_legitimate_update_passes_through():
     prior = {'phones': '415-555-0142', 'industry': 'Software'}
     llm = {'industry': 'SaaS'}
     merged, dropped = apply_capped_attributes(llm, _Person, prior, merge_mode='overlay')
     assert merged == {'phones': '415-555-0142', 'industry': 'SaaS'}
+    assert dropped == set()
+
+
+def test_apply_overlay_preserves_prior_non_null_for_extracted_nulls():
+    prior = {'phones': '415-555-0142'}
+    llm = {'phones': None, 'industry': None}
+    merged, dropped = apply_capped_attributes(llm, _Person, prior, merge_mode='overlay')
+    assert merged == {'phones': '415-555-0142', 'industry': None}
     assert dropped == set()
 
 
@@ -254,3 +318,19 @@ def test_apply_replace_legitimate_update_replaces_prior_and_clears_omitted():
     # phones was omitted by the LLM → cleared per replace semantics.
     assert merged == {'industry': 'SaaS'}
     assert dropped == set()
+
+
+def test_apply_replace_preserves_prior_non_null_for_extracted_nulls():
+    prior = {'phones': '415-555-0142', 'description': 'prior'}
+    llm = {'phones': None, 'industry': None}
+    merged, dropped = apply_capped_attributes(llm, _Person, prior, merge_mode='replace')
+    assert merged == {'phones': '415-555-0142', 'industry': None}
+    assert dropped == set()
+
+
+def test_fixed_tuple_does_not_apply_first_position_limit_to_other_items():
+    class Product(BaseModel):
+        parts: tuple[Annotated[str, Field(max_length=2)], str] | None = None
+
+    response = {'parts': ['id', 'description']}
+    assert cap_string_attributes(response, Product) == (response, set())

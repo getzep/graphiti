@@ -73,7 +73,7 @@ async def test_extract_json_from_text():
     with pytest.MonkeyPatch.context() as monkeypatch:
         # Temporarily set an environment variable to avoid API key error
         monkeypatch.setenv('ANTHROPIC_API_KEY', 'fake_key_for_testing')
-        client = AnthropicClient(cache=False)
+        client = AnthropicClient()
 
     # A string with embedded JSON
     text = 'Some text before {"message": "Hello, world!"} and after'

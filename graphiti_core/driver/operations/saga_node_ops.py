@@ -15,9 +15,11 @@ limitations under the License.
 """
 
 from abc import ABC, abstractmethod
+from datetime import datetime
+from typing import Any
 
 from graphiti_core.driver.query_executor import QueryExecutor, Transaction
-from graphiti_core.nodes import SagaNode
+from graphiti_core.nodes import SagaNode, get_saga_node_from_record
 
 
 class SagaNodeOperations(ABC):
@@ -35,7 +37,6 @@ class SagaNodeOperations(ABC):
         executor: QueryExecutor,
         nodes: list[SagaNode],
         tx: Transaction | None = None,
-        batch_size: int = 100,
     ) -> None: ...
 
     @abstractmethod
@@ -60,6 +61,7 @@ class SagaNodeOperations(ABC):
         self,
         executor: QueryExecutor,
         uuids: list[str],
+        group_id: str,
         tx: Transaction | None = None,
         batch_size: int = 100,
     ) -> None: ...
@@ -69,6 +71,7 @@ class SagaNodeOperations(ABC):
         self,
         executor: QueryExecutor,
         uuid: str,
+        group_id: str,
     ) -> SagaNode: ...
 
     @abstractmethod
@@ -76,6 +79,7 @@ class SagaNodeOperations(ABC):
         self,
         executor: QueryExecutor,
         uuids: list[str],
+        group_id: str,
     ) -> list[SagaNode]: ...
 
     @abstractmethod
@@ -86,3 +90,120 @@ class SagaNodeOperations(ABC):
         limit: int | None = None,
         uuid_cursor: str | None = None,
     ) -> list[SagaNode]: ...
+
+    async def get_by_name(
+        self,
+        executor: QueryExecutor,
+        name: str,
+        group_id: str,
+    ) -> SagaNode | None:
+        records, _, _ = await executor.execute_query(
+            """
+            MATCH (s:Saga {name: $name, group_id: $group_id})
+            RETURN s.uuid AS uuid, s.name AS name, s.group_id AS group_id, s.created_at AS created_at,
+                   s.summary AS summary, s.first_episode_uuid AS first_episode_uuid,
+                   s.last_episode_uuid AS last_episode_uuid,
+                   s.last_summarized_at AS last_summarized_at,
+                   s.last_summarized_episode_valid_at AS last_summarized_episode_valid_at,
+                   s.last_summarized_episode_uuid AS last_summarized_episode_uuid
+            """,
+            name=name,
+            group_id=group_id,
+            routing_='r',
+        )
+
+        return get_saga_node_from_record(records[0]) if records else None
+
+    async def get_previous_episode_uuid(
+        self,
+        executor: QueryExecutor,
+        saga_uuid: str,
+        current_episode_uuid: str,
+        group_id: str,
+    ) -> str | None:
+        records, _, _ = await executor.execute_query(
+            """
+            MATCH (s:Saga {uuid: $saga_uuid, group_id: $group_id})
+                  -[:HAS_EPISODE]->(e:Episodic {group_id: $group_id})
+            WHERE e.uuid <> $current_episode_uuid
+            RETURN e.uuid AS uuid
+            ORDER BY e.valid_at DESC, e.created_at DESC
+            LIMIT 1
+            """,
+            saga_uuid=saga_uuid,
+            current_episode_uuid=current_episode_uuid,
+            group_id=group_id,
+            routing_='r',
+        )
+        if records:
+            return records[0]['uuid']
+        return None
+
+    async def get_episodes_for_summary(
+        self,
+        executor: QueryExecutor,
+        saga_uuid: str,
+        group_id: str,
+        since: datetime | None,
+        limit: int,
+        after_uuid: str | None = None,
+    ) -> list[dict[str, Any]]:
+        if since is not None and after_uuid is not None:
+            records, _, _ = await executor.execute_query(
+                """
+                MATCH (s:Saga {uuid: $saga_uuid, group_id: $group_id})
+                      -[:HAS_EPISODE]->(e:Episodic {group_id: $group_id})
+                WHERE e.group_id = s.group_id AND e.created_at IS NOT NULL
+                      AND (e.created_at > $since OR (e.created_at = $since AND e.uuid > $after_uuid))
+                RETURN e.content AS content, e.valid_at AS valid_at, e.created_at AS created_at,
+                       e.uuid AS uuid
+                ORDER BY e.created_at ASC, e.uuid ASC
+                LIMIT $limit
+                """,
+                saga_uuid=saga_uuid,
+                group_id=group_id,
+                since=since,
+                after_uuid=after_uuid,
+                limit=limit,
+                routing_='r',
+            )
+        elif since is not None:
+            # Legacy sagas saved before last_summarized_episode_uuid existed have
+            # after_uuid=None. Include episodes tied with `since` so any previously
+            # deferred episodes at that timestamp are recovered; once summarized,
+            # last_summarized_episode_uuid is persisted and subsequent runs use the
+            # strict composite (created_at, uuid) cursor above.
+            records, _, _ = await executor.execute_query(
+                """
+                MATCH (s:Saga {uuid: $saga_uuid, group_id: $group_id})
+                      -[:HAS_EPISODE]->(e:Episodic {group_id: $group_id})
+                WHERE e.group_id = s.group_id AND e.created_at IS NOT NULL
+                      AND e.created_at >= $since
+                RETURN e.content AS content, e.valid_at AS valid_at, e.created_at AS created_at,
+                       e.uuid AS uuid
+                ORDER BY e.created_at ASC, e.uuid ASC
+                LIMIT $limit
+                """,
+                saga_uuid=saga_uuid,
+                group_id=group_id,
+                since=since,
+                limit=limit,
+                routing_='r',
+            )
+        else:
+            records, _, _ = await executor.execute_query(
+                """
+                MATCH (s:Saga {uuid: $saga_uuid, group_id: $group_id})
+                      -[:HAS_EPISODE]->(e:Episodic {group_id: $group_id})
+                WHERE e.group_id = s.group_id AND e.created_at IS NOT NULL
+                RETURN e.content AS content, e.valid_at AS valid_at, e.created_at AS created_at,
+                       e.uuid AS uuid
+                ORDER BY e.created_at ASC, e.uuid ASC
+                LIMIT $limit
+                """,
+                saga_uuid=saga_uuid,
+                group_id=group_id,
+                limit=limit,
+                routing_='r',
+            )
+        return records

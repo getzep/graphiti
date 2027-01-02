@@ -25,6 +25,19 @@ if TYPE_CHECKING:
 # Maximum length for entity/community summaries
 MAX_SUMMARY_CHARS = 1000
 
+# Saga / thread summaries persist at most 4000 characters as a safety cap.
+SAGA_SUMMARY_MAX_CHARS = 4000
+
+
+def truncate_utf8_to_bytes(text: str, max_bytes: int) -> str:
+    """Truncate text to at most max_bytes without splitting a UTF-8 sequence."""
+    if max_bytes <= 0:
+        return ''
+    encoded = text.encode('utf-8')
+    if len(encoded) <= max_bytes:
+        return text
+    return encoded[:max_bytes].decode('utf-8', errors='ignore')
+
 
 def truncate_at_sentence(text: str, max_chars: int) -> str:
     """

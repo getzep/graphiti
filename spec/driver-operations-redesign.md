@@ -1,6 +1,6 @@
 # Driver Operations Redesign Spec
 
-**Status:** Draft (in progress)
+**Status:** Implemented
 
 ## Goals
 
@@ -9,7 +9,6 @@
 3. DB-related functionality is closely linked to the Graphiti client via namespaces (`graphiti.nodes.entity.save(node)`), not scattered across data model classes.
 4. No awkward override threading — no passing interfaces through multiple levels.
 5. Data model classes (`EntityNode`, `EntityEdge`, etc.) become pure data (Pydantic models with no DB logic).
-6. Phase 1 is non-breaking: existing methods on `EntityNode`/`EntityEdge` continue to work.
 
 ## Architecture Overview
 
@@ -25,16 +24,21 @@ Graphiti Client (graphiti.py)
 ### User-Facing API
 
 ```python
-graphiti = Graphiti(uri, user, password)
+from graphiti_core.driver.neo4j_driver import Neo4jDriver
+
+graphiti = Graphiti(graph_driver=Neo4jDriver(uri, user, password))
+group_id = 'team-1'
 
 # Node operations
 await graphiti.nodes.entity.save(node)
-await graphiti.nodes.entity.get_by_uuid("abc-123")
-await graphiti.nodes.episode.retrieve_episodes(reference_time, last_n=5)
+await graphiti.nodes.entity.get_by_uuid('abc-123', group_id)
+await graphiti.nodes.episode.retrieve_episodes(
+    reference_time, last_n=5, group_ids=[group_id]
+)
 
 # Edge operations
 await graphiti.edges.entity.save(edge)
-await graphiti.edges.entity.get_between_nodes(source_uuid, target_uuid)
+await graphiti.edges.entity.get_between_nodes(source_uuid, target_uuid, group_id)
 
 # Transactions
 async with graphiti.driver.transaction() as tx:
@@ -42,7 +46,8 @@ async with graphiti.driver.transaction() as tx:
     await graphiti.nodes.entity.save(node2, tx=tx)
 
 # High-level search (orchestration stays on client)
-results = await graphiti.search(query, ...)
+results = await graphiti.search(query, group_ids=group_ids)
+results = await graphiti.search(query, group_ids=[group_id])
 ```
 
 ## Design Decisions
@@ -55,7 +60,6 @@ results = await graphiti.search(query, ...)
 | `driver` param on ops methods | `QueryExecutor` passed explicitly each call | Ops depend on slim `QueryExecutor` ABC, not full `GraphDriver` — zero import cycles |
 | `build_fulltext_query` | Lives on `SearchOperations` | Only consumed by search code |
 | `load_embeddings` methods | Live on respective ops classes | They're per-object-type DB reads |
-| Backwards compatibility | Keep existing data model methods in Phase 1 | Non-breaking first, cleanup later |
 | Transaction API | Context manager (`async with driver.transaction() as tx`) | Pythonic, clean, uniform across drivers |
 | Transaction typing | Typed `Transaction` ABC | Type safety without coupling to specific drivers |
 
@@ -132,7 +136,6 @@ def transaction(self) -> AsyncContextManager[Transaction]: ...
 |--------|--------------------------|
 | **Neo4j** | Opens a real transaction via `session.begin_transaction()`. Commits on clean exit, rolls back on exception. |
 | **FalkorDB** | Returns a lightweight session wrapper. Queries execute immediately. No rollback on failure. |
-| **Kuzu** | Same as FalkorDB — session wrapper, no rollback. |
 | **Neptune** | Same as FalkorDB — session wrapper, no rollback. |
 
 Drivers that lack native transaction support are honest about it — the API is
@@ -222,14 +225,17 @@ class EntityNodeOperations(ABC):
 
     @abstractmethod
     async def delete_by_uuids(self, executor: QueryExecutor,
-                               uuids: list[str], tx: Transaction | None = None,
+                               uuids: list[str], group_id: str,
+                               tx: Transaction | None = None,
                                batch_size: int = 100) -> None: ...
 
     @abstractmethod
-    async def get_by_uuid(self, executor: QueryExecutor, uuid: str) -> EntityNode: ...
+    async def get_by_uuid(self, executor: QueryExecutor,
+                          uuid: str, group_id: str) -> EntityNode: ...
 
     @abstractmethod
-    async def get_by_uuids(self, executor: QueryExecutor, uuids: list[str]) -> list[EntityNode]: ...
+    async def get_by_uuids(self, executor: QueryExecutor,
+                           uuids: list[str], group_id: str) -> list[EntityNode]: ...
 
     @abstractmethod
     async def get_by_group_ids(self, executor: QueryExecutor, group_ids: list[str],
@@ -237,11 +243,13 @@ class EntityNodeOperations(ABC):
                                 uuid_cursor: str | None = None) -> list[EntityNode]: ...
 
     @abstractmethod
-    async def load_embeddings(self, executor: QueryExecutor, node: EntityNode) -> None: ...
+    async def load_embeddings(self, executor: QueryExecutor,
+                              node: EntityNode, group_id: str) -> None: ...
 
     @abstractmethod
     async def load_embeddings_bulk(self, executor: QueryExecutor,
                                     nodes: list[EntityNode],
+                                    group_id: str,
                                     batch_size: int = 100) -> None: ...
 ```
 
@@ -269,15 +277,17 @@ class EpisodeNodeOperations(ABC):
 
     @abstractmethod
     async def delete_by_uuids(self, executor: QueryExecutor,
-                               uuids: list[str], tx: Transaction | None = None,
+                               uuids: list[str], group_id: str,
+                               tx: Transaction | None = None,
                                batch_size: int = 100) -> None: ...
 
     @abstractmethod
-    async def get_by_uuid(self, executor: QueryExecutor, uuid: str) -> EpisodicNode: ...
+    async def get_by_uuid(self, executor: QueryExecutor,
+                          uuid: str, group_id: str) -> EpisodicNode: ...
 
     @abstractmethod
     async def get_by_uuids(self, executor: QueryExecutor,
-                            uuids: list[str]) -> list[EpisodicNode]: ...
+                           uuids: list[str], group_id: str) -> list[EpisodicNode]: ...
 
     @abstractmethod
     async def get_by_group_ids(self, executor: QueryExecutor, group_ids: list[str],
@@ -286,13 +296,14 @@ class EpisodeNodeOperations(ABC):
 
     @abstractmethod
     async def get_by_entity_node_uuid(self, executor: QueryExecutor,
-                                       entity_node_uuid: str) -> list[EpisodicNode]: ...
+                                      entity_node_uuid: str,
+                                      group_id: str) -> list[EpisodicNode]: ...
 
     @abstractmethod
     async def retrieve_episodes(self, executor: QueryExecutor, reference_time: datetime,
-                                 last_n: int = 3, group_ids: list[str] | None = None,
-                                 source: str | None = None,
-                                 saga: str | None = None) -> list[EpisodicNode]: ...
+                                last_n: int = 3, source: str | None = None,
+                                saga: str | None = None, *,
+                                group_ids: list[str]) -> list[EpisodicNode]: ...
 ```
 
 ### CommunityNodeOperations
@@ -319,15 +330,17 @@ class CommunityNodeOperations(ABC):
 
     @abstractmethod
     async def delete_by_uuids(self, executor: QueryExecutor,
-                               uuids: list[str], tx: Transaction | None = None,
+                               uuids: list[str], group_id: str,
+                               tx: Transaction | None = None,
                                batch_size: int = 100) -> None: ...
 
     @abstractmethod
-    async def get_by_uuid(self, executor: QueryExecutor, uuid: str) -> CommunityNode: ...
+    async def get_by_uuid(self, executor: QueryExecutor,
+                          uuid: str, group_id: str) -> CommunityNode: ...
 
     @abstractmethod
     async def get_by_uuids(self, executor: QueryExecutor,
-                            uuids: list[str]) -> list[CommunityNode]: ...
+                           uuids: list[str], group_id: str) -> list[CommunityNode]: ...
 
     @abstractmethod
     async def get_by_group_ids(self, executor: QueryExecutor, group_ids: list[str],
@@ -336,7 +349,7 @@ class CommunityNodeOperations(ABC):
 
     @abstractmethod
     async def load_name_embedding(self, executor: QueryExecutor,
-                                   node: CommunityNode) -> None: ...
+                                  node: CommunityNode, group_id: str) -> None: ...
 ```
 
 ### SagaNodeOperations
@@ -363,15 +376,17 @@ class SagaNodeOperations(ABC):
 
     @abstractmethod
     async def delete_by_uuids(self, executor: QueryExecutor,
-                               uuids: list[str], tx: Transaction | None = None,
+                               uuids: list[str], group_id: str,
+                               tx: Transaction | None = None,
                                batch_size: int = 100) -> None: ...
 
     @abstractmethod
-    async def get_by_uuid(self, executor: QueryExecutor, uuid: str) -> SagaNode: ...
+    async def get_by_uuid(self, executor: QueryExecutor,
+                          uuid: str, group_id: str) -> SagaNode: ...
 
     @abstractmethod
     async def get_by_uuids(self, executor: QueryExecutor,
-                            uuids: list[str]) -> list[SagaNode]: ...
+                           uuids: list[str], group_id: str) -> list[SagaNode]: ...
 
     @abstractmethod
     async def get_by_group_ids(self, executor: QueryExecutor, group_ids: list[str],
@@ -399,14 +414,16 @@ class EntityEdgeOperations(ABC):
     @abstractmethod
     async def delete_by_uuids(self, executor: QueryExecutor,
                                uuids: list[str],
+                               group_id: str,
                                tx: Transaction | None = None) -> None: ...
 
     @abstractmethod
-    async def get_by_uuid(self, executor: QueryExecutor, uuid: str) -> EntityEdge: ...
+    async def get_by_uuid(self, executor: QueryExecutor,
+                          uuid: str, group_id: str) -> EntityEdge: ...
 
     @abstractmethod
     async def get_by_uuids(self, executor: QueryExecutor,
-                            uuids: list[str]) -> list[EntityEdge]: ...
+                           uuids: list[str], group_id: str) -> list[EntityEdge]: ...
 
     @abstractmethod
     async def get_by_group_ids(self, executor: QueryExecutor, group_ids: list[str],
@@ -416,18 +433,21 @@ class EntityEdgeOperations(ABC):
     @abstractmethod
     async def get_between_nodes(self, executor: QueryExecutor,
                                  source_node_uuid: str,
-                                 target_node_uuid: str) -> list[EntityEdge]: ...
+                                 target_node_uuid: str,
+                                 group_id: str) -> list[EntityEdge]: ...
 
     @abstractmethod
     async def get_by_node_uuid(self, executor: QueryExecutor,
-                                node_uuid: str) -> list[EntityEdge]: ...
+                               node_uuid: str, group_id: str) -> list[EntityEdge]: ...
 
     @abstractmethod
-    async def load_embeddings(self, executor: QueryExecutor, edge: EntityEdge) -> None: ...
+    async def load_embeddings(self, executor: QueryExecutor,
+                              edge: EntityEdge, group_id: str) -> None: ...
 
     @abstractmethod
     async def load_embeddings_bulk(self, executor: QueryExecutor,
                                     edges: list[EntityEdge],
+                                    group_id: str,
                                     batch_size: int = 100) -> None: ...
 ```
 
@@ -451,14 +471,16 @@ class EpisodicEdgeOperations(ABC):
     @abstractmethod
     async def delete_by_uuids(self, executor: QueryExecutor,
                                uuids: list[str],
+                               group_id: str,
                                tx: Transaction | None = None) -> None: ...
 
     @abstractmethod
-    async def get_by_uuid(self, executor: QueryExecutor, uuid: str) -> EpisodicEdge: ...
+    async def get_by_uuid(self, executor: QueryExecutor,
+                          uuid: str, group_id: str) -> EpisodicEdge: ...
 
     @abstractmethod
     async def get_by_uuids(self, executor: QueryExecutor,
-                            uuids: list[str]) -> list[EpisodicEdge]: ...
+                           uuids: list[str], group_id: str) -> list[EpisodicEdge]: ...
 
     @abstractmethod
     async def get_by_group_ids(self, executor: QueryExecutor, group_ids: list[str],
@@ -481,14 +503,16 @@ class CommunityEdgeOperations(ABC):
     @abstractmethod
     async def delete_by_uuids(self, executor: QueryExecutor,
                                uuids: list[str],
+                               group_id: str,
                                tx: Transaction | None = None) -> None: ...
 
     @abstractmethod
-    async def get_by_uuid(self, executor: QueryExecutor, uuid: str) -> CommunityEdge: ...
+    async def get_by_uuid(self, executor: QueryExecutor,
+                          uuid: str, group_id: str) -> CommunityEdge: ...
 
     @abstractmethod
     async def get_by_uuids(self, executor: QueryExecutor,
-                            uuids: list[str]) -> list[CommunityEdge]: ...
+                           uuids: list[str], group_id: str) -> list[CommunityEdge]: ...
 
     @abstractmethod
     async def get_by_group_ids(self, executor: QueryExecutor, group_ids: list[str],
@@ -516,14 +540,16 @@ class HasEpisodeEdgeOperations(ABC):
     @abstractmethod
     async def delete_by_uuids(self, executor: QueryExecutor,
                                uuids: list[str],
+                               group_id: str,
                                tx: Transaction | None = None) -> None: ...
 
     @abstractmethod
-    async def get_by_uuid(self, executor: QueryExecutor, uuid: str) -> HasEpisodeEdge: ...
+    async def get_by_uuid(self, executor: QueryExecutor,
+                          uuid: str, group_id: str) -> HasEpisodeEdge: ...
 
     @abstractmethod
     async def get_by_uuids(self, executor: QueryExecutor,
-                            uuids: list[str]) -> list[HasEpisodeEdge]: ...
+                           uuids: list[str], group_id: str) -> list[HasEpisodeEdge]: ...
 
     @abstractmethod
     async def get_by_group_ids(self, executor: QueryExecutor, group_ids: list[str],
@@ -551,14 +577,16 @@ class NextEpisodeEdgeOperations(ABC):
     @abstractmethod
     async def delete_by_uuids(self, executor: QueryExecutor,
                                uuids: list[str],
+                               group_id: str,
                                tx: Transaction | None = None) -> None: ...
 
     @abstractmethod
-    async def get_by_uuid(self, executor: QueryExecutor, uuid: str) -> NextEpisodeEdge: ...
+    async def get_by_uuid(self, executor: QueryExecutor,
+                          uuid: str, group_id: str) -> NextEpisodeEdge: ...
 
     @abstractmethod
     async def get_by_uuids(self, executor: QueryExecutor,
-                            uuids: list[str]) -> list[NextEpisodeEdge]: ...
+                           uuids: list[str], group_id: str) -> list[NextEpisodeEdge]: ...
 
     @abstractmethod
     async def get_by_group_ids(self, executor: QueryExecutor, group_ids: list[str],
@@ -568,91 +596,10 @@ class NextEpisodeEdgeOperations(ABC):
 
 ### SearchOperations
 
-```python
-class SearchOperations(ABC):
-    # Node search
-    @abstractmethod
-    async def node_fulltext_search(self, executor: QueryExecutor, query: str,
-                                    search_filter: Any, group_ids: list[str] | None = None,
-                                    limit: int = 10) -> list[EntityNode]: ...
-
-    @abstractmethod
-    async def node_similarity_search(self, executor: QueryExecutor, search_vector: list[float],
-                                      search_filter: Any, group_ids: list[str] | None = None,
-                                      limit: int = 10,
-                                      min_score: float = 0.6) -> list[EntityNode]: ...
-
-    @abstractmethod
-    async def node_bfs_search(self, executor: QueryExecutor,
-                               origin_uuids: list[str], search_filter: Any,
-                               max_depth: int, group_ids: list[str] | None = None,
-                               limit: int = 10) -> list[EntityNode]: ...
-
-    # Edge search
-    @abstractmethod
-    async def edge_fulltext_search(self, executor: QueryExecutor, query: str,
-                                    search_filter: Any, group_ids: list[str] | None = None,
-                                    limit: int = 10) -> list[EntityEdge]: ...
-
-    @abstractmethod
-    async def edge_similarity_search(self, executor: QueryExecutor, search_vector: list[float],
-                                      source_node_uuid: str | None,
-                                      target_node_uuid: str | None,
-                                      search_filter: Any,
-                                      group_ids: list[str] | None = None,
-                                      limit: int = 10,
-                                      min_score: float = 0.6) -> list[EntityEdge]: ...
-
-    @abstractmethod
-    async def edge_bfs_search(self, executor: QueryExecutor,
-                               origin_uuids: list[str], max_depth: int,
-                               search_filter: Any, group_ids: list[str] | None = None,
-                               limit: int = 10) -> list[EntityEdge]: ...
-
-    # Episode search
-    @abstractmethod
-    async def episode_fulltext_search(self, executor: QueryExecutor, query: str,
-                                       search_filter: Any,
-                                       group_ids: list[str] | None = None,
-                                       limit: int = 10) -> list[EpisodicNode]: ...
-
-    # Community search
-    @abstractmethod
-    async def community_fulltext_search(self, executor: QueryExecutor, query: str,
-                                         group_ids: list[str] | None = None,
-                                         limit: int = 10) -> list[CommunityNode]: ...
-
-    @abstractmethod
-    async def community_similarity_search(self, executor: QueryExecutor,
-                                           search_vector: list[float],
-                                           group_ids: list[str] | None = None,
-                                           limit: int = 10,
-                                           min_score: float = 0.6) -> list[CommunityNode]: ...
-
-    # Rerankers
-    @abstractmethod
-    async def node_distance_reranker(self, executor: QueryExecutor,
-                                      node_uuids: list[str],
-                                      center_node_uuid: str,
-                                      min_score: float = 0) -> list[EntityNode]: ...
-
-    @abstractmethod
-    async def episode_mentions_reranker(self, executor: QueryExecutor,
-                                         node_uuids: list[str],
-                                         min_score: float = 0) -> list[EntityNode]: ...
-
-    # Filter builders (sync)
-    @abstractmethod
-    def build_node_search_filters(self, search_filters: Any) -> Any: ...
-
-    @abstractmethod
-    def build_edge_search_filters(self, search_filters: Any) -> Any: ...
-
-    # Fulltext query builder
-    @abstractmethod
-    def build_fulltext_query(self, query: str, group_ids: list[str] | None = None,
-                              max_query_length: int = 8000) -> str: ...
-```
+`SearchOperations` is concrete. Its nine search methods take a `GraphDriver` and contain the
+provider-specific query paths that were previously in the search utilities. The public search
+utilities delegate to `driver.search_ops`. Each driver implements `search_ops`. Rerankers and
+filter builders remain in the shared search utilities.
 
 ### GraphMaintenanceOperations
 
@@ -675,10 +622,6 @@ class GraphMaintenanceOperations(ABC):
 
     @abstractmethod
     async def remove_communities(self, executor: QueryExecutor) -> None: ...
-
-    @abstractmethod
-    async def determine_entity_community(self, executor: QueryExecutor,
-                                          entity: EntityNode) -> None: ...
 
     @abstractmethod
     async def get_mentioned_nodes(self, executor: QueryExecutor,
@@ -806,27 +749,30 @@ class EntityNodeNamespace:
         await self._ops.delete_by_group_id(self._driver, group_id, tx=tx, batch_size=batch_size)
 
     async def delete_by_uuids(self, uuids: list[str],
+                               group_id: str,
                                tx: Transaction | None = None,
                                batch_size: int = 100) -> None:
-        await self._ops.delete_by_uuids(self._driver, uuids, tx=tx, batch_size=batch_size)
+        await self._ops.delete_by_uuids(
+            self._driver, uuids, group_id, tx=tx, batch_size=batch_size
+        )
 
-    async def get_by_uuid(self, uuid: str) -> EntityNode:
-        return await self._ops.get_by_uuid(self._driver, uuid)
+    async def get_by_uuid(self, uuid: str, group_id: str) -> EntityNode:
+        return await self._ops.get_by_uuid(self._driver, uuid, group_id)
 
-    async def get_by_uuids(self, uuids: list[str]) -> list[EntityNode]:
-        return await self._ops.get_by_uuids(self._driver, uuids)
+    async def get_by_uuids(self, uuids: list[str], group_id: str) -> list[EntityNode]:
+        return await self._ops.get_by_uuids(self._driver, uuids, group_id)
 
     async def get_by_group_ids(self, group_ids: list[str],
                                 limit: int | None = None,
                                 uuid_cursor: str | None = None) -> list[EntityNode]:
         return await self._ops.get_by_group_ids(self._driver, group_ids, limit, uuid_cursor)
 
-    async def load_embeddings(self, node: EntityNode) -> None:
-        await self._ops.load_embeddings(self._driver, node)
+    async def load_embeddings(self, node: EntityNode, group_id: str) -> None:
+        await self._ops.load_embeddings(self._driver, node, group_id)
 
-    async def load_embeddings_bulk(self, nodes: list[EntityNode],
+    async def load_embeddings_bulk(self, nodes: list[EntityNode], group_id: str,
                                     batch_size: int = 100) -> None:
-        await self._ops.load_embeddings_bulk(self._driver, nodes, batch_size)
+        await self._ops.load_embeddings_bulk(self._driver, nodes, group_id, batch_size)
 
 
 class NodeNamespace:
@@ -905,37 +851,18 @@ graphiti_core/
     nodes.py                         # NodeNamespace + EntityNodeNamespace, etc.
     edges.py                         # EdgeNamespace + EntityEdgeNamespace, etc.
   graphiti.py                        # Graphiti client with .nodes, .edges properties
-  nodes.py                           # Data models (existing DB methods kept, deprecated)
-  edges.py                           # Data models (existing DB methods kept, deprecated)
+  nodes.py                           # Node data models
+  edges.py                           # Edge data models
   search/
     search.py                        # High-level search orchestration (unchanged)
-    search_utils.py                  # Will gradually migrate to use driver.search_ops
+    search_utils.py                  # Delegates to driver.search_ops
 ```
-
-## Migration Strategy
-
-### Phase 1: Non-Breaking (this round)
-
-1. Define all operations ABCs in `driver/operations/`
-2. Create Neo4j ops implementations (extract query logic from `nodes.py`, `edges.py`, `search_utils.py`)
-3. Create namespace wrappers in `namespaces/`
-4. Wire `Graphiti` with `self.nodes`, `self.edges`
-5. **Keep all existing methods on data model classes working as-is**
-6. Internal code can start using namespaces incrementally
-
-### Phase 2: Breaking Cleanup (later)
-
-1. Remove DB methods from `EntityNode`, `EntityEdge`, etc.
-2. Remove old `SearchInterface` and `GraphOperationsInterface`
-3. Update all internal callers to use namespace API
-4. Remove provider-branching from utility files
-5. Remove `search_interface` and `graph_operations_interface` from driver
 
 ## Resolved Questions
 
-- **Import cycles:** Resolved via `QueryExecutor` ABC. Ops ABCs depend on `QueryExecutor`, not `GraphDriver`. No cycles, no `__future__` workarounds.
+- **Import cycles:** Search operations use a type-only `GraphDriver` import. Each driver implements `search_ops`.
 - **Embedding loading methods:** Confirmed — live on the respective ops classes (per-object-type DB reads).
-- **`build_fulltext_query`:** Confirmed — lives on `SearchOperations`.
+- **`build_fulltext_query`:** The base method is on `GraphDriver`. `FalkorDriver` provides the RediSearch implementation.
 
 ## Open Questions
 
