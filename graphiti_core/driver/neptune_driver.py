@@ -55,6 +55,7 @@ from graphiti_core.driver.operations.has_episode_edge_ops import HasEpisodeEdgeO
 from graphiti_core.driver.operations.next_episode_edge_ops import NextEpisodeEdgeOperations
 from graphiti_core.driver.operations.saga_node_ops import SagaNodeOperations
 from graphiti_core.driver.operations.search_ops import SearchOperations
+from graphiti_core.utils.datetime_utils import convert_datetimes_to_strings
 
 logger = logging.getLogger(__name__)
 DEFAULT_SIZE = 10
@@ -243,14 +244,18 @@ class NeptuneDriver(GraphDriver):
     def _sanitize_parameters(self, query: str, params: dict) -> str:
         for k, v in params.items():
             if isinstance(v, datetime.datetime):
-                params[k] = v.isoformat()
+                params[k] = convert_datetimes_to_strings(v)
             elif isinstance(v, list):
                 is_datetime_list = bool(v) and all(
                     isinstance(item, datetime.datetime) for item in v
                 )
                 if is_datetime_list:
                     datetime_list = (
-                        '[' + ', '.join(f'datetime("{item.isoformat()}")' for item in v) + ']'
+                        '['
+                        + ', '.join(
+                            f'datetime("{convert_datetimes_to_strings(item)}")' for item in v
+                        )
+                        + ']'
                     )
                     query = re.sub(
                         r'\$' + re.escape(k) + r'\b',
@@ -260,7 +265,7 @@ class NeptuneDriver(GraphDriver):
 
                 for i, item in enumerate(v):
                     if isinstance(item, datetime.datetime):
-                        v[i] = item.isoformat()
+                        v[i] = convert_datetimes_to_strings(item)
                     if isinstance(item, dict):
                         query = self._sanitize_parameters(query, v[i])
             elif isinstance(v, dict):
