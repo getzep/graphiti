@@ -108,9 +108,13 @@ def _date_filter_clause(
     field_name: str,
     or_lists: list[list[DateFilter]],
     filter_params: dict[str, Any],
-) -> str:
+) -> str | None:
+    non_empty_groups = [or_list for or_list in or_lists if or_list]
+    if not non_empty_groups:
+        return None
+
     or_filters: list[str] = []
-    for i, or_list in enumerate(or_lists):
+    for i, or_list in enumerate(non_empty_groups):
         and_filters = []
         for j, date_filter in enumerate(or_list):
             if date_filter.comparison_operator not in [
@@ -127,9 +131,6 @@ def _date_filter_clause(
                 )
             )
         or_filters.append(' AND '.join(and_filters))
-
-    if not or_lists:
-        return '('
 
     return '(' + ' OR '.join(or_filters) + ')'
 
@@ -169,16 +170,17 @@ def edge_search_filter_query_constructor(
             + _label_disjunction('m', filters.node_labels)
         )
 
-    if filters.valid_at is not None:
-        filter_queries.append(_date_filter_clause('valid_at', filters.valid_at, filter_params))
+    for field_name, date_filters in (
+        ('valid_at', filters.valid_at),
+        ('invalid_at', filters.invalid_at),
+        ('created_at', filters.created_at),
+        ('expired_at', filters.expired_at),
+    ):
+        if date_filters is None:
+            continue
 
-    if filters.invalid_at is not None:
-        filter_queries.append(_date_filter_clause('invalid_at', filters.invalid_at, filter_params))
-
-    if filters.created_at is not None:
-        filter_queries.append(_date_filter_clause('created_at', filters.created_at, filter_params))
-
-    if filters.expired_at is not None:
-        filter_queries.append(_date_filter_clause('expired_at', filters.expired_at, filter_params))
+        clause = _date_filter_clause(field_name, date_filters, filter_params)
+        if clause is not None:
+            filter_queries.append(clause)
 
     return filter_queries, filter_params
