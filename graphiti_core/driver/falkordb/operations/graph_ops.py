@@ -14,19 +14,60 @@ See the License for the specific language governing permissions and
 limitations under the License.
 """
 
+from __future__ import annotations
+
 import asyncio
 from typing import TYPE_CHECKING, cast
 
 from graphiti_core.driver.driver import GraphDriver, GraphProvider
+from graphiti_core.driver.operations.episode_node_ops import serialize_episode_metadata
 from graphiti_core.driver.operations.graph_ops import GraphMaintenanceOperations
 from graphiti_core.driver.query_executor import QueryExecutor
+from graphiti_core.edges import EpisodicEdge
 from graphiti_core.graph_queries import get_fulltext_indices, get_range_indices
+from graphiti_core.models.edges.edge_db_queries import (
+    EPISODIC_EDGE_SAVE_BULK,
+    get_entity_edge_save_bulk_query,
+)
+from graphiti_core.models.nodes.node_db_queries import (
+    _falkor_entity_node_save_query,
+    get_episode_node_save_bulk_query,
+)
 
 if TYPE_CHECKING:
+    from graphiti_core.driver.driver import GraphDriverSession
     from graphiti_core.driver.falkordb_driver import FalkorDriver
 
 
 class FalkorGraphMaintenanceOperations(GraphMaintenanceOperations):
+    async def add_nodes_and_edges_bulk(
+        self,
+        driver: GraphDriver,
+        tx: GraphDriverSession,
+        episodes: list[dict],
+        episodic_edges: list[EpisodicEdge],
+        nodes: list[dict],
+        edges: list[dict],
+    ) -> None:
+        for episode in episodes:
+            episode['episode_metadata'] = serialize_episode_metadata(
+                episode.get('episode_metadata')
+            )
+        await tx.run(get_episode_node_save_bulk_query(driver.provider), episodes=episodes)
+        by_node: dict[str, list[dict]] = {node['uuid']: [] for node in nodes}
+        remaining = []
+        for edge in episodic_edges:
+            record = edge.model_dump()
+            if edge.target_node_uuid in by_node:
+                by_node[edge.target_node_uuid].append(record)
+            else:
+                remaining.append(record)
+        for node in nodes:
+            query, params = _falkor_entity_node_save_query(node, with_mentions=True)
+            await tx.run(query, **params, mentions=by_node[node['uuid']])
+        await tx.run(EPISODIC_EDGE_SAVE_BULK, episodic_edges=remaining)
+        await tx.run(get_entity_edge_save_bulk_query(driver.provider), entity_edges=edges)
+
     async def clear_data(
         self,
         driver: GraphDriver,

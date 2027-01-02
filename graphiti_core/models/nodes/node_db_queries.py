@@ -156,34 +156,46 @@ def get_entity_node_save_query(provider: GraphProvider, labels: str) -> str:
             )
 
 
+def _falkor_entity_node_save_query(node: dict, *, with_mentions: bool = False) -> tuple[str, dict]:
+    _validate_entity_labels(node.get('labels', []))
+    # Exclude the labels list so it is not persisted as a node property
+    # by `SET n = node`.
+    node_data = {k: v for k, v in node.items() if k != 'labels'}
+    # Apply all labels in a single query instead of one query per label.
+    label_expr = ':'.join(node['labels']) if node['labels'] else 'Entity'
+    mentions = (
+        """
+        WITH n
+        UNWIND $mentions AS edge
+        MATCH (episode:Episodic {uuid: edge.source_node_uuid})
+        MERGE (episode)-[e:MENTIONS {uuid: edge.uuid}]->(n)
+        SET e.group_id = edge.group_id, e.created_at = edge.created_at
+    """
+        if with_mentions
+        else ''
+    )
+    return (
+        f"""
+        UNWIND $nodes AS node
+        MERGE (n:Entity {{uuid: node.uuid}})
+        SET n:{label_expr}
+        SET n = node
+        WITH n, node
+        SET n.name_embedding = vecf32(node.name_embedding)
+        {mentions}
+        RETURN n.uuid AS uuid
+        """,
+        {'nodes': [node_data]},
+    )
+
+
 def get_entity_node_save_bulk_query(provider: GraphProvider, nodes: list[dict]) -> str | Any:
     for node in nodes:
         _validate_entity_labels(node.get('labels', []))
 
     match provider:
         case GraphProvider.FALKORDB:
-            queries = []
-            for node in nodes:
-                # Exclude the labels list so it is not persisted as a node property
-                # by `SET n = node`.
-                node_data = {k: v for k, v in node.items() if k != 'labels'}
-                # Apply all labels in a single query instead of one query per label.
-                label_expr = ':'.join(node['labels']) if node['labels'] else 'Entity'
-                queries.append(
-                    (
-                        f"""
-                        UNWIND $nodes AS node
-                        MERGE (n:Entity {{uuid: node.uuid}})
-                        SET n:{label_expr}
-                        SET n = node
-                        WITH n, node
-                        SET n.name_embedding = vecf32(node.name_embedding)
-                        RETURN n.uuid AS uuid
-                        """,
-                        {'nodes': [node_data]},
-                    )
-                )
-            return queries
+            return [_falkor_entity_node_save_query(node) for node in nodes]
         case GraphProvider.NEPTUNE:
             queries = []
             for node in nodes:
