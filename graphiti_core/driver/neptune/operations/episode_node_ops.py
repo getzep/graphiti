@@ -229,7 +229,7 @@ class NeptuneEpisodeNodeOperations(EpisodeNodeOperations):
                 """
                 + EPISODIC_NODE_RETURN_NEPTUNE
                 + """
-                ORDER BY e.valid_at DESC
+                ORDER BY e.valid_at DESC, e.created_at DESC
                 LIMIT $num_episodes
                 """
             )
@@ -256,7 +256,7 @@ class NeptuneEpisodeNodeOperations(EpisodeNodeOperations):
                 """
                 + EPISODIC_NODE_RETURN_NEPTUNE
                 + """
-                ORDER BY e.valid_at DESC
+                ORDER BY e.valid_at DESC, e.created_at DESC
                 LIMIT $num_episodes
                 """
             )

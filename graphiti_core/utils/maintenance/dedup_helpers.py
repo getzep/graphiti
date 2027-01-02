@@ -18,11 +18,13 @@ from __future__ import annotations
 
 import math
 import re
+import unicodedata
 from collections import defaultdict
 from collections.abc import Iterable
 from dataclasses import dataclass, field
 from functools import lru_cache
 from hashlib import blake2b
+from itertools import accumulate
 from typing import TYPE_CHECKING
 
 from pydantic import BaseModel
@@ -47,11 +49,18 @@ def normalize_string_exact(name: str) -> str:
     return normalized.strip()
 
 
+def _is_fuzzy_token_char(ch: str) -> bool:
+    if ch == "'":
+        return True
+    category = unicodedata.category(ch)
+    return category[0] in ('L', 'N') or category in ('Mn', 'Mc')
+
+
 def normalize_name_for_fuzzy(name: str) -> str:
-    """Produce a fuzzier form that keeps alphanumerics and apostrophes for n-gram shingles."""
-    normalized = re.sub(r"[^a-z0-9' ]", ' ', normalize_string_exact(name))
-    normalized = normalized.strip()
-    return re.sub(r'[\s]+', ' ', normalized)
+    """Produce a fuzzier form that keeps Unicode alphanumerics, combining marks, and apostrophes for n-gram shingles."""
+    normalized = unicodedata.normalize('NFC', normalize_string_exact(name))
+    normalized = ''.join(ch if _is_fuzzy_token_char(ch) else ' ' for ch in normalized)
+    return ' '.join(normalized.split())
 
 
 def _name_entropy(normalized_name: str) -> float:
@@ -79,6 +88,73 @@ def _name_entropy(normalized_name: str) -> float:
         entropy -= probability * math.log2(probability)
 
     return entropy
+
+
+def numeric_tokens(normalized_name: str) -> tuple[str, ...]:
+    """The digit runs of a name, in order: identifiers, amendment and revision numbers."""
+    return tuple(
+        ''.join(str(unicodedata.decimal(ch)) for ch in run)
+        for run in re.findall(r'\d+', normalized_name)
+    )
+
+
+def _compatible_grouping(left: tuple[str, ...], right: tuple[str, ...]) -> bool:
+    """Allow digit separators to disappear, but not to move between digits."""
+    left_breaks = set(accumulate(map(len, left)))
+    right_breaks = set(accumulate(map(len, right)))
+    # A shared boundary ends a field. Either side can group the next field.
+    previous = 0
+    for boundary in sorted(left_breaks | right_breaks):
+        side = int(boundary in left_breaks) - int(boundary in right_breaks)
+        if previous and side and previous != side:
+            return False
+        previous = side
+    return True
+
+
+def _compact_identifier(name: str) -> str:
+    """Ignore whitespace and Unicode dashes but preserve version punctuation."""
+    return ''.join(ch for ch in name if not ch.isspace() and unicodedata.category(ch) != 'Pd')
+
+
+def _same_identifier(left: str, right: str) -> bool:
+    left = unicodedata.normalize('NFC', left)
+    right = unicodedata.normalize('NFC', right)
+    a, b = _compact_identifier(left), _compact_identifier(right)
+    if a.lower() == b.lower():
+        return True
+    # Allow an uppercase spelling (Straße / STRASSE) without folding Maße into Masse.
+    if a.casefold() != b.casefold():
+        return False
+    words_a = re.findall(r'[^\W\d_]+', left)
+    words_b = re.findall(r'[^\W\d_]+', right)
+    return len(words_a) == len(words_b) and all(
+        x.lower() == y.lower() or x.upper() == y or y.upper() == x
+        for x, y in zip(words_a, words_b, strict=True)
+    )
+
+
+def numbers_conflict(name_a: str, name_b: str) -> bool:
+    """The two names' numbers contradict each other: two records, not one entity.
+
+    ``AD 2025-0124`` vs ``AD 2025-0125``. Not a conflict: a name with no number, the
+    same digits grouped differently (``AD 2025-0124`` vs ``AD 20250124``), or one name's
+    digit runs sitting, in order, inside the other's (``Boeing 737`` vs ``Boeing 737-800``,
+    ``A-012`` vs ``A-012/2023``).
+    """
+    runs_a = numeric_tokens(normalize_name_for_fuzzy(name_a))
+    runs_b = numeric_tokens(normalize_name_for_fuzzy(name_b))
+    if not runs_a or not runs_b:
+        return False
+    # A model can recognize a year placed before or after a form number.
+    if sorted(runs_a) == sorted(runs_b):
+        return False
+    if ''.join(runs_a) == ''.join(runs_b):
+        return not _compatible_grouping(runs_a, runs_b)
+    shorter, longer = sorted((runs_a, runs_b), key=len)
+    width = len(shorter)
+    contained = any(longer[i : i + width] == shorter for i in range(len(longer) - width + 1))
+    return not contained
 
 
 def has_high_entropy(normalized_name: str) -> bool:
@@ -403,6 +479,17 @@ def _resolve_with_similarity(
                 best_candidate = indexes.nodes_by_uuid.get(candidate_id)
 
         if best_candidate is not None and best_score >= FUZZY_JACCARD_THRESHOLD:
+            # Allow an identifier split by hyphens or spaces, but preserve
+            # decimal boundaries so 1.23 and 12.3 remain distinct versions.
+            candidate_name = normalize_name_for_fuzzy(best_candidate.name)
+            runs = numeric_tokens(normalized_fuzzy)
+            candidate_runs = numeric_tokens(candidate_name)
+            if runs != candidate_runs and (
+                not _compatible_grouping(runs, candidate_runs)
+                or not _same_identifier(node.name, best_candidate.name)
+            ):
+                state.unresolved_indices.append(idx)
+                continue
             best_candidate = promote_resolved_node(node, best_candidate, entity_types)
             state.resolved_nodes[idx] = best_candidate
             state.uuid_map[node.uuid] = best_candidate.uuid
@@ -422,6 +509,8 @@ __all__ = [
     'minhash_signature',
     'lsh_bands',
     'jaccard_similarity',
+    'numeric_tokens',
+    'numbers_conflict',
     'cached_shingles',
     'FUZZY_JACCARD_THRESHOLD',
     'build_candidate_indexes',

@@ -23,6 +23,7 @@ from typing import Any
 
 from graphiti_core.driver.driver import GraphProvider
 from graphiti_core.helpers import require_group_id, require_group_ids
+from graphiti_core.utils.datetime_utils import ensure_utc
 
 
 def _namespace_for_group(namespace: Any, group_id: str) -> Any:
@@ -128,6 +129,17 @@ def route_grouped_namespace(namespace_class: type[Any]) -> type[Any]:
                         )
                     )
                 merged_results = _merge_group_results(results)
+                last_n = arguments.get('last_n')
+                if last_n is None and 'last_n' in __signature.parameters:
+                    last_n = __signature.parameters['last_n'].default
+                if all(isinstance(result, list) for result in results) and isinstance(last_n, int):
+                    # retrieve_episodes returns the last_n most recent episodes, newest
+                    # first. Each graph applied last_n on its own.
+                    merged_results.sort(
+                        key=lambda item: (ensure_utc(item.valid_at), ensure_utc(item.created_at)),
+                        reverse=True,
+                    )
+                    return merged_results[:last_n]
                 limit = arguments.get('limit')
                 if all(isinstance(result, list) for result in results) and limit is not None:
                     merged_results.sort(key=lambda item: item.uuid, reverse=True)

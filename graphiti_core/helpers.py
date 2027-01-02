@@ -164,13 +164,26 @@ async def semaphore_gather(
     *coroutines: Coroutine,
     max_coroutines: int | None = None,
 ) -> list[Any]:
+    """Run bounded concurrent work, settling owned coroutines before returning an error."""
     semaphore = asyncio.Semaphore(max_coroutines or DEFAULT_SEMAPHORE_LIMIT)
 
     async def _wrap_coroutine(coroutine):
         async with semaphore:
             return await coroutine
 
-    return await asyncio.gather(*(_wrap_coroutine(coroutine) for coroutine in coroutines))
+    tasks = [asyncio.create_task(_wrap_coroutine(coroutine)) for coroutine in coroutines]
+    try:
+        return await asyncio.gather(*tasks)
+    except BaseException:
+        # gather() does not cancel siblings when one child fails or is cancelled.
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+        raise
+    finally:
+        # Wrappers cancelled before acquiring a slot never await their inputs.
+        for coroutine in coroutines:
+            coroutine.close()
 
 
 def validate_group_id(group_id: str | None) -> bool:
@@ -193,7 +206,7 @@ def validate_group_id(group_id: str | None) -> bool:
 
     # Check if string contains only ASCII alphanumeric characters, dashes, or underscores
     # Pattern matches: letters (a-z, A-Z), digits (0-9), hyphens (-), and underscores (_)
-    if not re.match(r'^[a-zA-Z0-9_-]+$', group_id):
+    if not re.fullmatch(r'[a-zA-Z0-9_-]+', group_id):
         raise GroupIdValidationError(group_id)
 
     return True
@@ -235,7 +248,7 @@ def validate_node_labels(node_labels: list[str] | None) -> bool:
         return True
 
     invalid_labels = [
-        label for label in node_labels if not SAFE_CYPHER_IDENTIFIER_PATTERN.match(label)
+        label for label in node_labels if not SAFE_CYPHER_IDENTIFIER_PATTERN.fullmatch(label)
     ]
     if invalid_labels:
         raise NodeLabelValidationError(invalid_labels)
