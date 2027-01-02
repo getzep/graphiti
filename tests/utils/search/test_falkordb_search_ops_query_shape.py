@@ -9,6 +9,10 @@ yields, so the cost becomes O(hits x entities).
 
 The generic search operation uses this query shape for FalkorDB.
 
+``episode_fulltext_search`` has the same problem: it re-matches every hit with
+``MATCH (e:Episodic) WHERE e.uuid = episode.uuid`` even though the index only
+covers ``:Episodic``, so it pays the same O(hits x episodes) scan.
+
 Mirrors the recording-driver approach of
 tests/utils/search/test_edge_bfs_query_shape.py: a recording executor captures
 the emitted Cypher, so no database connection is required.
@@ -26,10 +30,18 @@ from graphiti_core.search.search_filters import SearchFilters
 class RecordingExecutor:
     """Captures the Cypher and params a search operation emits, returning no rows."""
 
-    def __init__(self):
-        self.provider = GraphProvider.FALKORDB
+    def __init__(self, provider: GraphProvider = GraphProvider.FALKORDB):
+        self.provider = provider
         self.cypher_query = ''
         self.params: dict[str, Any] = {}
+
+    def run_aoss_query(self, index_name: str, query: str, limit: int = 10):
+        return {
+            'hits': {
+                'total': {'value': 1},
+                'hits': [{'_source': {'uuid': 'episode-uuid'}, '_score': 1.0}],
+            }
+        }
 
     def build_fulltext_query(
         self,
@@ -88,3 +100,60 @@ async def test_edge_fulltext_search_still_applies_group_and_limit():
     assert 'ORDER BY score DESC' in executor.cypher_query
     assert executor.params['group_ids'] == ['group-a']
     assert executor.params['limit'] == 7
+
+
+@pytest.mark.asyncio
+async def test_episode_fulltext_search_uses_the_yielded_node():
+    executor = RecordingExecutor()
+
+    await SearchOperations().episode_fulltext_search(
+        executor,  # pyright: ignore[reportArgumentType]
+        'anything',
+        group_ids=['group-a'],
+        limit=10,
+    )
+
+    cypher = executor.cypher_query
+
+    # The episode comes straight from the only index that covers :Episodic.
+    assert 'YIELD node AS e, score' in cypher
+    assert 'WITH e, score' in cypher
+
+    # And is never re-matched by uuid, which is what triggers the label scan.
+    assert 'MATCH (e:Episodic)' not in cypher
+    assert 'episode.uuid' not in cypher
+
+
+@pytest.mark.asyncio
+async def test_episode_fulltext_search_still_applies_group_and_limit():
+    executor = RecordingExecutor()
+
+    await SearchOperations().episode_fulltext_search(
+        executor,  # pyright: ignore[reportArgumentType]
+        'anything',
+        group_ids=['group-a'],
+        limit=7,
+    )
+
+    assert 'WHERE e.group_id IN $group_ids' in executor.cypher_query
+    assert 'ORDER BY score DESC' in executor.cypher_query
+    assert executor.params['group_ids'] == ['group-a']
+    assert executor.params['limit'] == 7
+
+
+@pytest.mark.asyncio
+async def test_episode_fulltext_search_neptune_keeps_a_single_where():
+    executor = RecordingExecutor(GraphProvider.NEPTUNE)
+
+    await SearchOperations().episode_fulltext_search(
+        executor,  # pyright: ignore[reportArgumentType]
+        'anything',
+        group_ids=['g1'],
+        limit=10,
+    )
+
+    cypher = executor.cypher_query
+    assert cypher.count('WHERE') == 1
+    assert 'WHERE e.uuid=i.id' in cypher
+    assert 'AND e.group_id IN $group_ids' in cypher
+    assert executor.params['group_ids'] == ['g1']
